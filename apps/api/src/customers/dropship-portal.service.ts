@@ -149,7 +149,7 @@ export class DropshipPortalService {
     return { revoked: true };
   }
 
-  async shipments(token: unknown, offset: number, scope: 'all' | 'shipped' = 'shipped', complete = false, light = false) {
+  private async resolveTokenHash(token: unknown) {
     if (typeof token !== 'string') throw new NotFoundException();
     let tokenHash: string;
     if (/^[A-Za-z0-9_-]{43}$/.test(token)) {
@@ -166,6 +166,22 @@ export class DropshipPortalService {
       if (matches.length !== 1) throw new NotFoundException();
       tokenHash = matches[0].tokenHash;
     }
+    return tokenHash;
+  }
+
+  async qcPhoto(token: unknown, photoId: unknown) {
+    if (typeof photoId !== 'string' || !/^[a-z0-9]{20,40}$/.test(photoId)) throw new NotFoundException();
+    const tokenHash = await this.resolveTokenHash(token);
+    const photo = await this.prisma.invoiceQcPhoto.findFirst({
+      where: { id: photoId, invoice: { vendorId: null, customer: { isActive: true, dropshipPortal: { tokenHash } } } },
+      select: { dataUrl: true },
+    });
+    if (!photo) throw new NotFoundException();
+    return photo;
+  }
+
+  async shipments(token: unknown, offset: number, scope: 'all' | 'shipped' = 'shipped', complete = false, light = false) {
+    const tokenHash = await this.resolveTokenHash(token);
     const portal = await this.prisma.dropshipPortal.findFirst({
       where: { tokenHash, customer: { isActive: true } },
       select: { customer: { select: { id: true, name: true, address: true, customFields: true, organizationId: true, isDropshipper: true, dropshipperNumber: true, dropshipperPrefix: true } } },
@@ -202,6 +218,7 @@ export class DropshipPortalService {
         endRecipientAddress: true, shipmentContact: true, shipmentCarrier: true, currency: true, subtotal: true,
         shipping: true, shipmentWeightKg: true, taxAmount: true, discount: true, total: true, shippingToCountry: true,
         shippingMethod: true, fulfillmentStatus: true, internationalTrackingNumber: true, localTrackingNumber: true,
+        qcPhotos: { select: { id: true }, orderBy: { position: 'asc' } },
         fulfillmentEvents: {
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { createdAt: true, status: true, action: true },

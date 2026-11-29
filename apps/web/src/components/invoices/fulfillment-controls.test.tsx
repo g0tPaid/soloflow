@@ -28,6 +28,9 @@ describe('FulfillmentControls', () => {
     expect(screen.getByText('2. Local ordering in progress')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Local ordering in progress — In progress' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'QC completed — Completed' }));
+    expect(screen.getByRole('dialog', { name: 'Complete QC' })).toBeInTheDocument();
+    expect(onStatusChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Complete without photos' }));
     expect(onStatusChange).toHaveBeenCalledWith('QC_COMPLETED');
   });
 

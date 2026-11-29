@@ -524,9 +524,11 @@ export default function InvoicesPage() {
                     }
                     history={invoice.fulfillmentEvents}
                     timeZone={timeZone}
-                    onStatusChange={(fulfillmentStatus) =>
-                      fulfillmentMutation.mutate({ id: invoice.id, data: { fulfillmentStatus } })
-                    }
+                    onStatusChange={(fulfillmentStatus, qcPhotos) => {
+                      const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}) };
+                      if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
+                      fulfillmentMutation.mutate({ id: invoice.id, data });
+                    }}
                     onTrackingSave={(tracking) =>
                       fulfillmentMutation.mutate({ id: invoice.id, data: tracking })
                     }
@@ -759,9 +761,11 @@ export default function InvoicesPage() {
                     }
                     history={invoice.fulfillmentEvents}
                     timeZone={timeZone}
-                    onStatusChange={(fulfillmentStatus) =>
-                      fulfillmentMutation.mutate({ id: invoice.id, data: { fulfillmentStatus } })
-                    }
+                    onStatusChange={(fulfillmentStatus, qcPhotos) => {
+                      const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}) };
+                      if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
+                      fulfillmentMutation.mutate({ id: invoice.id, data });
+                    }}
                     onTrackingSave={(tracking) =>
                       fulfillmentMutation.mutate({ id: invoice.id, data: tracking })
                     }

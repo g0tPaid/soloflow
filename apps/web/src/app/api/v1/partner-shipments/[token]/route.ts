@@ -51,6 +51,7 @@ type Shipment = {
   discount: string;
   total: string;
   items: Item[];
+  qcPhotos?: { id: string }[];
 };
 
 function escapeHtml(value: unknown) {
@@ -166,7 +167,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
     '<dl class="totals">' + detail('Products', price(shipment.subtotal)) + detail('Shipping', price(shipment.shipping)) +
     (Number(shipment.discount) > 0 ? detail('Discount', price(shipment.discount)) : '') +
     (Number(shipment.taxAmount) > 0 ? detail('Tax', price(shipment.taxAmount)) : '') +
-    detail('Total', price(shipment.total)) + '</dl>' + (tracking && !inactive ? trackShipmentButton() : '') + shipmentPhotos(photos) + '</article>';
+    detail('Total', price(shipment.total)) + '</dl>' + (tracking && !inactive ? trackShipmentButton() : '') + qcPhotoGallery(shipment.qcPhotos) + shipmentPhotos(photos) + '</article>';
 }
 
 type Stock = { name: string; sku: string | null; imageUrl: string | null; allocated: string; shipped: string; remaining: string };
@@ -289,6 +290,17 @@ async function loadShipmentPhotos(customer: SourceCustomer | undefined, rows: Pi
   }
 }
 
+function qcPhotoGallery(photos: Shipment['qcPhotos']) {
+  const valid = (photos ?? []).filter(photo => /^[a-z0-9]{20,40}$/.test(photo.id));
+  if (!valid.length) return '';
+  return '<section class="qc-gallery" aria-label="QC photos"><h3>QC photos (' + valid.length + ')</h3><div class="shipment-photos">' +
+    valid.map((photo, index) => {
+      const url = '?qcPhoto=' + encodeURIComponent(photo.id);
+      return '<a href="' + url + '" target="_blank" rel="noreferrer"><img src="' + url + '" alt="QC photo ' + (index+1) +
+        '" loading="lazy" decoding="async" referrerpolicy="no-referrer"></a>';
+    }).join('') + '</div></section>';
+}
+
 function shipmentPhotos(paths: string[]) {
   if (!paths.length) return '';
   return '<div class="shipment-photos" aria-label="Shipment photos">' + paths.map((path, index) => {
@@ -299,6 +311,7 @@ function shipmentPhotos(paths: string[]) {
 }
 
 const styles = `
+.qc-gallery{margin-top:16px}.qc-gallery h3{margin:0 0 6px;font-size:14px;font-weight:750;color:#774356}
 .track-shipment{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#8e1744;border:1px solid #8e1744;color:#fff;border-radius:12px;padding:10px 16px;font-weight:700;text-decoration:none;line-height:1.4;margin-top:16px;min-height:44px}.track-shipment:hover{background:#701237}.track-shipment:focus-visible{outline:3px solid #d894ae;outline-offset:3px}.top .track-shipment{margin-top:8px}
 *{box-sizing:border-box}body{margin:0;background:#f7f6f5;color:#251b21;font:15px/1.5 system-ui,sans-serif}
 /* Subtle, non-interactive Sourcing Center watermark across the customer shipment portal. */
@@ -410,6 +423,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   const enriched = search.get('enriched') === '1';
   const unavailable = '<h1>Private shipment link unavailable</h1><p>Ask your supplier for a new link.</p>';
   if (!/^(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{22})$/.test(token)) return documentBody(unavailable, 404);
+  const photoId = search.get('qcPhoto');
+  if (photoId !== null) {
+    const photoHeaders = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' };
+    if (!/^[a-z0-9]{20,40}$/.test(photoId)) return new Response(null, { status: 404, headers: photoHeaders });
+    try {
+      const response = await fetch(getServerApiBaseUrl() + '/dropship-portal/qc-photo', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, id: photoId }), cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) return new Response(null, { status: response.status === 404 ? 404 : 503, headers: photoHeaders });
+      const { dataUrl } = await response.json();
+      if (typeof dataUrl !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(dataUrl)) return new Response(null, { status: 404, headers: photoHeaders });
+      return new Response(new Uint8Array(Buffer.from(dataUrl.slice('data:image/jpeg;base64,'.length), 'base64')), { headers: { ...photoHeaders, 'Content-Type': 'image/jpeg' } });
+    } catch { return new Response(null, { status: 503, headers: photoHeaders }); }
+  }
   try {
     type PortalData = { partner: string; customerCountry?: string | null; customerTier?: string | null; shipments: Shipment[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
     const getOrders = (page: number) => fetch(getServerApiBaseUrl() + '/dropship-portal/shipments?page=' + page + '&status=all&complete=true' + (enriched ? '' : '&light=1'), {

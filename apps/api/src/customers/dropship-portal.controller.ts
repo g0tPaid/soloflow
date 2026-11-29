@@ -7,6 +7,13 @@ import { DropshipPortalService } from './dropship-portal.service';
 export class DropshipPortalController {
   constructor(private readonly portals: DropshipPortalService) {}
 
+  @Post('qc-photo')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  qcPhoto(@Body('token') token: unknown, @Body('id') id: unknown) {
+    return this.portals.qcPhoto(token, id);
+  }
+
   @Post('shipments')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')

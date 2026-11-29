@@ -589,6 +589,7 @@ model Invoice {
   items             InvoiceItem[]
   payments          Payment[]
   fulfillmentEvents InvoiceFulfillmentEvent[]
+  qcPhotos InvoiceQcPhoto[]
   sourceQuotes      Quote[]       @relation("QuoteConvertedInvoice")
 
   @@unique([organizationId, number])
@@ -599,6 +600,18 @@ model Invoice {
   @@index([organizationId, vendorId])
   @@index([organizationId, fulfillmentStatus])
   @@map("invoices")
+}
+
+/// Private QC images, loaded separately from invoice lists.
+model InvoiceQcPhoto {
+  id        String @id @default(cuid())
+  invoiceId String
+  position  Int
+  dataUrl   String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId, position])
+  @@map("invoice_qc_photos")
 }
 
 /// One row each time a fulfillment stage is turned on or off.

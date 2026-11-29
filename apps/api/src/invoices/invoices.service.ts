@@ -593,6 +593,18 @@ export class InvoicesService {
     });
     if (trackingError) throw new BadRequestException(trackingError);
 
+    if (dto.qcPhotos !== undefined) {
+      if (dto.fulfillmentStatus !== 'QC_COMPLETED' || !Array.isArray(dto.qcPhotos) ||
+          dto.qcPhotos.length < 1 || dto.qcPhotos.length > 25 ||
+          dto.qcPhotos.some(photo => typeof photo !== 'string' || photo.length > 550_000 ||
+            !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo) ||
+            !Buffer.from(photo.slice('data:image/jpeg;base64,'.length), 'base64').subarray(0, 3).equals(Buffer.from([255, 216, 255])))) {
+        throw new BadRequestException('Choose up to 25 valid QC images when completing QC.');
+      }
+      // Replace the set atomically; skipping preserves existing photos.
+      updateData.qcPhotos = { deleteMany: {}, create: dto.qcPhotos.map((dataUrl, position) => ({ dataUrl, position })) };
+    }
+
     if (dto.fulfillmentStatus !== undefined) {
       updateData.fulfillmentStatus = dto.fulfillmentStatus;
       const presses = fulfillmentPressEvents(existing.fulfillmentStatus, dto.fulfillmentStatus);

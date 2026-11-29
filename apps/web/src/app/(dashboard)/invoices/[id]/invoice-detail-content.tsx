@@ -376,9 +376,11 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                 }
                 history={invoice.fulfillmentEvents}
                 timeZone={timeZone}
-                onStatusChange={(fulfillmentStatus) =>
-                  fulfillmentMutation.mutate({ fulfillmentStatus })
-                }
+                onStatusChange={(fulfillmentStatus, qcPhotos) => {
+                  const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}) };
+                  if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync(data);
+                  fulfillmentMutation.mutate(data);
+                }}
                 onTrackingSave={(tracking) => fulfillmentMutation.mutate(tracking)}
               />
             </CardContent>
