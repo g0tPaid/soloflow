@@ -212,7 +212,11 @@ function historyState(row: ImportedShipment) {
   return { active: !closed, shipped: /^(shipped|in transit|out for delivery|delivered|received|completed)(\b|$)/.test(status) };
 }
 
-function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = false, index = 0) {
+function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = false, index = 0, isDropshipper = false) {
+  const deliveryAddress = [shipment.endRecipientAddress, shipment.shipmentContact?.addressLine2,
+    [shipment.shipmentContact?.city, shipment.shipmentContact?.region, shipment.shipmentContact?.postcode].filter(Boolean).join(' '),
+    shipment.shipmentContact?.country || shipment.shippingToCountry].filter(Boolean).join('\n');
+  const recipientSummary = isDropshipper ? '<div class="wallet-recipient" aria-label="End customer delivery details"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="10" r="2.6" stroke="currentColor" stroke-width="1.7"/></svg><div><span class="wallet-recipient-label">End customer</span><strong>' + escapeHtml(shipment.endRecipientName?.trim() || 'Not provided') + '</strong><p>' + escapeHtml(deliveryAddress.trim() || 'Delivery address not provided') + '</p></div></div>' : '';
   const currency = shipment.currency;
   const price = (amount: string) => money(amount, currency);
   const products = shipment.items.map((item) => {
@@ -243,6 +247,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
     '<h2>' + escapeHtml(shipment.partnerOrderNumber ? 'Order ' + shipment.partnerOrderNumber : shipment.number) + '</h2>' +
     (shipment.issueDate ? '<p class="wallet-date">Invoiced on ' + escapeHtml(shipment.issueDate.slice(0, 10)) + '</p>' : '') + '</div>' +
     '<span class="badge' + (shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
+    recipientSummary +
     (paymentReceiptEligible(shipment) ? '<div class="wallet-receipt"><a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a></div>' : '') +
     '<details class="wallet-details" data-order="' + escapeHtml(shipment.number) + '"' + (index === 0 ? ' open' : '') + '><summary><span>Order details</span>' + miniProgress + '<span class="wallet-chevron" aria-hidden="true"></span></summary>' +
     progress + '<div class="wallet-actions"><a href="#wallet-invoice-' + index + '">View invoice details</a>' + (qcCount ? '<a href="#' + galleryId + '">QC photos (' + qcCount + ')</a>' : '') + '</div><dl class="details" id="wallet-invoice-' + index + '">' + detail('Recipient', shipment.endRecipientName || 'Not provided') +
@@ -489,6 +494,7 @@ body::after{opacity:.43}body::before{background:radial-gradient(ellipse at 15% 0
 .vip-top{display:flex;flex-direction:column;align-items:center;gap:10px}.vip-top .vip-welcome{display:flex;flex-direction:column;align-items:center;width:min(100%,430px);text-align:center}.vip-welcome h1{width:100%;order:0}.vip-welcome .partner-name{font-size:clamp(27px,5.8vw,39px)}.vip-arrival{order:1;width:min(100%,340px);margin:-3px auto -10px;pointer-events:none;line-height:0}.vip-arrival svg{display:block;width:100%;height:auto;overflow:visible}.vip-welcome .customer-tier-line{order:2;position:relative;margin:0 0 4px}.vip-welcome .customer-id{order:3;margin-top:3px}.vip-top>div:last-child{justify-content:center}.vip-flash{opacity:.92}@media(prefers-reduced-motion:no-preference){.vip-flash{animation:vip-glint 5s ease-in-out infinite}@keyframes vip-glint{0%,88%,100%{opacity:.72}91%,95%{opacity:1}}}@media(max-width:600px){.vip-arrival{width:min(100%,300px)}.vip-top{gap:8px}.vip-welcome .partner-name{font-size:clamp(25px,6.5vw,32px)}}@media(max-width:350px){.vip-arrival{width:min(100%,250px)}}
 
 /* Wallet-style customer dashboard. Existing VIP carpet, stage art and watermark are unchanged. */
+.wallet-recipient{display:flex;align-items:flex-start;gap:9px;margin:0 0 10px;padding:10px 12px;background:#f8f8fa;border:1px solid #e7e7ec;border-radius:12px;color:#30323b}.wallet-recipient>svg{width:18px;height:18px;flex:0 0 18px;margin-top:3px;color:#777983}.wallet-recipient>div{min-width:0;flex:1}.wallet-recipient-label{display:block;font-size:10px;letter-spacing:.035em;color:#696b74;font-weight:650}.wallet-recipient strong{display:block;font-size:13px;line-height:1.35;margin:2px 0 3px;overflow-wrap:anywhere}.wallet-recipient p{font-size:12px;line-height:1.45;color:#555863;white-space:pre-line;overflow-wrap:anywhere}
 .wallet-receipt{margin:2px 0 10px}.wallet-receipt-button{display:flex;align-items:center;gap:8px;min-height:44px;padding:9px 12px;border:1px solid #b9dfc6;background:linear-gradient(150deg,#fafffc,#e6f5eb);border-radius:12px;text-decoration:none;color:#176145;font-size:13px;font-weight:750}.wallet-receipt-button svg{width:19px;height:19px;flex:none}.wallet-receipt-button small{margin-left:auto;color:#176145;font-size:10px}.wallet-receipt-button:focus-visible{outline:2px solid #176145;outline-offset:3px}
 :root{color-scheme:only light;--wallet-surface:#ffffffd9;--wallet-edge:#ffffff;--wallet-text:#202127;--wallet-muted:#686a73;--wallet-line:#e5e5ea;--wallet-shadow:0 6px 22px #20243212,inset 0 1px 0 #fff}
 body{background:#f3f3f5;color:var(--wallet-text)}body::before{background:linear-gradient(150deg,#fafafa,#e8e9ed 60%,#f5f5f7)}
@@ -610,7 +616,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       '">List</a><a aria-current="' + (view === 'grid') + '" href="' + href('grid') + '">Grid</a></nav>';
     const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
       .filter(entry => !activeOnly || walletState(entry.shipment).active)
-      .map((entry, index) => shipmentCard(entry.shipment, entry.photos, deferred, index)).join('');
+      .map((entry, index) => shipmentCard(entry.shipment, entry.photos, deferred, index, Boolean(data.sourceCustomer))).join('');
     return documentBody('<img class="portal-brand" src="/icons/partner-portal-logo.webp" width="930" height="227" fetchpriority="high" alt="Sourcing Center by Seven Color Trading Co Ltd">' +
       '<div class="top vip-top"><div class="vip-welcome"><h1>Hello, <span class="partner-name"><span class="partner-name-letters">' +
       escapeHtml(data.partner) + '</span>' + customerFlag(data.customerCountry) + '</span></h1>' +
