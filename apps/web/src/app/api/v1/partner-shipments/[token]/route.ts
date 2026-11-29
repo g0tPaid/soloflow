@@ -133,10 +133,17 @@ function walletTimeline(stages: ReturnType<typeof shipmentProgress>) {
     CUSTOMER_RECEIVED: 'Reception',
     ORDER_COMPLETED: 'Completed',
   };
+  // Short, meaningful labels on narrow cards; full stage labels remain available to assistive technology.
+  const compactLabels: Record<string, string> = {
+    AWAITING_PAYMENT: 'Pay', LOCAL_ORDERING_COMPLETED: 'Order',
+    WAREHOUSE_RECEIVED: 'Arrival', QC_COMPLETED: 'QC',
+    SHIPPED_TO_CHINA_CENTER: 'China', SHIPPED_INTERNATIONAL: 'Ship',
+    CUSTOMER_RECEIVED: 'Receive', ORDER_COMPLETED: 'Done',
+  };
   const check = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 8 2.8 2.8L12 5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const current = stages[active] ?? stages[lastCompleted] ?? stages[0];
   return '<section class="wallet-timeline" aria-label="Order tracking timeline"><div class="wallet-timeline-scroll"><ol class="wallet-timeline-steps" style="--stage-count:' + stages.length + '" aria-label="Shipment milestones">' +
-    stages.map((stage, i) => '<li class="wallet-node ' + stage.state + (i === highlight ? ' highlighted' : '') + (i > 0 && stages[i-1].state === 'completed' && stage.state === 'completed' ? ' connected' : '') + '"' + (i === active ? ' aria-current="step"' : '') + ' title="' + escapeHtml(stage.label) + '" aria-label="' + escapeHtml(stage.label) + '"><span class="wallet-dot" aria-hidden="true">' + (stage.state === 'completed' ? check : '') + '</span><span class="wallet-node-label">' + escapeHtml(labels[stage.value] ?? stage.label) + '</span></li>').join('') +
+    stages.map((stage, i) => '<li class="wallet-node ' + stage.state + (i === highlight ? ' highlighted' : '') + (i > 0 && stages[i-1].state === 'completed' && stage.state === 'completed' ? ' connected' : '') + '"' + (i === active ? ' aria-current="step"' : '') + ' style="--node-index:' + i + '" title="' + escapeHtml(stage.label) + '" aria-label="' + escapeHtml(stage.label) + '"><span class="wallet-dot" aria-hidden="true">' + (stage.state === 'completed' ? check : '') + '</span><span class="wallet-node-label">' + escapeHtml(labels[stage.value] ?? stage.label) + '</span><span class="wallet-node-compact" aria-hidden="true">' + escapeHtml(compactLabels[stage.value] ?? stage.label) + '</span></li>').join('') +
     '</ol></div><p class="wallet-stage-caption" role="progressbar" aria-label="Order completion" aria-valuemin="0" aria-valuemax="' + stages.length + '" aria-valuenow="' + completed + '" aria-valuetext="' + completed + ' of ' + stages.length + ' stages completed"><span>' + (active >= 0 ? 'Stage ' + (active + 1) + ' of ' + stages.length : completed + ' of ' + stages.length + ' completed') + (current ? ' · ' + escapeHtml(current.label) : '') + '</span></p></section>';
 }
 
@@ -199,10 +206,19 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
   const recipientSummary = isDropshipper ? '<div class="wallet-recipient" aria-label="End customer delivery details"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="10" r="2.6" stroke="currentColor" stroke-width="1.7"/></svg><div><span class="wallet-recipient-label">End customer</span><strong>' + escapeHtml(shipment.endRecipientName?.trim() || 'Not provided') + '</strong><p>' + escapeHtml(deliveryAddress.trim() || 'Delivery address not provided') + '</p></div></div>' : '';
   const currency = shipment.currency;
   const price = (amount: string) => money(amount, currency);
-  const products = shipment.items.map((item) => {
-    const image = deferInlineImages && item.imageUrl?.startsWith('data:') ? null : imageUrl(item.imageUrl);
+  const productImages = shipment.items.map(item => deferInlineImages && item.imageUrl?.startsWith('data:') ? null : imageUrl(item.imageUrl));
+  const preview = shipment.items.map((item, i) => ({ item, i, image: productImages[i] })).filter(entry => entry.image !== null).slice(0, 4);
+  const previewIndexes = new Set(preview.map(entry => entry.i));
+  const firstProduct = shipment.items[0];
+  const productSummary = firstProduct ? '<section class="wallet-product-preview" aria-label="Order products"><div class="wallet-product-caption"><strong>' + escapeHtml(firstProduct.name || firstProduct.description || 'Product') + '</strong><span>' + shipment.items.length + (shipment.items.length === 1 ? ' item' : ' items') + '</span></div>' +
+    (preview.length ? '<div class="wallet-product-thumbs">' + preview.map(({item, image}) => '<figure><img src="' + escapeHtml(image) + '" alt="' + escapeHtml(item.name || item.description || 'Product') + '" width="76" height="76" loading="lazy" decoding="async" referrerpolicy="no-referrer"></figure>').join('') +
+    (shipment.items.length > preview.length ? '<span class="wallet-product-more">+' + (shipment.items.length - preview.length) + '</span>' : '') + '</div>' :
+    (deferInlineImages ? '<span class="wallet-product-loading">Loading product photos…</span>' : '')) + '</section>' : '';
+  const products = shipment.items.map((item, i) => {
+    const image = productImages[i];
     const title = item.name || item.description || 'Product';
-    const photo = image
+    // Avoid serializing large inline photos twice. The same image remains visible in the summary above.
+    const photo = image && !(previewIndexes.has(i) && image.startsWith('data:'))
       ? '<img src="' + escapeHtml(image) + '" alt="' + escapeHtml(title) + '" width="48" height="48" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
       : '<div class="photo" aria-hidden="true"></div>';
     return '<li>' + photo + '<div><strong>' + escapeHtml(title) + '</strong>' +
@@ -227,7 +243,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
     '<h2>' + escapeHtml(shipment.partnerOrderNumber ? 'Order ' + shipment.partnerOrderNumber : shipment.number) + '</h2>' +
     (shipment.issueDate ? '<p class="wallet-date">Invoiced on ' + escapeHtml(shipment.issueDate.slice(0, 10)) + '</p>' : '') + '</div>' +
     '<span class="badge' + (shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
-    recipientSummary + timeline +
+    productSummary + recipientSummary + timeline +
     (paymentReceiptEligible(shipment) ? '<div class="wallet-receipt"><a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a></div>' : '') +
     '<details class="wallet-details" data-order="' + escapeHtml(shipment.number) + '"' + (index === 0 ? ' open' : '') + '><summary><span>Order details</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
     progress + '<div class="wallet-actions"><a href="#wallet-invoice-' + index + '">View invoice details</a>' + (qcCount ? '<a href="#' + galleryId + '">QC photos (' + qcCount + ')</a>' : '') + '</div><dl class="details" id="wallet-invoice-' + index + '">' + detail('Recipient', shipment.endRecipientName || 'Not provided') +
@@ -544,6 +560,25 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
 @media(prefers-reduced-motion:no-preference){.loading-details::after{animation:wallet-load 1.8s linear infinite}@keyframes wallet-load{to{background-position:-200% 0}}.wallet-actions a,.wallet-copy{transition:transform .15s ease}.wallet-actions a:active,.wallet-copy:active{transform:scale(.98)}}
 @media(max-width:600px){main{padding:12px 12px 112px}.portal-brand{margin-bottom:8px}.vip-arrival{max-width:285px}.wallet-overview>div{padding:10px 8px}.shipments .wallet-order{padding:12px}.wallet-order .badge{max-width:46%;text-align:center}.wallet-order .stage-hero{min-height:95px}.wallet-order .progress-panel .shipment-progress li{min-height:48px}.wallet-footer{margin-top:18px}}
 @media(prefers-reduced-transparency:reduce){.wallet-overview>div,.shipments .wallet-order,.wallet-actions a,.wallet-copy{backdrop-filter:none;-webkit-backdrop-filter:none}}
+/* Compact, centered customer order cards and a readable animated timeline. */
+.shipments .wallet-order header{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;padding:3px 0 12px}
+.shipments .wallet-order header>div{width:100%;min-width:0}.shipments .wallet-order header .eyebrow{font-size:11px;overflow-wrap:anywhere}.shipments .wallet-order header h2{font-size:clamp(20px,5vw,26px);letter-spacing:-.025em;line-height:1.2}.shipments .wallet-order header .wallet-date{font-size:12px;margin-top:5px}.shipments .wallet-order header .badge{max-width:100%;text-align:center;white-space:normal}
+.wallet-overview>div{text-align:center}
+.wallet-product-preview{padding:10px 12px;margin:0 0 10px;border:1px solid #e7e7ec;background:#fafafb;border-radius:13px}.wallet-product-caption{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12px}.wallet-product-caption strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#30323b}.wallet-product-caption span{flex:none;color:#696b74;font-size:11px}.wallet-product-thumbs{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap}.wallet-product-thumbs figure{width:clamp(48px,15vw,76px);aspect-ratio:1;margin:0;border:1px solid #e4e5e9;border-radius:11px;overflow:hidden;background:#fff;display:grid;place-items:center}.wallet-product-thumbs img{width:100%;height:100%;border-radius:0;object-fit:contain;background:#fff}.wallet-product-more{display:grid;place-items:center;min-width:34px;height:34px;border-radius:50%;background:#ededf0;font-weight:650;font-size:12px;color:#555863}.wallet-product-loading{font-size:11px;color:#696b74}
+.wallet-timeline-scroll{overflow:visible;padding:8px 0 4px;scrollbar-width:none}.wallet-timeline-steps{min-width:0;grid-template-columns:repeat(var(--stage-count),minmax(0,1fr))}.wallet-timeline-steps .wallet-node{padding:0 1px;gap:7px}.wallet-node-label{display:none}.wallet-node-compact{display:block;font-size:clamp(8px,2.4vw,11px);font-weight:650;line-height:1.2;white-space:nowrap;color:#34343a}.wallet-node.pending .wallet-node-compact{color:#70717a}.wallet-stage-caption{text-align:center}
+@media(min-width:900px){.shipments.list .wallet-node-label{display:block;overflow-wrap:normal;word-break:normal}.shipments.list .wallet-node-compact{display:none}}
+@media(max-width:380px){.wallet-dot{width:19px;height:19px}.wallet-dot svg{width:13px;height:13px}.wallet-node:not(:first-child)::before{top:9px}.wallet-node-compact{font-size:8px}.wallet-product-preview{padding:8px}}
+@media(prefers-reduced-motion:no-preference){
+  .wallet-node .wallet-dot{animation:wallet-heartbeat 3.2s ease-in-out infinite;animation-delay:calc(var(--node-index,0) * .12s);transform-origin:center}
+  .wallet-node.pending .wallet-dot{animation-name:wallet-heartbeat-pending}
+  .wallet-node.highlighted .wallet-dot{animation-name:wallet-heartbeat-active}
+  .wallet-node.connected::before{animation:wallet-line-breathe 3.2s ease-in-out infinite;animation-delay:calc(var(--node-index,0) * .12s)}
+  @keyframes wallet-heartbeat{0%,18%,38%,100%{transform:scale(1)}9%{transform:scale(1.13)}27%{transform:scale(1.07)}}
+  @keyframes wallet-heartbeat-pending{0%,18%,38%,100%{transform:scale(1)}9%{transform:scale(1.06)}27%{transform:scale(1.03)}}
+  @keyframes wallet-heartbeat-active{0%,18%,38%,100%{transform:scale(1);box-shadow:0 0 0 3px #34c75925,0 0 9px #34c75970}9%{transform:scale(1.18);box-shadow:0 0 0 6px #34c75924,0 0 13px #34c75990}27%{transform:scale(1.09);box-shadow:0 0 0 4px #34c75925,0 0 10px #34c75980}}
+  @keyframes wallet-line-breathe{0%,38%,100%{opacity:1}12%,28%{opacity:.78}}
+}
+
 `;
 
 const refreshScript = `const walletOpen=new Map();document.addEventListener('toggle',e=>{const el=e.target;if(el instanceof HTMLDetailsElement&&el.matches('.wallet-details'))walletOpen.set(el.dataset.order,el.open)},true);document.addEventListener('click',async e=>{const button=e.target.closest?.('.wallet-copy');if(!button)return;try{await navigator.clipboard.writeText(button.dataset.copy);button.textContent='Copied'}catch{button.textContent='Select tracking number above'}setTimeout(()=>{if(button.isConnected)button.textContent='Copy tracking no.'},2000)});let busy=false,etag='';async function refreshOrders(){if(busy||document.hidden||window.getSelection()?.toString())return;busy=true;try{const url=new URL(location.href);url.searchParams.set('enriched','1');const response=await fetch(url,{cache:'no-store',credentials:'same-origin',redirect:'error',headers:etag?{'If-None-Match':etag}:{}});if(response.status===304)return;if(!response.ok&&response.status!==404)return;const doc=new DOMParser().parseFromString(await response.text(),'text/html');const next=doc.querySelector('main');const current=document.querySelector('main');if(!next||!current)return;if(next.innerHTML!==current.innerHTML){const y=window.scrollY;current.replaceChildren(...Array.from(next.childNodes));for(const el of current.querySelectorAll('.wallet-details')){if(walletOpen.has(el.dataset.order))el.open=walletOpen.get(el.dataset.order)}window.scrollTo(0,y)}delete current.dataset.deferred;etag=response.headers.get('etag')||''}catch{}finally{busy=false}}if(document.querySelector('main[data-deferred]'))setTimeout(refreshOrders,500);setInterval(refreshOrders,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOrders()});`;
