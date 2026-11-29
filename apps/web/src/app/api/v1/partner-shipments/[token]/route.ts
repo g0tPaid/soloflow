@@ -130,7 +130,20 @@ function firstOrderCard() {
     '<div class="first-order-contact"><strong>Let’s start your sourcing journey.</strong><p>Send us your product requirements to get started.</p><a class="track-shipment" href="https://wa.me/8618059262730" target="_blank" rel="noopener noreferrer">Contact your sourcing team <span aria-hidden="true">↗</span></a><a class="first-order-rfq" href="https://www.sourcing.center/contact" target="_blank" rel="noopener noreferrer">Request a quote</a></div><p class="first-order-privacy">Private &amp; secure customer dashboard</p></article>';
 }
 
-function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = false) {
+function walletState(shipment: Shipment) {
+  const stages = shipmentProgress(shipment.fulfillmentStatus, shipment.status, shipment.shippingMethod);
+  const closed = shipment.status === 'CANCELLED' || shipment.status === 'VOID' || stages.every(stage => stage.state === 'completed');
+  const shipped = shipment.status !== 'CANCELLED' && shipment.status !== 'VOID' && (Boolean(shipment.shippedAt) || stages.some(stage => stage.state === 'completed' && ['SHIPPED_INTERNATIONAL', 'CUSTOMER_RECEIVED', 'ORDER_COMPLETED'].includes(stage.value)));
+  return { active: !closed, shipped };
+}
+
+function historyState(row: ImportedShipment) {
+  const status = (row.status ?? '').trim().toLowerCase();
+  const closed = /^(delivered|received|completed|cancelled|canceled|void)(\b|$)/.test(status);
+  return { active: !closed, shipped: /^(shipped|in transit|out for delivery|delivered|received|completed)(\b|$)/.test(status) };
+}
+
+function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = false, index = 0) {
   const currency = shipment.currency;
   const price = (amount: string) => money(amount, currency);
   const products = shipment.items.map((item) => {
@@ -154,10 +167,15 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
   const currentStage = stages.find(stage => stage.state === 'in-progress') ?? stages.find(stage => stage.state === 'pending') ?? stages[stages.length - 1];
   const checkmark = '<svg class="ios-check" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4.1 8.1 6.8 10.8 12 5.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const progress = inactive ? '' : '<section class="progress-panel" aria-label="Order progress"><div class="stage-hero'+(allDone?' all-done':'')+'"><div class="hero-art">'+stageIllustration(currentStage.value)+'</div><div class="hero-copy"><span class="hero-kicker">'+(allDone?'ORDER COMPLETE':'CURRENT STAGE')+'</span><strong>'+escapeHtml(currentStage.label)+'</strong></div></div><div class="progress-heading"><div class="progress-steps" role="progressbar" aria-label="Order completion" aria-valuemin="0" aria-valuemax="'+stages.length+'" aria-valuenow="'+completed+'" aria-valuetext="'+completed+' of '+stages.length+' stages completed">'+stages.map(stage=>'<span class="'+stage.state+'" aria-hidden="true"></span>').join('')+'</div><span class="progress-count">'+completed+' of '+stages.length+' completed</span></div><ol class="shipment-progress" aria-label="Order progress">'+stages.map(stage=>'<li class="'+stage.state+'"'+(stage.state==='in-progress'?' aria-current="step"':'')+'><span class="stage-visual" aria-hidden="true">'+stageIllustration(stage.value)+'</span><span class="stage-label">'+escapeHtml(stage.label)+'</span><span class="progress-icon" aria-hidden="true">'+(stage.state==='completed'?checkmark:'')+'</span></li>').join('')+'</ol></section>';
-  return '<article><header><div><p class="eyebrow">Invoice ' + escapeHtml(shipment.number) + '</p>' +
-    '<h2>' + escapeHtml(shipment.partnerOrderNumber ? 'Order ' + shipment.partnerOrderNumber : shipment.number) + '</h2></div>' +
+  const galleryId = 'wallet-qc-' + index;
+  const qcCount = (shipment.qcPhotos ?? []).filter(photo => /^[a-z0-9]{20,40}$/.test(photo.id)).length;
+  const miniProgress = inactive ? '' : '<span class="wallet-mini-progress" aria-hidden="true">' + stages.map(stage => '<i class="' + stage.state + '"></i>').join('') + '</span>';
+  return '<article class="wallet-order"><header><div><p class="eyebrow">Invoice ' + escapeHtml(shipment.number) + '</p>' +
+    '<h2>' + escapeHtml(shipment.partnerOrderNumber ? 'Order ' + shipment.partnerOrderNumber : shipment.number) + '</h2>' +
+    (shipment.issueDate ? '<p class="wallet-date">Invoiced on ' + escapeHtml(shipment.issueDate.slice(0, 10)) + '</p>' : '') + '</div>' +
     '<span class="badge' + (shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
-    progress + '<dl class="details">' + detail('Recipient', shipment.endRecipientName || 'Not provided') +
+    '<details class="wallet-details" data-order="' + escapeHtml(shipment.number) + '"' + (index === 0 ? ' open' : '') + '><summary><span>Order details</span>' + miniProgress + '<span class="wallet-chevron" aria-hidden="true"></span></summary>' +
+    progress + '<div class="wallet-actions"><a href="#wallet-invoice-' + index + '">View invoice details</a>' + (qcCount ? '<a href="#' + galleryId + '">QC photos (' + qcCount + ')</a>' : '') + '</div><dl class="details" id="wallet-invoice-' + index + '">' + detail('Recipient', shipment.endRecipientName || 'Not provided') +
     detail('Delivery address', [shipment.endRecipientAddress, shipment.shipmentContact?.addressLine2,
       [shipment.shipmentContact?.city, shipment.shipmentContact?.region, shipment.shipmentContact?.postcode].filter(Boolean).join(' '),
       shipment.shipmentContact?.country].filter(Boolean).join('\n')) + detail('Destination', shipment.shippingToCountry) +
@@ -167,7 +185,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
     '<dl class="totals">' + detail('Products', price(shipment.subtotal)) + detail('Shipping', price(shipment.shipping)) +
     (Number(shipment.discount) > 0 ? detail('Discount', price(shipment.discount)) : '') +
     (Number(shipment.taxAmount) > 0 ? detail('Tax', price(shipment.taxAmount)) : '') +
-    detail('Total', price(shipment.total)) + '</dl>' + (tracking && !inactive ? trackShipmentButton() : '') + qcPhotoGallery(shipment.qcPhotos) + shipmentPhotos(photos) + '</article>';
+    detail('Total', price(shipment.total)) + '</dl>' + (tracking && !inactive ? '<div class="wallet-tracking">' + trackShipmentButton() + '<button type="button" class="wallet-copy" data-copy="' + escapeHtml(tracking) + '">Copy tracking no.</button></div>' : '') + (qcCount ? '<div id="' + galleryId + '">' + qcPhotoGallery(shipment.qcPhotos) + '</div>' : '') + shipmentPhotos(photos) + '</details></article>';
 }
 
 type Stock = { name: string; sku: string | null; imageUrl: string | null; allocated: string; shipped: string; remaining: string };
@@ -399,9 +417,22 @@ body::after{opacity:.43}body::before{background:radial-gradient(ellipse at 15% 0
 @supports(content-visibility:auto){.shipments>article:not(:first-child){content-visibility:auto;contain-intrinsic-size:auto 650px}}
 /* Compact VIP arrival; the customer name and actual tier remain live text. */
 .vip-top{display:flex;flex-direction:column;align-items:center;gap:10px}.vip-top .vip-welcome{display:flex;flex-direction:column;align-items:center;width:min(100%,430px);text-align:center}.vip-welcome h1{width:100%;order:0}.vip-welcome .partner-name{font-size:clamp(27px,5.8vw,39px)}.vip-arrival{order:1;width:min(100%,340px);margin:-3px auto -10px;pointer-events:none;line-height:0}.vip-arrival svg{display:block;width:100%;height:auto;overflow:visible}.vip-welcome .customer-tier-line{order:2;position:relative;margin:0 0 4px}.vip-welcome .customer-id{order:3;margin-top:3px}.vip-top>div:last-child{justify-content:center}.vip-flash{opacity:.92}@media(prefers-reduced-motion:no-preference){.vip-flash{animation:vip-glint 5s ease-in-out infinite}@keyframes vip-glint{0%,88%,100%{opacity:.72}91%,95%{opacity:1}}}@media(max-width:600px){.vip-arrival{width:min(100%,300px)}.vip-top{gap:8px}.vip-welcome .partner-name{font-size:clamp(25px,6.5vw,32px)}}@media(max-width:350px){.vip-arrival{width:min(100%,250px)}}
+
+/* Wallet-style customer dashboard. Existing VIP carpet, stage art and watermark are unchanged. */
+:root{color-scheme:light dark;--wallet-surface:#ffffffd9;--wallet-edge:#ffffff;--wallet-text:#202127;--wallet-muted:#686a73;--wallet-line:#e5e5ea;--wallet-shadow:0 6px 22px #20243212,inset 0 1px 0 #fff}
+body{background:#f3f3f5;color:var(--wallet-text)}body::before{background:linear-gradient(150deg,#fafafa,#e8e9ed 60%,#f5f5f7)}
+main{max-width:1000px;padding-bottom:82px}.vip-top{gap:5px}.vip-welcome .customer-id{order:1}.vip-welcome .customer-tier-line{order:2}.vip-arrival{order:3;margin:3px auto 0}.wallet-tools{width:100%;justify-content:center;gap:7px}.wallet-tools nav a,.wallet-tools .track-shipment{min-height:36px;padding:6px 12px;font-size:12px}.wallet-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:14px 0 10px;background:#dedfe5a0;border-radius:15px}.wallet-tabs a{min-height:42px;display:grid;place-items:center;text-align:center;font-size:14px;padding:7px 8px;border:0;border-radius:11px;box-shadow:none;background:transparent;color:var(--wallet-muted)}.wallet-tabs a[aria-current=true]{background:var(--wallet-surface);color:var(--wallet-text);box-shadow:var(--wallet-shadow)}
+.wallet-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.wallet-overview>div{min-width:0;padding:12px 10px;border:1px solid var(--wallet-edge);border-radius:17px;background:var(--wallet-surface);box-shadow:var(--wallet-shadow)}.wallet-overview strong{display:block;font-size:clamp(22px,5vw,32px);line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.05em}.wallet-overview span{display:block;font-size:clamp(10px,2.8vw,13px);line-height:1.3;color:var(--wallet-muted);margin-top:4px}.wallet-update{font-size:11px;text-align:center;color:var(--wallet-muted);margin:10px 0 0}
+.shipments .wallet-order{border:1px solid var(--wallet-edge);border-radius:21px;background:var(--wallet-surface);box-shadow:var(--wallet-shadow);padding:14px;content-visibility:visible;contain-intrinsic-size:none;overflow:visible}.shipments .wallet-order header{background:none;border:0;box-shadow:none;padding:0 0 10px;margin:0;align-items:flex-start}.wallet-order header h2{font-size:clamp(17px,4.5vw,21px)}.wallet-date{font-size:11px;margin-top:3px;color:var(--wallet-muted)}.wallet-details>summary{display:flex;align-items:center;gap:9px;list-style:none;cursor:pointer;padding:10px 0;color:var(--wallet-muted);font-size:12px;font-weight:650;border-top:1px solid var(--wallet-line);min-height:44px}.wallet-details>summary::-webkit-details-marker{display:none}.wallet-details>summary:focus-visible,.wallet-actions a:focus-visible,.wallet-copy:focus-visible{outline:2px solid #ab2441;outline-offset:3px;border-radius:5px}.wallet-mini-progress{display:flex;gap:3px;flex:1;min-width:0}.wallet-mini-progress i{flex:1;height:5px;background:#d5d6dc;border-radius:8px}.wallet-mini-progress .completed{background:#31b95b}.wallet-mini-progress .in-progress{background:#c43254}.wallet-chevron{width:9px;height:9px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin-right:3px}.wallet-details[open] .wallet-chevron{transform:rotate(225deg)}.wallet-details[open] .wallet-mini-progress{opacity:.65}
+.wallet-actions,.wallet-tracking{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.wallet-actions a,.wallet-copy{flex:1;min-width:110px;min-height:42px;display:flex;align-items:center;justify-content:center;text-align:center;font:650 12px system-ui;color:var(--wallet-text);background:var(--wallet-surface);border:1px solid var(--wallet-edge);box-shadow:var(--wallet-shadow);border-radius:12px;text-decoration:none;padding:8px;cursor:pointer}.wallet-tracking .track-shipment{margin:0;flex:1;min-width:110px}.wallet-footer{text-align:center;color:var(--wallet-muted);font-size:12px;margin:24px 50px 0}.wallet-support{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:10;width:48px;height:48px;display:grid;place-items:center;border-radius:50%;background:#167b42;color:#fff;box-shadow:0 5px 16px #137b4440;text-decoration:none}.wallet-support svg{width:28px;height:28px}.wallet-support:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.loading-details{padding:9px 12px;border-radius:12px;background:var(--wallet-surface);color:var(--wallet-muted)}.loading-details::after{content:"";display:block;height:5px;border-radius:5px;margin-top:7px;background:linear-gradient(90deg,#d9d9df,#f0f0f3,#d9d9df);background-size:200% 100%}
+@media(prefers-reduced-motion:no-preference){.loading-details::after{animation:wallet-load 1.8s linear infinite}@keyframes wallet-load{to{background-position:-200% 0}}.wallet-actions a,.wallet-copy{transition:transform .15s ease}.wallet-actions a:active,.wallet-copy:active{transform:scale(.98)}}
+@media(max-width:600px){main{padding:12px 12px 75px}.portal-brand{margin-bottom:8px}.vip-arrival{max-width:285px}.wallet-overview>div{padding:10px 8px}.shipments .wallet-order{padding:12px}.wallet-order .badge{max-width:46%;text-align:center}.wallet-order .stage-hero{min-height:95px}.wallet-order .progress-panel .shipment-progress li{min-height:48px}.wallet-footer{margin-top:18px}}
+@media(prefers-color-scheme:dark){:root{--wallet-surface:#26272de8;--wallet-edge:#414249;--wallet-text:#f4f4f6;--wallet-muted:#b7b8c1;--wallet-line:#42434c;--wallet-shadow:0 6px 18px #0004,inset 0 1px 0 #ffffff16}body{background:#18191e;color:var(--wallet-text)}body::before{background:linear-gradient(145deg,#202126,#16171c)}.wallet-tabs{background:#35363e}.shipments .wallet-order::before{background:none;box-shadow:none}.wallet-order .stage-hero,.wallet-order .progress-heading,.wallet-order .details,.wallet-order .totals,.wallet-order .progress-panel .shipment-progress li{background:#32343c;border-color:#484a52;box-shadow:none;color:#ececf0}.wallet-order .hero-copy strong,.wallet-order .hero-kicker,.wallet-order .progress-count,.wallet-order dt,.wallet-order small,.wallet-order .eyebrow,.wallet-order .totals div:last-child dd,.customer-id,.customer-id strong{color:#dddde5}.wallet-order .progress-panel .shipment-progress li.completed{background:#1c4031;color:#a5ecc0}.wallet-order .progress-panel .shipment-progress li.in-progress{background:#482737;color:#ffc5d4}.wallet-order .stage-visual,.wallet-order .hero-art{mix-blend-mode:normal}.wallet-order ul,.wallet-order li{border-color:#41434a}.wallet-order .badge{background:#193d2d;border-color:#365747;color:#a6edbf}.wallet-order .badge.awaiting{background:#45371f;border-color:#665334;color:#f9d99a}.wallet-order .qc-gallery h3{color:#eee}.wallet-support{background:#19844b}.wallet-order .progress-steps>span,.wallet-mini-progress i{background:#555660}.wallet-mini-progress .completed,.wallet-order .progress-steps>.completed{background:#36bb62}.wallet-mini-progress .in-progress,.wallet-order .progress-steps>.in-progress{background:#ca5270}}
+@media(prefers-reduced-transparency:reduce){.wallet-overview>div,.shipments .wallet-order,.wallet-actions a,.wallet-copy{backdrop-filter:none;-webkit-backdrop-filter:none}}
 `;
 
-const refreshScript = `let busy=false,etag='';async function refreshOrders(){if(busy||document.hidden||window.getSelection()?.toString())return;busy=true;try{const url=new URL(location.href);url.searchParams.set('enriched','1');const response=await fetch(url,{cache:'no-store',credentials:'same-origin',redirect:'error',headers:etag?{'If-None-Match':etag}:{}});if(response.status===304)return;if(!response.ok&&response.status!==404)return;const doc=new DOMParser().parseFromString(await response.text(),'text/html');const next=doc.querySelector('main');const current=document.querySelector('main');if(!next||!current)return;if(next.innerHTML!==current.innerHTML){const y=window.scrollY;current.replaceChildren(...Array.from(next.childNodes));window.scrollTo(0,y)}delete current.dataset.deferred;etag=response.headers.get('etag')||''}catch{}finally{busy=false}}if(document.querySelector('main[data-deferred]'))setTimeout(refreshOrders,500);setInterval(refreshOrders,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOrders()});`;
+const refreshScript = `const walletOpen=new Map();document.addEventListener('toggle',e=>{const el=e.target;if(el instanceof HTMLDetailsElement&&el.matches('.wallet-details'))walletOpen.set(el.dataset.order,el.open)},true);document.addEventListener('click',async e=>{const button=e.target.closest?.('.wallet-copy');if(!button)return;try{await navigator.clipboard.writeText(button.dataset.copy);button.textContent='Copied'}catch{button.textContent='Select tracking number above'}setTimeout(()=>{if(button.isConnected)button.textContent='Copy tracking no.'},2000)});let busy=false,etag='';async function refreshOrders(){if(busy||document.hidden||window.getSelection()?.toString())return;busy=true;try{const url=new URL(location.href);url.searchParams.set('enriched','1');const response=await fetch(url,{cache:'no-store',credentials:'same-origin',redirect:'error',headers:etag?{'If-None-Match':etag}:{}});if(response.status===304)return;if(!response.ok&&response.status!==404)return;const doc=new DOMParser().parseFromString(await response.text(),'text/html');const next=doc.querySelector('main');const current=document.querySelector('main');if(!next||!current)return;if(next.innerHTML!==current.innerHTML){const y=window.scrollY;current.replaceChildren(...Array.from(next.childNodes));for(const el of current.querySelectorAll('.wallet-details')){if(walletOpen.has(el.dataset.order))el.open=walletOpen.get(el.dataset.order)}window.scrollTo(0,y)}delete current.dataset.deferred;etag=response.headers.get('etag')||''}catch{}finally{busy=false}}if(document.querySelector('main[data-deferred]'))setTimeout(refreshOrders,500);setInterval(refreshOrders,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOrders()});`;
 
 function documentBody(content: string, status = 200, options: { deferred?: boolean; ifNoneMatch?: string | null; branded?: boolean } = {}) {
   const nonce = randomBytes(16).toString('base64');
@@ -486,27 +517,38 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       const groups = await loadShipmentPhotos(data.sourceCustomer, batch);
       photos.push(...batch.map((_, i) => groups[i] ?? []));
     }
-    const href = (mode: 'list' | 'grid') => '?view=' + mode;
+    const activeOnly = search.get('orders') === 'active';
+    const href = (mode: 'list' | 'grid') => '?view=' + mode + (activeOnly ? '&amp;orders=active' : '');
+    const totalOrders = data.shipments.length + history.length;
+    const orderStates = [...data.shipments.map(walletState), ...history.map(historyState)];
+    const inProgress = orderStates.filter(state => state.active && !state.shipped).length;
+    const shipped = orderStates.filter(state => state.shipped).length;
+    const overview = '<section class="wallet-overview" aria-label="Order overview">' + [[totalOrders, 'Total orders'], [inProgress, 'In progress'], [shipped, 'Shipped']].map(([count, label]) => '<div><strong>' + count + '</strong><span>' + label + '</span></div>').join('') + '</section>';
+    const orderTabs = '<nav class="wallet-tabs" aria-label="Order filter"><a aria-current="' + activeOnly + '" href="?view=' + view + '&amp;orders=active">Active orders</a><a aria-current="' + !activeOnly + '" href="?view=' + view + '">All orders</a></nav>';
+    const visibleHistory = history.map((row, index) => ({ row, photos: photos[index] ?? [] })).filter(entry => !activeOnly || historyState(entry.row).active);
     const customerId = data.sourceCustomer?.number
       ? [data.sourceCustomer.prefix, data.sourceCustomer.number].filter(Boolean).join('-')
       : null;
     const nav = '<nav aria-label="Shipment layout"><a aria-current="' + (view === 'list') + '" href="' + href('list') +
       '">List</a><a aria-current="' + (view === 'grid') + '" href="' + href('grid') + '">Grid</a></nav>';
-    const cards = data.shipments.map((shipment, index) =>
-      shipmentCard(shipment, photos[history.length + index] ?? [], deferred)).join('');
+    const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
+      .filter(entry => !activeOnly || walletState(entry.shipment).active)
+      .map((entry, index) => shipmentCard(entry.shipment, entry.photos, deferred, index)).join('');
     return documentBody('<img class="portal-brand" src="/icons/partner-portal-logo.webp" width="930" height="227" fetchpriority="high" alt="Sourcing Center by Seven Color Trading Co Ltd">' +
       '<div class="top vip-top"><div class="vip-welcome"><h1>Hello, <span class="partner-name"><span class="partner-name-letters">' +
       escapeHtml(data.partner) + '</span>' + customerFlag(data.customerCountry) + '</span></h1>' +
       tierBadge(data.customerTier) + vipArrival() +
       (customerId ? '<p class="customer-id">Customer ID <strong>' + escapeHtml(customerId) + '</strong></p>' : '') +
-      '</div><div>' + nav + trackShipmentButton() + '</div></div>' +
-      '<p class="partner">' + (data.shipments.length + history.length) + ' orders · Updates automatically every 30 seconds</p>' +
-      (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
+      '</div><div class="wallet-tools">' + nav + trackShipmentButton() + '</div></div>' +
+      orderTabs + overview +
+      '<p class="partner wallet-update">' + totalOrders + ' orders · Updates automatically every 30 seconds</p>' +
+      (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + (activeOnly ? '&amp;orders=active' : '') + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
       (live === null ? '<p class="partner">Live staff tracking is temporarily unavailable. Showing saved order history.</p>' : '') +
       '<section aria-label="All shipments" class="shipments ' + view + '">' +
-      (cards || (history.length || deferred || live === null ? '' : firstOrderCard())) +
+      (cards || (visibleHistory.length || deferred || live === null ? '' : totalOrders ? '<p class="empty">No active orders.</p>' : firstOrderCard())) +
       '</section>' +
-      importedHistory(history, view, photos) + inventory(data.stock ?? [], deferred), 200, { deferred, ifNoneMatch: request.headers.get('if-none-match'), branded: search.get('brand') === 'sourcing-center' });
+      importedHistory(visibleHistory.map(entry => entry.row), view, visibleHistory.map(entry => entry.photos)) + inventory(data.stock ?? [], deferred) +
+      '<footer class="wallet-footer">Secure private portal</footer><a class="wallet-support" href="https://wa.me/8618059262730" target="_blank" rel="noopener noreferrer" aria-label="Contact Sourcing Center on WhatsApp"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-11.8 7L4 20l1.4-4A8 8 0 1 1 20 11.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 7.5c-.8 0-1.5.8-1.5 1.8 0 3 3.9 6.8 6.8 6.8 1 0 1.8-.7 1.8-1.5l-2.5-1.5-1 1c-1.4-.7-2.4-1.7-3.1-3.1l1-1L9 7.5Z" fill="currentColor"/></svg></a>', 200, { deferred, ifNoneMatch: request.headers.get('if-none-match'), branded: search.get('brand') === 'sourcing-center' });
   } catch {
     return documentBody('<h1>Shipments are temporarily unavailable</h1><p>Please try again shortly.</p>', 503);
   }
