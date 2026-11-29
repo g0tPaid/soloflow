@@ -414,6 +414,19 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   async onModuleInit() {
     await this.$connect();
     await this.ensureRequiredSchema();
+    // Use the same live Prisma connection as invoice writes, not a separate
+    // deployment-time CLI connection. Do not serve traffic until the table exists.
+    await this.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "public"."invoice_qc_photos" (
+        "id" TEXT NOT NULL PRIMARY KEY,
+        "invoiceId" TEXT NOT NULL REFERENCES "public"."invoices"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+        "position" INTEGER NOT NULL,
+        "dataUrl" TEXT NOT NULL
+      )`);
+      await tx.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "invoice_qc_photos_invoiceId_position_idx" ON "public"."invoice_qc_photos"("invoiceId", "position")`);
+      await tx.invoiceQcPhoto.findFirst({ select: { id: true } });
+    });
+    this.logger.log('QC photo database table verified');
   }
 
   async onModuleDestroy() {
