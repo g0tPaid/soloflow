@@ -231,6 +231,8 @@ model Organization {
   operatingExpenses OperatingExpense[]
   exportAccountingWorkspace ExportAccountingWorkspace?
   exportAccountingHistory ExportAccountingHistory[]
+  whatsappSettings WhatsAppSettings?
+  whatsappOutbox WhatsAppOutbox[]
 
   @@map("organizations")
 }
@@ -831,4 +833,43 @@ model OperatingExpense {
 
   @@index([organizationId, category, expenseDate])
   @@map("operating_expenses")
+}
+
+/// Per-organization WhatsApp automation toggles and template mapping (all triggers default OFF).
+model WhatsAppSettings {
+  organizationId String   @id
+  config         Json     @default("{}")
+  updatedAt      DateTime @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("whatsapp_settings")
+}
+
+/// Durable outbox. Rows never store the private link; it is resolved at send time.
+model WhatsAppOutbox {
+  id             String    @id @default(cuid())
+  organizationId String
+  customerId     String
+  trigger        String
+  dedupeKey      String
+  recipient      String
+  templateName   String
+  language       String
+  params         Json
+  context        Json
+  status         String    @default("PENDING_CONFIRMATION")
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime?
+  lockedAt       DateTime?
+  lastError      String?
+  providerMessageId String?
+  sentAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, dedupeKey])
+  @@index([status, nextAttemptAt])
+  @@index([organizationId, createdAt])
+  @@map("whatsapp_outbox")
 }

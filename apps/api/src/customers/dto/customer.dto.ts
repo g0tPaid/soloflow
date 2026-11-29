@@ -13,6 +13,11 @@ export class CreateCustomerDto {
   @IsBoolean()
   isDropshipper?: boolean;
 
+  /** Explicit WhatsApp consent. Never defaults to true. */
+  @IsOptional()
+  @IsBoolean()
+  whatsappOptIn?: boolean;
+
   @IsOptional()
   @Matches(/^[0-9]{4}$/, { message: 'Dropshipper number must be exactly four digits' })
   dropshipperNumber?: string;

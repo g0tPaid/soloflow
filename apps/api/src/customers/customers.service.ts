@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma, InvoiceStatus } from '@flowbooks/database';
 import { BALANCE_EXCLUDED_STATUSES, balanceGroupsFromSums } from '@flowbooks/shared';
 import { newPortalLink } from './dropship-portal-token';
@@ -6,10 +6,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateCustomerDto, UpdateCustomerDto } from './dto/customer.dto';
 import { normalizePagination } from '../common/pagination';
 import { salesInvoiceWhere } from '../invoices/sales-invoice-where';
+import { WhatsAppAutomationService } from '../whatsapp/whatsapp-automation.service';
 
 @Injectable()
 export class CustomersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private whatsapp?: WhatsAppAutomationService,
+  ) {}
 
   async findAll(organizationId: string, page?: number, limit?: number) {
     const { page: pageNum, limit: limitNum, skip } = normalizePagination(page, limit);
@@ -118,14 +122,17 @@ export class CustomersService {
   }
 
   async create(organizationId: string, dto: CreateCustomerDto) {
-    const { dropshipperNumber, dropshipperPrefix, customerTier, ...fields } = dto;
+    const { dropshipperNumber, dropshipperPrefix, customerTier, whatsappOptIn, ...fields } = dto;
     if (dto.isDropshipper) this.requireDropshipperNumber(dropshipperNumber);
     const { linkNonce, tokenHash } = dto.isDropshipper ? newPortalLink() : {};
     try {
-      return await this.prisma.customer.create({
+      const created = await this.prisma.customer.create({
         data: {
           ...fields,
-          customFields: { customerTier: customerTier ?? 'SILVER' },
+          customFields: {
+            customerTier: customerTier ?? 'SILVER',
+            ...(whatsappOptIn === true ? { whatsappOptIn: true, whatsappOptInAt: new Date().toISOString() } : {}),
+          },
           organizationId,
           address: dto.address || {},
           isDropshipper: dto.isDropshipper === true,
@@ -134,6 +141,13 @@ export class CustomersService {
           dropshipperPrefix: dto.isDropshipper ? dropshipperPrefix?.toUpperCase() || null : null,
         },
       });
+      // Only a successful create triggers the welcome; edits and imports never do.
+      if (created?.id) {
+        await this.whatsapp?.enqueue(organizationId, 'customer_welcome', {
+          customerId: created.id, dedupeKey: `customer:${created.id}:welcome`,
+        });
+      }
+      return created;
     } catch (error) {
       this.rethrowCustomerError(error);
     }
@@ -141,7 +155,7 @@ export class CustomersService {
 
   async update(organizationId: string, id: string, dto: UpdateCustomerDto) {
     await this.findOne(organizationId, id);
-    const { dropshipperNumber, dropshipperPrefix, customerTier, ...fields } = dto;
+    const { dropshipperNumber, dropshipperPrefix, customerTier, whatsappOptIn, ...fields } = dto;
     try {
       return await this.prisma.$transaction(async (tx) => {
         const result = await tx.$queryRaw<{
@@ -160,11 +174,17 @@ export class CustomersService {
         if (customerTier !== undefined) {
           customFields.customerTier = customerTier ?? 'SILVER';
         }
+        if (whatsappOptIn !== undefined) {
+          if (whatsappOptIn) {
+            if (customFields.whatsappOptIn !== true) { customFields.whatsappOptIn = true; customFields.whatsappOptInAt = new Date().toISOString(); }
+          }
+          else { delete customFields.whatsappOptIn; delete customFields.whatsappOptInAt; }
+        }
         const customer = await tx.customer.update({
           where: { id },
           data: {
             ...fields,
-            ...(customerTier !== undefined ? { customFields: customFields as Prisma.InputJsonObject } : {}),
+            ...(customerTier !== undefined || whatsappOptIn !== undefined ? { customFields: customFields as Prisma.InputJsonObject } : {}),
             isDropshipper,
             dropshipperNumber: isDropshipper ? number : undefined,
             dropshipperPrefix: isDropshipper && dropshipperPrefix !== undefined

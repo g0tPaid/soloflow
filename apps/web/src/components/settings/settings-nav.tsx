@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 const TABS = [
   { href: '/settings', label: 'Company Details', exact: true },
   { href: '/settings/team', label: 'Team', exact: false },
+  { href: '/settings/whatsapp', label: 'WhatsApp', exact: false },
 ] as const;
 
 export function SettingsNav() {

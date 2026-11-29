@@ -21,6 +21,7 @@ const selectClassName = cn(
 
 const customerFormSchema = createCustomerSchema.extend({
   customerTier: z.enum(CUSTOMER_TIERS),
+  whatsappOptIn: z.boolean().optional(),
   dropshipperNumber: z.string().optional(),
   dropshipperPrefix: z.string().optional(),
   email: z
@@ -194,6 +195,7 @@ export function CustomerForm({
       name: customer?.name ?? '',
       customerTier: customerTierFromFields(customer?.customFields),
       isDropshipper: customer?.isDropshipper === true,
+      whatsappOptIn: (customer?.customFields as { whatsappOptIn?: unknown } | undefined)?.whatsappOptIn === true,
       dropshipperNumber: customer?.dropshipperNumber ?? '',
       dropshipperPrefix: customer?.dropshipperPrefix ?? '',
       email: customer?.email ?? '',
@@ -295,6 +297,15 @@ export function CustomerForm({
               <Label htmlFor={idPrefix + 'phone'}>Phone</Label>
               <Input id={idPrefix + 'phone'} placeholder="+91 98765 43210" {...register('phone')} />
             </div>
+            <label className="flex items-start gap-2 rounded-md border p-3 text-sm sm:col-span-2">
+              <input type="checkbox" className="mt-0.5 size-4 accent-[#E40046]" {...register('whatsappOptIn')} />
+              <span>
+                <span className="font-medium">Customer agreed to WhatsApp updates</span>
+                <span className="block text-xs text-muted-foreground">
+                  Only tick this with the customer&apos;s consent. Messages also need a phone number with country code, like +971 50 123 4567.
+                </span>
+              </span>
+            </label>
             <div className="space-y-2">
               <Label htmlFor={idPrefix + 'currency'}>Currency</Label>
               <select id={idPrefix + 'currency'} className={selectClassName} {...register('currency')}>
