@@ -169,6 +169,37 @@ export class DropshipPortalService {
     return tokenHash;
   }
 
+  async paidReceipt(token: unknown, number: unknown) {
+    if (typeof number !== 'string' || !number.trim() || number.length > 250) throw new NotFoundException();
+    const tokenHash = await this.resolveTokenHash(token);
+    const portal = await this.prisma.dropshipPortal.findFirst({
+      where: { tokenHash, customer: { isActive: true } },
+      select: { customer: { select: { id: true, organizationId: true } } },
+    });
+    if (!portal) throw new NotFoundException();
+    const invoice = await this.prisma.invoice.findFirst({
+      where: { number, status: 'PAID', vendorId: null, customerId: portal.customer.id,
+        organizationId: portal.customer.organizationId, customer: { isActive: true, dropshipPortal: { tokenHash } } },
+      select: {
+        id: true, organizationId: true, customerId: true, number: true, status: true,
+        issueDate: true, createdAt: true, updatedAt: true, currency: true, subtotal: true,
+        shipping: true, discount: true, taxAmount: true, taxRate: true, total: true, amountPaid: true,
+        customer: { select: { id: true, name: true, taxId: true, address: true, email: true, phone: true } },
+        items: { orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, description: true, quantity: true, unitPrice: true, amount: true, taxRate: true } },
+        payments: { orderBy: { paidAt: 'asc' }, select: { id: true, invoiceId: true, amount: true, paidAt: true, method: true, createdAt: true, voidedAt: true } },
+        organization: { select: { id: true, name: true, slug: true, logo: true, settings: { select: { branding: true, currency: true, timezone: true } } } },
+      },
+    });
+    if (!invoice) throw new NotFoundException();
+    const { organization, ...receiptInvoice } = invoice;
+    const settings = organization.settings;
+    const raw = settings?.branding;
+    const branding = raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? Object.fromEntries(['tagline', 'address', 'phone', 'email', 'website', 'trn', 'invoiceSignature', 'showInvoiceLogo'].map(key => [key, raw[key]]))
+      : {};
+    return { invoice: receiptInvoice, org: { ...organization, settings: settings ? { currency: settings.currency, timezone: settings.timezone, branding } : undefined } };
+  }
+
   async qcPhoto(token: unknown, photoId: unknown) {
     if (typeof photoId !== 'string' || !/^[a-z0-9]{20,40}$/.test(photoId)) throw new NotFoundException();
     const tokenHash = await this.resolveTokenHash(token);
