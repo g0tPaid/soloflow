@@ -130,6 +130,75 @@ function firstOrderCard() {
     '<div class="first-order-contact"><strong>Let’s start your sourcing journey.</strong><p>Send us your product requirements to get started.</p><a class="track-shipment" href="https://wa.me/8618059262730" target="_blank" rel="noopener noreferrer">Contact your sourcing team <span aria-hidden="true">↗</span></a><a class="first-order-rfq" href="https://www.sourcing.center/contact" target="_blank" rel="noopener noreferrer">Request a quote</a></div><p class="first-order-privacy">Private &amp; secure customer dashboard</p></article>';
 }
 
+function paymentReceiptEligible(shipment: Shipment) {
+  return shipment.status === 'PAID' && typeof shipment.number === 'string' && shipment.number.length > 0 &&
+    Number.isFinite(Number(shipment.total)) && Number(shipment.total) >= 0;
+}
+
+async function paymentReceipt(shipment: Shipment, customerName: string) {
+  const { jsPDF } = await import('jspdf');
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+  pdf.setProperties({ title: 'Payment receipt - ' + shipment.number, author: 'Seven Color Trading Co Ltd' });
+  const clean = (value: unknown) => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  pdf.setFillColor(180, 31, 53);
+  pdf.rect(0, 0, 210, 3, 'F');
+  pdf.setTextColor(180, 31, 53);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(24);
+  pdf.text('Sourcing Center', 18, 25);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(10);
+  pdf.setTextColor(85, 85, 90);
+  pdf.text('Seven Color Trading Co Ltd', 18, 32);
+  pdf.text('www.sourcing.center', 18, 38);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(23);
+  pdf.setTextColor(30, 30, 35);
+  pdf.text('Payment receipt', 18, 55);
+  pdf.setFillColor(232, 247, 237);
+  pdf.roundedRect(18, 63, 174, 14, 3, 3, 'F');
+  pdf.setTextColor(24, 112, 62);
+  pdf.setFontSize(12);
+  pdf.text('PAYMENT COMPLETED', 23, 72);
+  let y = 90;
+  const row = (label: string, value: string) => {
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(10);
+    pdf.setTextColor(90, 90, 95);
+    pdf.text(label, 18, y);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setTextColor(30, 30, 35);
+    const lines: string[] = pdf.splitTextToSize(clean(value), 108).slice(0, 8);
+    pdf.text(lines, 82, y);
+    y += Math.max(11, lines.length * 5 + 5);
+  };
+  row('Invoice number', shipment.number);
+  if (shipment.partnerOrderNumber) row('Order number', shipment.partnerOrderNumber);
+  row('Customer', customerName);
+  if (shipment.issueDate) row('Invoice date', shipment.issueDate.slice(0, 10));
+  row('Receipt generated (UTC)', new Date().toISOString().slice(0, 10));
+  pdf.setDrawColor(220, 220, 225);
+  pdf.line(18, y, 192, y);
+  y += 11;
+  pdf.setFontSize(13);
+  pdf.setTextColor(30, 30, 35);
+  pdf.text('Paid invoice total', 18, y);
+  pdf.setFontSize(19);
+  pdf.setTextColor(24, 112, 62);
+  pdf.text(money(shipment.total, shipment.currency), 192, y, { align: 'right' });
+  y += 13;
+  pdf.setFontSize(10);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setTextColor(90, 90, 95);
+  pdf.text('Balance due: ' + money('0', shipment.currency), 18, y);
+  pdf.text('Generated from the current paid invoice record.', 18, y + 12);
+  pdf.text('This receipt confirms payment status; it is not a bank transfer record.', 18, y + 18);
+  const filename = 'Payment-receipt-' + shipment.number.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100) + '.pdf';
+  return new Response(pdf.output('arraybuffer'), { headers: {
+    ...headers, 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="' + filename + '"',
+  } });
+}
+
 function walletState(shipment: Shipment) {
   const stages = shipmentProgress(shipment.fulfillmentStatus, shipment.status, shipment.shippingMethod);
   const closed = shipment.status === 'CANCELLED' || shipment.status === 'VOID' || stages.every(stage => stage.state === 'completed');
@@ -174,6 +243,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
     '<h2>' + escapeHtml(shipment.partnerOrderNumber ? 'Order ' + shipment.partnerOrderNumber : shipment.number) + '</h2>' +
     (shipment.issueDate ? '<p class="wallet-date">Invoiced on ' + escapeHtml(shipment.issueDate.slice(0, 10)) + '</p>' : '') + '</div>' +
     '<span class="badge' + (shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
+    (paymentReceiptEligible(shipment) ? '<div class="wallet-receipt"><a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a></div>' : '') +
     '<details class="wallet-details" data-order="' + escapeHtml(shipment.number) + '"' + (index === 0 ? ' open' : '') + '><summary><span>Order details</span>' + miniProgress + '<span class="wallet-chevron" aria-hidden="true"></span></summary>' +
     progress + '<div class="wallet-actions"><a href="#wallet-invoice-' + index + '">View invoice details</a>' + (qcCount ? '<a href="#' + galleryId + '">QC photos (' + qcCount + ')</a>' : '') + '</div><dl class="details" id="wallet-invoice-' + index + '">' + detail('Recipient', shipment.endRecipientName || 'Not provided') +
     detail('Delivery address', [shipment.endRecipientAddress, shipment.shipmentContact?.addressLine2,
@@ -419,6 +489,7 @@ body::after{opacity:.43}body::before{background:radial-gradient(ellipse at 15% 0
 .vip-top{display:flex;flex-direction:column;align-items:center;gap:10px}.vip-top .vip-welcome{display:flex;flex-direction:column;align-items:center;width:min(100%,430px);text-align:center}.vip-welcome h1{width:100%;order:0}.vip-welcome .partner-name{font-size:clamp(27px,5.8vw,39px)}.vip-arrival{order:1;width:min(100%,340px);margin:-3px auto -10px;pointer-events:none;line-height:0}.vip-arrival svg{display:block;width:100%;height:auto;overflow:visible}.vip-welcome .customer-tier-line{order:2;position:relative;margin:0 0 4px}.vip-welcome .customer-id{order:3;margin-top:3px}.vip-top>div:last-child{justify-content:center}.vip-flash{opacity:.92}@media(prefers-reduced-motion:no-preference){.vip-flash{animation:vip-glint 5s ease-in-out infinite}@keyframes vip-glint{0%,88%,100%{opacity:.72}91%,95%{opacity:1}}}@media(max-width:600px){.vip-arrival{width:min(100%,300px)}.vip-top{gap:8px}.vip-welcome .partner-name{font-size:clamp(25px,6.5vw,32px)}}@media(max-width:350px){.vip-arrival{width:min(100%,250px)}}
 
 /* Wallet-style customer dashboard. Existing VIP carpet, stage art and watermark are unchanged. */
+.wallet-receipt{margin:2px 0 10px}.wallet-receipt-button{display:flex;align-items:center;gap:8px;min-height:44px;padding:9px 12px;border:1px solid #b9dfc6;background:linear-gradient(150deg,#fafffc,#e6f5eb);border-radius:12px;text-decoration:none;color:#176145;font-size:13px;font-weight:750}.wallet-receipt-button svg{width:19px;height:19px;flex:none}.wallet-receipt-button small{margin-left:auto;color:#176145;font-size:10px}.wallet-receipt-button:focus-visible{outline:2px solid #176145;outline-offset:3px}
 :root{color-scheme:only light;--wallet-surface:#ffffffd9;--wallet-edge:#ffffff;--wallet-text:#202127;--wallet-muted:#686a73;--wallet-line:#e5e5ea;--wallet-shadow:0 6px 22px #20243212,inset 0 1px 0 #fff}
 body{background:#f3f3f5;color:var(--wallet-text)}body::before{background:linear-gradient(150deg,#fafafa,#e8e9ed 60%,#f5f5f7)}
 main{max-width:1000px;padding-bottom:82px}.vip-top{gap:5px}.vip-welcome .customer-id{order:1}.vip-welcome .customer-tier-line{order:2}.vip-arrival{order:3;margin:3px auto 0}.wallet-tools{width:100%;justify-content:center;gap:7px}.wallet-tools nav a,.wallet-tools .track-shipment{min-height:36px;padding:6px 12px;font-size:12px}.wallet-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:14px 0 10px;background:#dedfe5a0;border-radius:15px}.wallet-tabs a{min-height:42px;display:grid;place-items:center;text-align:center;font-size:14px;padding:7px 8px;border:0;border-radius:11px;box-shadow:none;background:transparent;color:var(--wallet-muted)}.wallet-tabs a[aria-current=true]{background:var(--wallet-surface);color:var(--wallet-text);box-shadow:var(--wallet-shadow)}
@@ -451,8 +522,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   const search = new URL(request.url).searchParams;
   const view = search.get('view') === 'grid' ? 'grid' : 'list';
   const enriched = search.get('enriched') === '1';
+  const receipt = search.get('receipt');
   const unavailable = '<h1>Private shipment link unavailable</h1><p>Ask your supplier for a new link.</p>';
   if (!/^(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{22})$/.test(token)) return documentBody(unavailable, 404);
+  if (receipt !== null && (!receipt.trim() || receipt.length > 250)) return new Response(null, { status: 404, headers });
   const photoId = search.get('qcPhoto');
   if (photoId !== null) {
     const photoHeaders = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' };
@@ -470,7 +543,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   }
   try {
     type PortalData = { partner: string; customerCountry?: string | null; customerTier?: string | null; shipments: Shipment[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
-    const getOrders = (page: number) => fetch(getServerApiBaseUrl() + '/dropship-portal/shipments?page=' + page + '&status=all&complete=true' + (enriched ? '' : '&light=1'), {
+    const getOrders = (page: number) => fetch(getServerApiBaseUrl() + '/dropship-portal/shipments?page=' + page + '&status=all&complete=true' + (enriched && receipt === null ? '' : '&light=1'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),
@@ -492,6 +565,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       data.imagesDeferred = data.imagesDeferred || more.imagesDeferred;
     }
     if (data.hasMore) throw new Error('Incomplete shipment history');
+    if (receipt !== null) {
+      const matches = data.shipments.filter(shipment => shipment.number === receipt);
+      if (matches.length !== 1 || !paymentReceiptEligible(matches[0])) return new Response(null, { status: 404, headers });
+      return await paymentReceipt(matches[0], data.partner);
+    }
     // Sort the combined pages as well, regardless of payment or fulfillment status.
     // Keep undated legacy entries last and preserve upstream order for exact ties.
     const dateValue = (date?: string) => {
