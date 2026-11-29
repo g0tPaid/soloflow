@@ -7,6 +7,14 @@ import { DropshipPortalService } from './dropship-portal.service';
 export class DropshipPortalController {
   constructor(private readonly portals: DropshipPortalService) {}
 
+  @Post('paid-receipt')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Robots-Tag', 'noindex, nofollow')
+  paidReceipt(@Body('token') token: unknown, @Body('number') number: unknown) {
+    return this.portals.paidReceipt(token, number);
+  }
+
   @Post('qc-photo')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
