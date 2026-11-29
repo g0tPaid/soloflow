@@ -135,66 +135,24 @@ function paymentReceiptEligible(shipment: Shipment) {
     Number.isFinite(Number(shipment.total)) && Number(shipment.total) >= 0;
 }
 
-async function paymentReceipt(shipment: Shipment, customerName: string) {
-  const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-  pdf.setProperties({ title: 'Payment receipt - ' + shipment.number, author: 'Seven Color Trading Co Ltd' });
-  const clean = (value: unknown) => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
-  pdf.setFillColor(180, 31, 53);
-  pdf.rect(0, 0, 210, 3, 'F');
-  pdf.setTextColor(180, 31, 53);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(24);
-  pdf.text('Sourcing Center', 18, 25);
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(10);
-  pdf.setTextColor(85, 85, 90);
-  pdf.text('Seven Color Trading Co Ltd', 18, 32);
-  pdf.text('www.sourcing.center', 18, 38);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(23);
-  pdf.setTextColor(30, 30, 35);
-  pdf.text('Payment receipt', 18, 55);
-  pdf.setFillColor(232, 247, 237);
-  pdf.roundedRect(18, 63, 174, 14, 3, 3, 'F');
-  pdf.setTextColor(24, 112, 62);
-  pdf.setFontSize(12);
-  pdf.text('PAYMENT COMPLETED', 23, 72);
-  let y = 90;
-  const row = (label: string, value: string) => {
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(10);
-    pdf.setTextColor(90, 90, 95);
-    pdf.text(label, 18, y);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setTextColor(30, 30, 35);
-    const lines: string[] = pdf.splitTextToSize(clean(value), 108).slice(0, 8);
-    pdf.text(lines, 82, y);
-    y += Math.max(11, lines.length * 5 + 5);
-  };
-  row('Invoice number', shipment.number);
-  if (shipment.partnerOrderNumber) row('Order number', shipment.partnerOrderNumber);
-  row('Customer', customerName);
-  if (shipment.issueDate) row('Invoice date', shipment.issueDate.slice(0, 10));
-  row('Receipt generated (UTC)', new Date().toISOString().slice(0, 10));
-  pdf.setDrawColor(220, 220, 225);
-  pdf.line(18, y, 192, y);
-  y += 11;
-  pdf.setFontSize(13);
-  pdf.setTextColor(30, 30, 35);
-  pdf.text('Paid invoice total', 18, y);
-  pdf.setFontSize(19);
-  pdf.setTextColor(24, 112, 62);
-  pdf.text(money(shipment.total, shipment.currency), 192, y, { align: 'right' });
-  y += 13;
-  pdf.setFontSize(10);
-  pdf.setFont('helvetica', 'normal');
-  pdf.setTextColor(90, 90, 95);
-  pdf.text('Balance due: ' + money('0', shipment.currency), 18, y);
-  pdf.text('Generated from the current paid invoice record.', 18, y + 12);
-  pdf.text('This receipt confirms payment status; it is not a bank transfer record.', 18, y + 18);
-  const filename = 'Payment-receipt-' + shipment.number.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100) + '.pdf';
-  return new Response(pdf.output('arraybuffer'), { headers: {
+async function paymentReceipt(token: string, number: string) {
+  const response = await fetch(getServerApiBaseUrl() + '/dropship-portal/paid-receipt', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, number }), cache: 'no-store', redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) return new Response(null, { status: response.status === 404 ? 404 : 503, headers });
+  const { invoice, org } = await response.json() as { invoice: import('@/lib/api').Invoice; org: import('@/lib/api').Organization };
+  if (invoice?.status !== 'PAID' || invoice.number !== number || !org || invoice.organizationId !== org.id) {
+    return new Response(null, { status: 404, headers });
+  }
+  // Use the identical document renderer as the SoloFlow Receipts module.
+  const [{ renderToBuffer }, { buildPdfDocument }] = await Promise.all([
+    import('@react-pdf/renderer'), import('@/lib/print-pdf/pdf-documents'),
+  ]);
+  const pdf = await renderToBuffer(buildPdfDocument({ type: 'receipts', invoice, org }, 'https://soloflow.practicalthings.store'));
+  const filename = 'Payment-receipt-' + number.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100) + '.pdf';
+  return new Response(new Uint8Array(pdf), { headers: {
     ...headers, 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="' + filename + '"',
   } });
 }
@@ -531,7 +489,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   const receipt = search.get('receipt');
   const unavailable = '<h1>Private shipment link unavailable</h1><p>Ask your supplier for a new link.</p>';
   if (!/^(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{22})$/.test(token)) return documentBody(unavailable, 404);
-  if (receipt !== null && (!receipt.trim() || receipt.length > 250)) return new Response(null, { status: 404, headers });
+  if (receipt !== null) {
+    if (!receipt.trim() || receipt.length > 250) return new Response(null, { status: 404, headers });
+    try { return await paymentReceipt(token, receipt); }
+    catch { return new Response(null, { status: 503, headers }); }
+  }
   const photoId = search.get('qcPhoto');
   if (photoId !== null) {
     const photoHeaders = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' };
@@ -549,7 +511,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   }
   try {
     type PortalData = { partner: string; customerCountry?: string | null; customerTier?: string | null; shipments: Shipment[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
-    const getOrders = (page: number) => fetch(getServerApiBaseUrl() + '/dropship-portal/shipments?page=' + page + '&status=all&complete=true' + (enriched && receipt === null ? '' : '&light=1'), {
+    const getOrders = (page: number) => fetch(getServerApiBaseUrl() + '/dropship-portal/shipments?page=' + page + '&status=all&complete=true' + (enriched ? '' : '&light=1'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),
@@ -571,11 +533,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       data.imagesDeferred = data.imagesDeferred || more.imagesDeferred;
     }
     if (data.hasMore) throw new Error('Incomplete shipment history');
-    if (receipt !== null) {
-      const matches = data.shipments.filter(shipment => shipment.number === receipt);
-      if (matches.length !== 1 || !paymentReceiptEligible(matches[0])) return new Response(null, { status: 404, headers });
-      return await paymentReceipt(matches[0], data.partner);
-    }
     // Sort the combined pages as well, regardless of payment or fulfillment status.
     // Keep undated legacy entries last and preserve upstream order for exact ties.
     const dateValue = (date?: string) => {
