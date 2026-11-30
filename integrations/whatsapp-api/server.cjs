@@ -20,11 +20,11 @@ if(E.SOLOFLOW_ONBOARDING_URL && E.SOLOFLOW_WELCOME_KEY){
         typeof customer.customerId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(customer.customerId)||
         typeof customer.url!=='string'||!/^https:\/\/sourcing\.center\/c\/[A-Za-z0-9_-]{22}$/.test(customer.url))continue;
       const name=typeof customer.name==='string'?customer.name.slice(0,150):'there';
-      const text='Hello '+name+', your Sourcing Center account is ready!\n\n*Customer ID:* '+customer.customerId+'\n\nAccess your private dashboard below to view your orders and shipments.\n\n'+customer.url;
+      const text='Hello '+name+', your Sourcing Center account is ready!\n\n*Customer ID:* '+customer.customerId+'\n\nAccess your private dashboard below to view your orders and shipments.';
       try{
         const sent=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{
           method:'POST',headers:{Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},
-          body:JSON.stringify({messaging_product:'whatsapp',to:customer.to,type:'text',text:{body:text,preview_url:false}}),signal:AbortSignal.timeout(5000)});
+          body:JSON.stringify({messaging_product:'whatsapp',to:customer.to,type:'interactive',interactive:{type:'cta_url',body:{text},action:{name:'cta_url',parameters:{display_text:'Open Dashboard',url:customer.url}}}}),signal:AbortSignal.timeout(5000)});
         if(!sent.ok)console.warn('Automatic welcome send rejected: HTTP '+sent.status);
       }catch{console.warn('Automatic welcome send not confirmed; staff follow-up required');}
     }
