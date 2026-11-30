@@ -77,10 +77,25 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
     const expected = 'sha256=' + createHmac('sha256', key).update('soloflow-onboarding-v1:').update(req.body).digest('hex');
     const a = Buffer.from(signature), b = Buffer.from(expected);
     if (a.length !== b.length || !timingSafeEqual(a, b)) { res.sendStatus(403); return; }
-    const organizationId = process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID;
-    if (!organizationId || process.env.WHATSAPP_AUTO_ONBOARDING !== 'true') { res.json({ replies: [] }); return; }
+    if (process.env.WHATSAPP_AUTO_ONBOARDING !== 'true') { res.json({ replies: [] }); return; }
     try {
       const contacts = inboundContacts(JSON.parse(req.body.toString('utf8')));
+      if (!contacts.length) { res.json({ replies: [] }); return; }
+      // Only an owner/admin can set this organization preference. Fail closed
+      // if no unique organization has opted in, unless an explicit ID is pinned.
+      const pinnedOrganizationId = process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID;
+      const enabled = await prisma.organizationSettings.findMany({
+        where: {
+          ...(pinnedOrganizationId ? { organizationId: pinnedOrganizationId } : {}),
+          branding: { path: ['whatsappAutoOnboarding'], equals: true },
+        },
+        select: { organizationId: true }, take: 2,
+      });
+      if (enabled.length !== 1) {
+        if (enabled.length > 1) console.warn('WhatsApp onboarding paused: multiple organizations enabled');
+        res.json({ replies: [] }); return;
+      }
+      const organizationId = enabled[0].organizationId;
       const replies = [];
       for (const contact of contacts) {
         const result = await onboardContact(prisma, organizationId, contact);
