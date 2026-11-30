@@ -168,6 +168,7 @@ export const updateMemberRoleSchema = z.object({
 // ─── Customer ────────────────────────────────────────────────────────────────
 
 export const createCustomerSchema = z.object({
+  sendWhatsAppWelcome: z.boolean().optional(),
   customerTier: z.enum(CUSTOMER_TIERS).nullable().optional(),
   isDropshipper: z.boolean().optional(),
   dropshipperNumber: z.string().regex(/^(?:[0-9]{4})?$/, 'Enter exactly four digits').optional(),
@@ -194,7 +195,7 @@ export const updateCustomerSchema = createCustomerSchema.partial();
 
 // ─── Vendor ──────────────────────────────────────────────────────────────────
 
-export const createVendorSchema = createCustomerSchema.omit({ isDropshipper: true, dropshipperNumber: true, dropshipperPrefix: true, customerTier: true });
+export const createVendorSchema = createCustomerSchema.omit({ isDropshipper: true, dropshipperNumber: true, dropshipperPrefix: true, customerTier: true, sendWhatsAppWelcome: true });
 export const updateVendorSchema = createVendorSchema.partial();
 
 // ─── Product ─────────────────────────────────────────────────────────────────

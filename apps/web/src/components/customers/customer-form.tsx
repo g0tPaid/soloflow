@@ -47,6 +47,9 @@ const customerFormSchema = createCustomerSchema.extend({
     .nullable()
     .transform((value) => (value?.trim() ? value.trim() : null)),
 }).superRefine((data, context) => {
+  if (data.sendWhatsAppWelcome && !/^\+[1-9]\d{6,14}$/.test((data.phone ?? '').replace(/[\s()-]/g, ''))) {
+    context.addIssue({ code: 'custom', path: ['phone'], message: 'Enter a phone number with + country code.' });
+  }
   if (!data.isDropshipper) return;
   if (!/^[0-9]{4}$/.test(data.dropshipperNumber ?? '')) {
     context.addIssue({
@@ -192,6 +195,7 @@ export function CustomerForm({
     resolver: zodResolver(customerFormSchema),
     defaultValues: {
       name: customer?.name ?? '',
+      sendWhatsAppWelcome: false,
       customerTier: customerTierFromFields(customer?.customFields),
       isDropshipper: customer?.isDropshipper === true,
       dropshipperNumber: customer?.dropshipperNumber ?? '',
@@ -294,7 +298,12 @@ export function CustomerForm({
             <div className="space-y-2">
               <Label htmlFor={idPrefix + 'phone'}>Phone</Label>
               <Input id={idPrefix + 'phone'} placeholder="+91 98765 43210" {...register('phone')} />
+              {errors.phone && <p className="text-sm text-destructive">{errors.phone.message}</p>}
             </div>
+            {!isEdit && <label className="flex items-start gap-2 rounded-md border p-3 text-sm sm:col-span-2">
+              <input type="checkbox" className="mt-1 size-4 accent-[#25D366]" {...register('sendWhatsAppWelcome')} />
+              <span><strong>Send WhatsApp welcome message</strong><br />I confirm the customer has agreed to receive WhatsApp notifications at the number above.</span>
+            </label>}
             <div className="space-y-2">
               <Label htmlFor={idPrefix + 'currency'}>Currency</Label>
               <select id={idPrefix + 'currency'} className={selectClassName} {...register('currency')}>

@@ -1,7 +1,7 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, InvoiceStatus } from '@flowbooks/database';
 import { BALANCE_EXCLUDED_STATUSES, balanceGroupsFromSums } from '@flowbooks/shared';
-import { newPortalLink } from './dropship-portal-token';
+import { newPortalLink, shortCodeForHash } from './dropship-portal-token';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCustomerDto, UpdateCustomerDto } from './dto/customer.dto';
 import { normalizePagination } from '../common/pagination';
@@ -10,6 +10,7 @@ import { salesInvoiceWhere } from '../invoices/sales-invoice-where';
 @Injectable()
 export class CustomersService {
   constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger(CustomersService.name);
 
   async findAll(organizationId: string, page?: number, limit?: number) {
     const { page: pageNum, limit: limitNum, skip } = normalizePagination(page, limit);
@@ -118,11 +119,15 @@ export class CustomersService {
   }
 
   async create(organizationId: string, dto: CreateCustomerDto) {
-    const { dropshipperNumber, dropshipperPrefix, customerTier, ...fields } = dto;
+    const { dropshipperNumber, dropshipperPrefix, customerTier, sendWhatsAppWelcome, ...fields } = dto;
+    const phone = (dto.phone ?? '').replace(/[\s()-]/g, '');
+    if (sendWhatsAppWelcome && !/^\+[1-9]\d{6,14}$/.test(phone)) {
+      throw new BadRequestException('Enter the customer phone with an international + country code to send WhatsApp.');
+    }
     if (dto.isDropshipper) this.requireDropshipperNumber(dropshipperNumber);
-    const { linkNonce, tokenHash } = dto.isDropshipper ? newPortalLink() : {};
+    const { linkNonce, tokenHash } = dto.isDropshipper || sendWhatsAppWelcome ? newPortalLink() : {};
     try {
-      return await this.prisma.customer.create({
+      const customer = await this.prisma.customer.create({
         data: {
           ...fields,
           customFields: { customerTier: customerTier ?? 'SILVER' },
@@ -134,14 +139,39 @@ export class CustomersService {
           dropshipperPrefix: dto.isDropshipper ? dropshipperPrefix?.toUpperCase() || null : null,
         },
       });
+      if (!sendWhatsAppWelcome || !tokenHash) return customer;
+      const whatsappWelcomeStatus = await this.sendWelcome(customer, phone.slice(1), tokenHash);
+      return { ...customer, whatsappWelcomeStatus };
     } catch (error) {
       this.rethrowCustomerError(error);
     }
   }
 
+  private async sendWelcome(customer: { id: string; name: string; dropshipperNumber: string | null; dropshipperPrefix: string | null }, to: string, tokenHash: string): Promise<'accepted' | 'failed'> {
+    try {
+      const url = process.env.WHATSAPP_WELCOME_API_URL;
+      const key = process.env.WHATSAPP_WELCOME_API_KEY;
+      if (!url || !key) throw new Error('Welcome API not configured');
+      const customerId = customer.dropshipperNumber ? (customer.dropshipperPrefix ?? '') + customer.dropshipperNumber : customer.id;
+      const values = [customer.name.replace(/\s+/g, ' ').trim(), customerId, 'https://sourcing.center/c/' + shortCodeForHash(tokenHash)];
+      const response = await fetch(url, {
+        method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to, type: 'template', name: 'soloflow_customer_welcome', language: 'en', components: [{ type: 'body', parameters: values.map(text => ({ type: 'text', text })) }] }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const result = await response.json() as { accepted?: boolean; message_id?: string };
+      if (!response.ok || !result.accepted || !result.message_id) throw new Error('Welcome API rejected or did not confirm acceptance');
+      this.logger.log('WhatsApp welcome accepted for customer ' + customer.id);
+      return 'accepted';
+    } catch {
+      this.logger.warn('WhatsApp welcome not confirmed for customer ' + customer.id + '; no automatic retry');
+      return 'failed';
+    }
+  }
+
   async update(organizationId: string, id: string, dto: UpdateCustomerDto) {
     await this.findOne(organizationId, id);
-    const { dropshipperNumber, dropshipperPrefix, customerTier, ...fields } = dto;
+    const { dropshipperNumber, dropshipperPrefix, customerTier, sendWhatsAppWelcome: _sendWhatsAppWelcome, ...fields } = dto;
     try {
       return await this.prisma.$transaction(async (tx) => {
         const result = await tx.$queryRaw<{
