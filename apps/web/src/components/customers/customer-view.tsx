@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { DropshipShipmentImport } from '@/components/customers/dropship-shipment-import';
 import { DropshipStock } from '@/components/customers/dropship-stock';
 import { DropshipPortalControls } from '@/components/customers/dropship-portal-controls';
-import { FilePlus, Pencil, Trash2, MessageCircle } from 'lucide-react';
+import { FilePlus, Pencil, Trash2, MessageCircle, XCircle } from 'lucide-react';
 import { FulfillmentControls } from '@/components/invoices/fulfillment-controls';
 import { InvoiceStatusBadge } from '@/components/invoices/invoice-status-badge';
 import { QuoteStatusBadge } from '@/components/quotes/quote-status-badge';
@@ -109,6 +109,9 @@ type Props = {
   balancesError?: string | null;
   quotes?: CustomerQuoteRow[];
   quoteCount?: number;
+  onCancelRecord?: (kind: 'invoice' | 'quote', id: string) => void;
+  cancellingRecord?: string;
+  cancelError?: string | null;
 };
 
 export function CustomerView({
@@ -129,9 +132,23 @@ export function CustomerView({
   balancesError = null,
   quotes = [],
   quoteCount,
+  onCancelRecord,
+  cancellingRecord,
+  cancelError,
 }: Props) {
   const rows = contactRows(customer);
   const shownTotal = invoiceTotal ?? invoices.length;
+  const cancelButton = (kind: 'invoice' | 'quote', record: {id: string; number: string; status: string; amountPaid?: number | string | null}) => {
+    if (!onCancelRecord || ['CANCELLED','VOID','CONVERTED'].includes(record.status)) return null;
+    const paid = kind === 'invoice' && (['PAID','PARTIAL'].includes(record.status) || Number(record.amountPaid || 0) > 0);
+    return <div className="flex justify-end px-3 pb-2">
+      <Button type="button" size="sm" variant="outline" className="h-7 gap-1 border-destructive/30 px-2 text-xs text-destructive hover:bg-destructive/10"
+        disabled={!!cancellingRecord} aria-label={`Cancel ${kind} ${record.number}`}
+        onClick={() => {
+          if (window.confirm(`Cancel ${kind} ${record.number}? The record will be retained as cancelled.` + (paid ? ' Recorded payments will remain; this does not issue a refund. Confirm you have arranged any necessary refund separately.' : ''))) onCancelRecord(kind, record.id);
+        }}><XCircle className="h-3.5 w-3.5" />{cancellingRecord === record.id ? 'Cancelling…' : `Cancel ${kind}`}</Button>
+    </div>;
+  };
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -221,6 +238,7 @@ export function CustomerView({
         </CardContent>
       </Card>
 
+      {cancelError && <p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{cancelError}</p>}
       <Card>
         <CardHeader>
           <CardTitle>Quotes</CardTitle>
@@ -245,6 +263,7 @@ export function CustomerView({
                       <span className="text-sm tabular-nums">{formatCurrency(Number(quote.total), quote.currency)}</span>
                     </span>
                   </Link>
+                  {cancelButton('quote', quote)}
                 </li>
               ))}
             </ul>
@@ -287,6 +306,7 @@ export function CustomerView({
                       </span>
                     </span>
                   </Link>
+                  {cancelButton('invoice', invoice)}
                   {portalOrganizationId && invoice.status !== 'CANCELLED' && invoice.status !== 'VOID' ? (
                     <ShipmentStatusControls invoice={invoice} organizationId={portalOrganizationId} />
                   ) : null}

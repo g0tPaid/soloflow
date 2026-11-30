@@ -46,6 +46,22 @@ export default function CustomerViewPage() {
     },
   });
 
+  const cancelMutation = useMutation({
+    mutationFn: ({ kind, id: recordId }: { kind: 'invoice' | 'quote'; id: string }) =>
+      kind === 'invoice'
+        ? api.invoices.cancelOrder(token!, organizationId!, recordId)
+        : api.quotes.update(token!, organizationId!, recordId, { status: 'CANCELLED' }),
+    onSuccess: async (_result, record) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['invoices', organizationId] }),
+        queryClient.invalidateQueries({ queryKey: ['quotes', organizationId] }),
+        queryClient.invalidateQueries({ queryKey: [record.kind, organizationId, record.id] }),
+        queryClient.invalidateQueries({ queryKey: ['customer-activity', organizationId] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard', organizationId] }),
+      ]);
+    },
+  });
+
   const deleteMutation = useMutation({
     mutationFn: () => api.customers.remove(token!, organizationId!, id),
     onSuccess: async () => {
@@ -108,6 +124,9 @@ export default function CustomerViewPage() {
       deleting={deleteMutation.isPending || deleteMutation.isSuccess}
       deleteError={deleteMutation.isError ? deleteMutation.error.message : null}
       portalOrganizationId={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? organizationId : undefined}
+      onCancelRecord={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? (kind, recordId) => cancelMutation.mutate({kind, id: recordId}) : undefined}
+      cancellingRecord={cancelMutation.isPending ? cancelMutation.variables?.id : undefined}
+      cancelError={cancelMutation.isError ? cancelMutation.error.message : null}
       invoices={invoicesQuery.data?.data ?? []}
       invoicesLoading={invoicesQuery.isLoading}
       balances={activityQuery.data?.balances ?? []}
