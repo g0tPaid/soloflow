@@ -56,14 +56,14 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
     if (!branding || typeof branding !== 'object' || Array.isArray(branding) || branding.whatsappAutoOnboarding !== true) return null;
     const country = countryForWhatsApp(contact.number);
     const { tokenHash, linkNonce } = newPortalLink();
-    await tx.customer.create({ data: {
+    const customer = await tx.customer.create({ data: {
       organizationId, name: contact.name, phone: '+' + contact.number,
       currency: organization.settings?.currency || 'USD', isDropshipper: false,
       address: country ? { country } : {},
       customFields: { customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW', countryInferredFromPhone: Boolean(country) },
       dropshipPortal: { create: { tokenHash, linkNonce } },
     } });
-    return { to: contact.number, name: contact.name, url: 'https://sourcing.center/c/' + shortCodeForHash(tokenHash) };
+    return { to: contact.number, name: contact.name, customerId: customer.id, url: 'https://sourcing.center/c/' + shortCodeForHash(tokenHash) };
   });
 }
 export function registerWhatsAppOnboarding(app: INestApplication) {
