@@ -82,14 +82,17 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
       const contacts = inboundContacts(JSON.parse(req.body.toString('utf8')));
       console.log('WhatsApp onboarding eligible contacts: ' + contacts.length);
       if (!contacts.length) { res.json({ replies: [] }); return; }
-      // Default on only for a uniquely identified platform-owner organization.
-      // Multiple eligible organizations require a verified ID pin.
-      const pinnedOrganizationId = process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID;
+      // A deployment administrator can bind this dedicated, signed WhatsApp
+      // integration to exactly one company. Never accept an ID from a webhook.
+      // Without an explicit binding retain the restrictive platform-owner discovery.
+      const pinnedOrganizationId = process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID?.trim();
       const ownerEmails = (process.env.SUPER_ADMIN_EMAILS ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
       const enabled = await prisma.organizationSettings.findMany({
-        where: {
-          ...(pinnedOrganizationId ? { organizationId: pinnedOrganizationId } : {}),
-          organization: { members: { some: { role: 'OWNER', user: { isSuperAdmin: true, email: { in: ownerEmails, mode: 'insensitive' } } } } },
+        where: pinnedOrganizationId ? {
+          organizationId: pinnedOrganizationId,
+          organization: { members: { some: { role: 'OWNER', user: { suspendedAt: null } } } },
+        } : {
+          organization: { members: { some: { role: 'OWNER', user: { isSuperAdmin: true, suspendedAt: null, email: { in: ownerEmails, mode: 'insensitive' } } } } },
         },
         select: { organizationId: true }, take: 2,
       });
