@@ -9,6 +9,21 @@ const params = { params: Promise.resolve({ token }) };
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('private partner shipment view', () => {
+  it('shows issued quotes separately from orders and escapes quote content', async () => {
+    const quote = { number: 'QUO-123', status: 'SENT', issueDate: '2026-11-29T00:00:00Z', validUntil: null,
+      currency: 'USD', subtotal: '10', shipping: '5', discount: '0', taxAmount: '0', total: '15',
+      items: [{ name: '<Product>', description: 'Blue', quantity: '2', unitPrice: '5', amount: '10' }] };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      partner: 'Buyer', hasMore: false, shipments: [], quotes: [quote, { ...quote, number: 'DRAFT-SECRET', status: 'DRAFT' }],
+    })));
+    const response = await GET(new Request(path), params);
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    for (const value of ['Quotations (1)', 'QUO-123', 'Awaiting response', 'Quoted on 2026-11-29', 'USD', '15.00', '&lt;Product&gt;', '0 orders']) expect(html).toContain(value);
+    expect(html).not.toContain('DRAFT-SECRET');
+    expect(html).not.toContain('<Product>');
+  });
+
   it('shows the selected layout, shipment details and charges with HTML escaping', async () => {
     const upstream = vi.fn().mockResolvedValue(Response.json({
       partner: '<script>alert(1)</script>',
