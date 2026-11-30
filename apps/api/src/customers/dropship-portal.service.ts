@@ -222,7 +222,7 @@ export class DropshipPortalService {
     const anchorId = process.env.STAFF_SHIPMENT_SYNC_CUSTOMER_ID;
     const pageSize = 20;
     // Independent reads run concurrently after validating the bearer token.
-    const [anchor, stock, imported, invoices] = await Promise.all([
+    const [anchor, stock, imported, invoices, quotes] = await Promise.all([
       customer.isDropshipper && anchorId ? this.prisma.customer.findFirst({
         where: { id: anchorId, organizationId: customer.organizationId }, select: { id: true },
       }) : Promise.resolve(null),
@@ -247,7 +247,7 @@ export class DropshipPortalService {
       select: {
         number: true, issueDate: true, createdAt: true, status: true, partnerOrderNumber: true, endRecipientName: true,
         endRecipientAddress: true, shipmentContact: true, shipmentCarrier: true, currency: true, subtotal: true,
-        shipping: true, shipmentWeightKg: true, taxAmount: true, discount: true, total: true, shippingToCountry: true,
+        shipping: true, shipmentWeightKg: true, taxAmount: true, discount: true, total: true, amountPaid: true, shippingToCountry: true,
         shippingMethod: true, fulfillmentStatus: true, internationalTrackingNumber: true, localTrackingNumber: true,
         qcPhotos: { select: { id: true }, orderBy: { position: 'asc' } },
         fulfillmentEvents: {
@@ -264,6 +264,21 @@ export class DropshipPortalService {
         },
       },
       }),
+      complete && scope === 'all' ? this.prisma.quote.findMany({
+        where: {
+          organizationId: customer.organizationId, customerId: customer.id,
+          status: { in: ['SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'CONVERTED'] },
+          customer: { isActive: true, dropshipPortal: { tokenHash } },
+        },
+        orderBy: [{ issueDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        select: {
+          number: true, issueDate: true, validUntil: true, status: true, currency: true,
+          subtotal: true, shipping: true, discount: true, taxAmount: true, total: true,
+          items: { orderBy: { sortOrder: 'asc' }, select: {
+            name: true, description: true, quantity: true, unitPrice: true, amount: true,
+          } },
+        },
+      }) : Promise.resolve([]),
     ]);
     const sourcingEnabled = Boolean(anchor);
     const stockByProduct = new Map(stock.map((row) => [row.id, row]));
@@ -275,6 +290,7 @@ export class DropshipPortalService {
       sourceCustomer: customer.isDropshipper ? { id: customer.id, number: customer.dropshipperNumber, prefix: customer.dropshipperPrefix, sourcingEnabled } : undefined,
       importedShipments: imported?.rows ?? [],
       stock,
+      ...(complete && scope === 'all' ? { quotes } : {}),
       hasMore: !complete && invoices.length > pageSize,
       shipments: (complete ? invoices : invoices.slice(0, pageSize)).map(({ fulfillmentEvents, shipmentContact, items, ...invoice }) => ({
         ...invoice,
