@@ -84,10 +84,12 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
       // Only an owner/admin can set this organization preference. Fail closed
       // if no unique organization has opted in, unless an explicit ID is pinned.
       const pinnedOrganizationId = process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID;
+      const ownerEmails = (process.env.SUPER_ADMIN_EMAILS ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
       const enabled = await prisma.organizationSettings.findMany({
         where: {
           ...(pinnedOrganizationId ? { organizationId: pinnedOrganizationId } : {}),
           branding: { path: ['whatsappAutoOnboarding'], equals: true },
+          organization: { members: { some: { role: 'OWNER', user: { isSuperAdmin: true, email: { in: ownerEmails, mode: 'insensitive' } } } } },
         },
         select: { organizationId: true }, take: 2,
       });
