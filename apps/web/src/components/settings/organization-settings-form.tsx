@@ -50,6 +50,7 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
     normalizeInvoiceAccent(branding.invoiceAccent),
   );
   const [showInvoiceLogo, setShowInvoiceLogo] = useState(branding.showInvoiceLogo !== false);
+  const [whatsappAutoOnboarding, setWhatsappAutoOnboarding] = useState(branding.whatsappAutoOnboarding === true);
   const [costCurrency, setCostCurrency] = useState(
     (organization.settings?.costCurrency || 'CNY').toUpperCase(),
   );
@@ -140,6 +141,7 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
           invoiceBanner: '',
           invoiceAccent: normalizeInvoiceAccent(invoiceAccent),
           showInvoiceLogo,
+          whatsappAutoOnboarding,
         },
         costCurrency: entryCode,
         dashboardCurrency: dashboardCurrency.toUpperCase(),
@@ -161,6 +163,7 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
 
   return (
     <form onSubmit={handleSubmit(handleSave)} className="space-y-6">
+      <Card><CardHeader><CardTitle>WhatsApp customer onboarding</CardTitle><CardDescription>Automatically create a customer and private portal for new incoming WhatsApp contacts when the server integration is enabled.</CardDescription></CardHeader><CardContent><label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-red-600" checked={whatsappAutoOnboarding} onChange={e => setWhatsappAutoOnboarding(e.target.checked)} /><span><span className="font-medium">Automatically register WhatsApp customers</span><span className="block text-muted-foreground">Existing customers and unknown phone numbers are not automatically sent private links. The phone country is an estimate, not a shipping address. Save settings to apply.</span></span></label></CardContent></Card>
       <Card>
         <CardHeader>
           <CardTitle>Company profile</CardTitle>
