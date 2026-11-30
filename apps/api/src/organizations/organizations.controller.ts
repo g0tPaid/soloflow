@@ -56,6 +56,17 @@ export class OrganizationsController {
     return this.members.updateRole(userId, id, memberId, dto);
   }
 
+  @Patch(':id/members/:memberId/trade-access')
+  @ApiOperation({ summary: 'Grant or revoke individual Trade module access (owner/admin)' })
+  updateTradeAccess(
+    @CurrentUser() userId: string,
+    @Param('id') id: string,
+    @Param('memberId') memberId: string,
+    @Body() body: unknown,
+  ) {
+    return this.members.updateTradeAccess(userId, id, memberId, body);
+  }
+
   @Delete(':id/members/:memberId')
   @ApiOperation({ summary: 'Remove a member (owner/admin)' })
   removeMember(

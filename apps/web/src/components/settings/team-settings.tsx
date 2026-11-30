@@ -42,6 +42,7 @@ export function TeamSettings({ token, organizationId, currentUserId, currentRole
   const teamKey = ['organization-members', organizationId];
   const [inviteResult, setInviteResult] = useState<InviteResult | null>(null);
   const [actionError, setActionError] = useState('');
+  const [tradeBusy, setTradeBusy] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: teamKey,
@@ -88,6 +89,19 @@ export function TeamSettings({ token, organizationId, currentUserId, currentRole
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not change role');
     }
+  }
+
+  async function changeTradeAccess(member: OrgMember, module: 'trade.exporter1.access' | 'trade.exporter2.access', enabled: boolean) {
+    if (tradeBusy) return;
+    if (enabled && !confirm('Grant access to this Trade module, including its commercial records and operational actions? Company/bank settings remain restricted.')) return;
+    setActionError('');
+    setTradeBusy(member.id);
+    try {
+      await api.organizations.updateTradeAccess(token, organizationId, member.id, module, enabled);
+      await queryClient.invalidateQueries({ queryKey: teamKey });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not change Trade access');
+    } finally { setTradeBusy(null); }
   }
 
   async function removeMember(member: OrgMember) {
@@ -268,6 +282,39 @@ export function TeamSettings({ token, organizationId, currentUserId, currentRole
           ) : null}
         </CardContent>
       </Card>
+
+      {data && manage && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Trade module access</CardTitle>
+            <CardDescription>Enable either exporter module for individual employees without promoting them. Access includes commercial records and operational actions. Owners, admins, managers and accountants retain role-based access.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {data.members.map(member => {
+              const inherited = ['OWNER','ADMIN','MANAGER','ACCOUNTANT'].includes(member.role);
+              const permissions = Array.isArray(member.permissions) ? member.permissions : [];
+              return <div key={member.id} className="rounded-xl border p-3">
+                <p className="text-sm font-semibold">{member.user.name || member.user.email}</p>
+                <p className="mb-3 text-xs text-muted-foreground">{ROLE_LABELS[member.role] ?? member.role}{inherited ? ' · Access through role' : ''}</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(['trade.exporter1.access','trade.exporter2.access'] as const).map((module, index) => {
+                    const checked = inherited || permissions.includes(module);
+                    const disabled = inherited || member.user.id === currentUserId || tradeBusy !== null;
+                    return <button key={module} type="button" role="switch" aria-checked={checked} disabled={disabled}
+                      onClick={() => void changeTradeAccess(member,module,!checked)}
+                      className="flex items-center justify-between gap-2 rounded-lg border p-3 text-left text-sm disabled:opacity-70">
+                      <span>Exporter Module {index + 1}</span>
+                      <span aria-hidden className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors',checked ? 'bg-green-500' : 'bg-muted-foreground/30')}>
+                        <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform',checked ? 'translate-x-[22px]' : 'translate-x-0.5')} />
+                      </span>
+                    </button>;
+                  })}
+                </div>
+              </div>;
+            })}
+          </CardContent>
+        </Card>
+      )}
 
       {data && data.pendingInvites.length > 0 ? (
         <Card>

@@ -23,6 +23,15 @@ describe('Exporter Module 2 workspace', () => {
     expect(db.$queryRaw).not.toHaveBeenCalled();
     expect(db.$transaction).not.toHaveBeenCalled();
   });
+  it('allows only the corresponding explicit module grant and denies suspended users', async () => {
+    const {controller,db} = fixture('EMPLOYEE');
+    db.organizationMember.findUnique.mockResolvedValue({role:'EMPLOYEE',permissions:['trade.exporter2.access'],user:{suspendedAt:null}});
+    await expect(controller.get('org1',actor)).resolves.toEqual({revision:0,data:empty()});
+    db.organizationMember.findUnique.mockResolvedValue({role:'EMPLOYEE',permissions:['trade.exporter1.access'],user:{suspendedAt:null}});
+    await expect(controller.get('org1',actor)).rejects.toBeInstanceOf(ForbiddenException);
+    db.organizationMember.findUnique.mockResolvedValue({role:'EMPLOYEE',permissions:['trade.exporter2.access'],user:{suspendedAt:new Date()}});
+    await expect(controller.get('org1',actor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
   it('stores an initial revision and writes an audit snapshot in the same transaction', async () => {
     const { controller, tx } = fixture('ACCOUNTANT', [{ revision: 1, data: empty() }]);
     await expect(controller.save('org1', actor, { revision: 0, data: empty() })).resolves.toEqual({ revision: 1, data: empty() });

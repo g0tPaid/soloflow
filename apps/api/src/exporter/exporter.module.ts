@@ -70,21 +70,20 @@ export class ExporterController {
       where: {
         organizationId_userId: { organizationId: org, userId: actor.user.sub },
       },
-      select: { role: true, user: { select: { suspendedAt: true } } },
+      select: { role: true, permissions: true, user: { select: { suspendedAt: true } } },
     });
     if (
       !member ||
       member.user?.suspendedAt ||
-      !(
-        settings
-          ? ["OWNER", "ADMIN"]
-          : ["OWNER", "ADMIN", "ACCOUNTANT", "MANAGER"]
-      ).includes(member.role)
+      !(settings
+        ? ["OWNER", "ADMIN"].includes(member.role)
+        : ["OWNER", "ADMIN", "ACCOUNTANT", "MANAGER"].includes(member.role) ||
+          (Array.isArray(member.permissions) && member.permissions.includes("trade.exporter1.access")))
     )
       throw new ForbiddenException(
         settings
           ? "Only owners and administrators can change exporter settings"
-          : "Exporter access restricted to owners, administrators, managers and accountants",
+          : "Trade module access required. Ask your owner or administrator to enable Exporter Module 1 in Team Settings.",
       );
   }
   private async audit(

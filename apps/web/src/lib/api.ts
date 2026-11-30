@@ -535,6 +535,7 @@ export interface OrganizationBranding {
 export interface OrgMember {
   id: string;
   role: Role;
+  permissions?: unknown;
   joinedAt?: string;
   invitedAt?: string | null;
   user: { id: string; name: string | null; email: string };
@@ -724,6 +725,10 @@ export const api = {
         body: JSON.stringify(data),
         token,
         organizationId,
+      }),
+    updateTradeAccess: (token: string, organizationId: string, memberId: string, module: 'trade.exporter1.access' | 'trade.exporter2.access', enabled: boolean) =>
+      apiFetch<OrgMember>(`/organizations/${organizationId}/members/${memberId}/trade-access`, {
+        method: 'PATCH', token, organizationId, body: JSON.stringify({ module, enabled }),
       }),
     removeMember: (token: string, organizationId: string, memberId: string) =>
       apiFetch<{ ok: boolean }>(`/organizations/${organizationId}/members/${memberId}`, {

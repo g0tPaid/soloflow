@@ -72,8 +72,8 @@ function validate(data: unknown) {
 export class ExportAccountingController {
   constructor(private readonly db: PrismaService) {}
   private async authorize(org: string, actor: Actor) {
-    const member = await this.db.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: org, userId: actor.user.sub } }, select: { role: true, user: { select: { suspendedAt: true } } } });
-    if (!member || member.user?.suspendedAt || !['OWNER','ADMIN','ACCOUNTANT','MANAGER'].includes(member.role)) throw new ForbiddenException('Module 2 access restricted to owners, administrators, managers and accountants');
+    const member = await this.db.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: org, userId: actor.user.sub } }, select: { role: true, permissions: true, user: { select: { suspendedAt: true } } } });
+    if (!member || member.user?.suspendedAt || !(['OWNER','ADMIN','ACCOUNTANT','MANAGER'].includes(member.role) || (Array.isArray(member.permissions) && member.permissions.includes('trade.exporter2.access')))) throw new ForbiddenException('Trade module access required. Ask your owner or administrator to enable Exporter Module 2 in Team Settings.');
     return member.role;
   }
   @Get('workspace') async get(@Headers(TENANT_HEADER) org: string, @Req() actor: Actor) {
