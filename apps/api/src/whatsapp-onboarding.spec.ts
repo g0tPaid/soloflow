@@ -29,7 +29,7 @@ describe('WhatsApp inbound onboarding', () => {
     expect(countryForWhatsApp('12025550123')).toBeUndefined();
   });
 
-  function database(existing: boolean, enabled: boolean) {
+  function database(existing: boolean, enabled?: boolean) {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(existing ? [{ id: 'existing' }] : []),
       organization: { findUnique: jest.fn().mockResolvedValue({ settings: { currency: 'USD', branding: { whatsappAutoOnboarding: enabled } } }) },
@@ -48,6 +48,12 @@ describe('WhatsApp inbound onboarding', () => {
       address: { country: 'AE' }, customFields: expect.objectContaining({ customerTier: 'SILVER', leadStatus: 'NEW' }),
       dropshipPortal: { create: { tokenHash: expect.any(String), linkNonce: expect.any(String) } },
     }) });
+  });
+
+  it('defaults to enabled when the preference is unset', async () => {
+    const { prisma, tx } = database(false);
+    expect(await onboardContact(prisma, 'org', { number, name: 'Buyer' })).not.toBeNull();
+    expect(tx.customer.create).toHaveBeenCalledTimes(1);
   });
 
   it.each([[true, true], [false, false]])('does not create or disclose a link for existing=%s, enabled=%s', async (existing, enabled) => {
