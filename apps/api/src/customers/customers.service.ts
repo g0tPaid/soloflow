@@ -125,7 +125,7 @@ export class CustomersService {
       throw new BadRequestException('Enter the customer phone with an international + country code to send WhatsApp.');
     }
     if (dto.isDropshipper) this.requireDropshipperNumber(dropshipperNumber);
-    const { linkNonce, tokenHash } = dto.isDropshipper || sendWhatsAppWelcome ? newPortalLink() : {};
+    const { linkNonce, tokenHash } = newPortalLink();
     try {
       const customer = await this.prisma.customer.create({
         data: {
@@ -134,12 +134,12 @@ export class CustomersService {
           organizationId,
           address: dto.address || {},
           isDropshipper: dto.isDropshipper === true,
-          ...(linkNonce && tokenHash ? { dropshipPortal: { create: { linkNonce, tokenHash } } } : {}),
+          dropshipPortal: { create: { linkNonce, tokenHash } },
           dropshipperNumber: dto.isDropshipper ? dropshipperNumber : null,
           dropshipperPrefix: dto.isDropshipper ? dropshipperPrefix?.toUpperCase() || null : null,
         },
       });
-      if (!sendWhatsAppWelcome || !tokenHash) return customer;
+      if (!sendWhatsAppWelcome) return customer;
       const whatsappWelcomeStatus = await this.sendWelcome(customer, phone.slice(1), tokenHash);
       return { ...customer, whatsappWelcomeStatus };
     } catch (error) {
