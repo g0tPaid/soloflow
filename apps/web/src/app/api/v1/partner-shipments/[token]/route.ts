@@ -84,15 +84,21 @@ function money(amount: string, currency: string) {
 }
 
 // Invoice amounts are stored to two decimal places. Sum integer cents.
+function isPaymentInvoice(shipment: Shipment) {
+  // Complete private portals deliberately display draft orders awaiting payment.
+  // Count drafts with a payable amount, but never empty placeholder drafts.
+  return ['SENT','VIEWED','PARTIAL','PAID','OVERDUE'].includes(shipment.status ?? '') ||
+    (shipment.status === 'DRAFT' && Number(shipment.total) > 0);
+}
 function invoiceBalance(shipment: Shipment) {
-  if (!['SENT','VIEWED','PARTIAL','PAID','OVERDUE'].includes(shipment.status ?? '')) return null;
+  if (!isPaymentInvoice(shipment)) return null;
   const total = Number(shipment.total), paid = Number(shipment.amountPaid);
   if (shipment.amountPaid == null || !Number.isFinite(total) || !Number.isFinite(paid) || total < 0 || paid < 0) return null;
   const cents = Math.max(0, Math.round(total * 100) - Math.round(paid * 100));
   return { cents, paid: cents === 0 };
 }
 function paymentSummary(shipments: Shipment[], selected: string, view: string) {
-  const eligible = shipments.filter(s => ['SENT','VIEWED','PARTIAL','PAID','OVERDUE'].includes(s.status ?? ''));
+  const eligible = shipments.filter(isPaymentInvoice);
   if (eligible.some(s => !invoiceBalance(s))) return '';
   const paid = eligible.filter(s => invoiceBalance(s)?.paid);
   const unpaid = eligible.filter(s => invoiceBalance(s)?.paid === false);
@@ -105,7 +111,7 @@ function paymentSummary(shipments: Shipment[], selected: string, view: string) {
   return '<section class="wallet-payment-summary" aria-label="Invoice payments"><h2>Invoice payments</h2><div class="wallet-payment-tabs">'+tile('paid','Paid',paid.length)+tile('unpaid','Unpaid',unpaid.length)+'</div>'+
     (selected==='unpaid'?'<div class="wallet-outstanding"><span>Total outstanding · '+unpaid.length+' unpaid invoice'+(unpaid.length===1?'':'s')+'</span>'+
       (balances.size?[...balances].sort(([a],[b])=>a.localeCompare(b)).map(([currency,cents])=>'<strong>'+escapeHtml(money((cents/100).toFixed(2),currency))+'</strong>').join(''):'<strong>No outstanding balance</strong>')+
-      '<small>Remaining amount after recorded payments. Draft, void and cancelled invoices excluded.</small></div>':'')+'</section>';
+      '<small>Remaining amount after recorded payments, including draft orders awaiting payment. Void and cancelled invoices excluded.</small></div>':'')+'</section>';
 }
 function detail(label: string, value: string | null) {
   if (!value) return '';
@@ -764,7 +770,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       escapeHtml(data.partner) + '</span>' + customerFlag(data.customerCountry) + '</span></h1>' +
       (customerId ? '<p class="customer-id">Customer ID <strong>' + escapeHtml(customerId) + '</strong></p>' : '') +
       vipArrival() + tierBadge(data.customerTier) + '</div></div>' +
-      paymentSummary(data.shipments, filter, view) + (paymentOnly ? '' : quoteSection(data.quotes ?? [])) + orderTabs + overview +
+      orderTabs + overview + paymentSummary(data.shipments, filter, view) + (paymentOnly ? '' : quoteSection(data.quotes ?? [])) +
       '<p class="partner wallet-update">' + totalOrders + ' orders · Updates automatically every 30 seconds</p>' +
       (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + (filter ? '&amp;orders=' + filter : '') + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
       (live === null ? '<p class="partner">Live staff tracking is temporarily unavailable. Showing saved order history.</p>' : '') +
