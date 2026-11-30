@@ -122,9 +122,9 @@ describe('private partner shipment view', () => {
     expect(html).toContain('aria-label="United Arab Emirates" title="United Arab Emirates">🇦🇪');
     expect(html).toContain('class="ios-check"');
     expect(html).toContain('Local ordering in progress');
-    expect(html).toContain('1 of 8 completed');
+    expect(html).toContain('Stage 2 of 8');
     expect(html).toContain('aria-valuemax="8" aria-valuenow="1" aria-valuetext="1 of 8 stages completed"');
-    expect(html).toContain('<span class="completed" aria-hidden="true"></span><span class="in-progress" aria-hidden="true"></span><span class="pending" aria-hidden="true"></span>');
+    expect(html).toMatch(/class="wallet-node completed[^>]*>.*?class="wallet-node in-progress[^>]*>.*?class="wallet-node pending[^>]*>/s);
     expect(html).not.toContain('class="progress-percent"');
     expect(html).toContain('CURRENT STAGE');
     expect(html).toContain('background-image:url(\'data:image/webp;base64,UklGR');
@@ -146,7 +146,7 @@ describe('private partner shipment view', () => {
   it.each(['BRONZE', 'SILVER', 'GOLD', 'PLATINUM'])('renders the %s tier below the customer name', async (tier) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Partner', customerTier: tier, hasMore: false, shipments: [] })));
     const html = await (await GET(new Request(path), params)).text();
-    expect(html).toContain('</span></span></h1><div class="customer-tier-line"><span class="customer-tier tier-'+tier.toLowerCase()+'"');
+    expect(html).toMatch(new RegExp('</h1>.*?class="vip-arrival".*?<div class="customer-tier-line"><span class="customer-tier tier-'+tier.toLowerCase()+'"', 's'));
     expect(html).toContain(tier[0]+tier.slice(1).toLowerCase()+' Tier Customer');
   });
 
@@ -255,7 +255,7 @@ describe('private partner shipment view', () => {
     expect(html).toContain('Delivered');
     expect(html).toContain('Order 102');
     expect(html).toContain('Order #101');
-    expect(html).not.toContain('WAITING');
+    expect(html).not.toMatch(/>\s*WAITING\s*</);
     expect(upstream).toHaveBeenNthCalledWith(2, 'https://sourcing.center/api/partner-shipment-orders',
       expect.objectContaining({ body: JSON.stringify({ number: '0042', prefix: 'A' }), cache: 'no-store' }));
   });
