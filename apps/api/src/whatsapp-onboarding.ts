@@ -53,7 +53,7 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
     });
     if (!organization) throw new Error('Onboarding organization missing');
     const branding = organization.settings?.branding;
-    if (!branding || typeof branding !== 'object' || Array.isArray(branding) || branding.whatsappAutoOnboarding !== true) return null;
+    if (!branding || typeof branding !== 'object' || Array.isArray(branding) || branding.whatsappAutoOnboarding === false) return null;
     const country = countryForWhatsApp(contact.number);
     const { tokenHash, linkNonce } = newPortalLink();
     const customer = await tx.customer.create({ data: {
@@ -81,20 +81,19 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
     try {
       const contacts = inboundContacts(JSON.parse(req.body.toString('utf8')));
       if (!contacts.length) { res.json({ replies: [] }); return; }
-      // Only an owner/admin can set this organization preference. Fail closed
-      // if no unique organization has opted in, unless an explicit ID is pinned.
+      // Default on only for a uniquely identified platform-owner organization.
+      // Multiple eligible organizations require a verified ID pin.
       const pinnedOrganizationId = process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID;
       const ownerEmails = (process.env.SUPER_ADMIN_EMAILS ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
       const enabled = await prisma.organizationSettings.findMany({
         where: {
           ...(pinnedOrganizationId ? { organizationId: pinnedOrganizationId } : {}),
-          branding: { path: ['whatsappAutoOnboarding'], equals: true },
           organization: { members: { some: { role: 'OWNER', user: { isSuperAdmin: true, email: { in: ownerEmails, mode: 'insensitive' } } } } },
         },
         select: { organizationId: true }, take: 2,
       });
       if (enabled.length !== 1) {
-        if (enabled.length > 1) console.warn('WhatsApp onboarding paused: multiple organizations enabled');
+        if (enabled.length > 1) console.warn('WhatsApp onboarding paused: multiple eligible organizations');
         res.json({ replies: [] }); return;
       }
       const organizationId = enabled[0].organizationId;
