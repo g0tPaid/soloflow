@@ -16,18 +16,20 @@ describe('private partner shipment view', () => {
     const payload = { partner: 'Buyer', hasMore: false, shipments: [
       invoice('INV-FULL', 'PAID', '50', '50'), invoice('INV-PART', 'PARTIAL', '120.25', '20.25'),
       invoice('INV-DUE', 'SENT', '35.10', '0'), invoice('INV-EUR', 'OVERDUE', '40', '10', 'EUR'),
-      invoice('INV-DRAFT', 'DRAFT', '900', '0'), invoice('INV-VOID', 'VOID', '500', '0'),
+      invoice('INV-DRAFT', 'DRAFT', '900', '0'), invoice('INV-EMPTY-DRAFT', 'DRAFT', '0', '0'), invoice('INV-VOID', 'VOID', '500', '0'),
       invoice('INV-CANCELLED', 'CANCELLED', '600', '0'),
     ] };
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(payload)));
     const unpaid = await (await GET(new Request(path + '?orders=unpaid'), params)).text();
-    expect(unpaid).toContain('Total outstanding · 3 unpaid invoices');
-    expect(unpaid).toMatch(/USD\s135\.10/);
+    expect(unpaid).toContain('Total outstanding · 4 unpaid invoices');
+    expect(unpaid).toMatch(/USD\s1,035\.10/);
     expect(unpaid).toMatch(/EUR\s30\.00/);
     expect(unpaid).toContain('Partially paid');
     expect(unpaid).toContain('INV-PART');
     expect(unpaid).not.toContain('INV-FULL');
-    expect(unpaid).not.toContain('INV-DRAFT');
+    expect(unpaid).toContain('INV-DRAFT');
+    expect(unpaid).not.toContain('INV-EMPTY-DRAFT');
+    expect(unpaid.indexOf('aria-label="Order overview"')).toBeLessThan(unpaid.indexOf('aria-label="Invoice payments"'));
     expect(unpaid).not.toContain('INV-VOID');
     expect(unpaid).not.toContain('INV-CANCELLED');
     const paid = await (await GET(new Request(path + '?orders=paid'), params)).text();
@@ -36,7 +38,7 @@ describe('private partner shipment view', () => {
     expect(paid).not.toContain('INV-DUE');
     expect(paid).not.toContain('Total outstanding ·');
     expect(paid).toContain('<strong>1</strong><small>Paid invoices</small>');
-    expect(paid).toContain('<strong>3</strong><small>Unpaid invoices</small>');
+    expect(paid).toContain('<strong>4</strong><small>Unpaid invoices</small>');
   });
 
   it('shows issued quotes separately from orders and escapes quote content', async () => {
