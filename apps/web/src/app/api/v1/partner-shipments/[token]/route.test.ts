@@ -9,6 +9,36 @@ const params = { params: Promise.resolve({ token }) };
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('private partner shipment view', () => {
+  it('filters paid and unpaid invoices and totals only outstanding amounts by currency', async () => {
+    const invoice = (number: string, status: string, total: string, amountPaid: string, currency = 'USD') => ({
+      number, status, currency, total, amountPaid, subtotal: total, shipping: '0', discount: '0', taxAmount: '0', items: [],
+    });
+    const payload = { partner: 'Buyer', hasMore: false, shipments: [
+      invoice('INV-FULL', 'PAID', '50', '50'), invoice('INV-PART', 'PARTIAL', '120.25', '20.25'),
+      invoice('INV-DUE', 'SENT', '35.10', '0'), invoice('INV-EUR', 'OVERDUE', '40', '10', 'EUR'),
+      invoice('INV-DRAFT', 'DRAFT', '900', '0'), invoice('INV-VOID', 'VOID', '500', '0'),
+      invoice('INV-CANCELLED', 'CANCELLED', '600', '0'),
+    ] };
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(payload)));
+    const unpaid = await (await GET(new Request(path + '?orders=unpaid'), params)).text();
+    expect(unpaid).toContain('Total outstanding · 3 unpaid invoices');
+    expect(unpaid).toMatch(/USD\s135\.10/);
+    expect(unpaid).toMatch(/EUR\s30\.00/);
+    expect(unpaid).toContain('Partially paid');
+    expect(unpaid).toContain('INV-PART');
+    expect(unpaid).not.toContain('INV-FULL');
+    expect(unpaid).not.toContain('INV-DRAFT');
+    expect(unpaid).not.toContain('INV-VOID');
+    expect(unpaid).not.toContain('INV-CANCELLED');
+    const paid = await (await GET(new Request(path + '?orders=paid'), params)).text();
+    expect(paid).toContain('INV-FULL');
+    expect(paid).not.toContain('INV-PART');
+    expect(paid).not.toContain('INV-DUE');
+    expect(paid).not.toContain('Total outstanding ·');
+    expect(paid).toContain('<span>Paid</span><strong>1</strong>');
+    expect(paid).toContain('<span>Unpaid</span><strong>3</strong>');
+  });
+
   it('shows issued quotes separately from orders and escapes quote content', async () => {
     const quote = { number: 'QUO-123', status: 'SENT', issueDate: '2026-11-29T00:00:00Z', validUntil: null,
       currency: 'USD', subtotal: '10', shipping: '5', discount: '0', taxAmount: '0', total: '15',
