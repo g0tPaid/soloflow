@@ -1,0 +1,95 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { raw, type Request, type Response } from 'express';
+import type { INestApplication } from '@nestjs/common';
+import { PrismaService } from './prisma/prisma.service';
+import { newPortalLink, shortCodeForHash } from './customers/dropship-portal-token';
+
+// Shared or unknown calling codes are left blank for staff confirmation.
+const callingCodes = new Map('971:AE 966:SA 974:QA 968:OM 973:BH 965:KW 86:CN 91:IN 92:PK 880:BD 94:LK 977:NP 44:GB 33:FR 49:DE 39:IT 34:ES 351:PT 31:NL 32:BE 43:AT 41:CH 45:DK 46:SE 47:NO 358:FI 48:PL 420:CZ 421:SK 36:HU 40:RO 359:BG 30:GR 353:IE 354:IS 352:LU 370:LT 371:LV 372:EE 380:UA 375:BY 90:TR 20:EG 27:ZA 234:NG 254:KE 233:GH 212:MA 213:DZ 216:TN 218:LY 251:ET 255:TZ 256:UG 260:ZM 263:ZW 237:CM 225:CI 221:SN 249:SD 211:SS 962:JO 961:LB 964:IQ 98:IR 972:IL 970:PS 967:YE 963:SY 93:AF 60:MY 65:SG 62:ID 63:PH 66:TH 84:VN 855:KH 856:LA 95:MM 673:BN 81:JP 82:KR 852:HK 853:MO 886:TW 976:MN 61:AU 64:NZ 679:FJ 675:PG 52:MX 55:BR 54:AR 56:CL 57:CO 51:PE 58:VE 593:EC 591:BO 595:PY 598:UY 502:GT 503:SV 504:HN 505:NI 506:CR 507:PA 53:CU 509:HT 994:AZ 995:GE 374:AM 998:UZ 996:KG 992:TJ 993:TM 960:MV 975:BT 264:NA 267:BW 230:MU 248:SC 250:RW 257:BI 258:MZ 244:AO 243:CD 242:CG 241:GA 236:CF 235:TD 227:NE 226:BF 223:ML 224:GN 220:GM 232:SL 231:LR 229:BJ 228:TG 222:MR 252:SO 253:DJ 291:ER 261:MG 265:MW 266:LS 268:SZ 355:AL 387:BA 381:RS 382:ME 389:MK 385:HR 386:SI 373:MD 356:MT 357:CY 376:AD 377:MC 378:SM 423:LI 383:XK'.split(' ').map(pair => pair.split(':') as [string, string]));
+export function countryForWhatsApp(number: string): string | undefined {
+  for (const length of [3, 2, 1]) {
+    const country = callingCodes.get(number.slice(0, length));
+    if (country) return country;
+  }
+}
+type Inbound = { number: string; name: string };
+export function inboundContacts(payload: any, now = Date.now()): Inbound[] {
+  if (payload?.object !== 'whatsapp_business_account' || !Array.isArray(payload.entry)) return [];
+  const contacts = new Map<string, Inbound>();
+  for (const entry of payload.entry) {
+    if (entry?.id !== '2104063216771250' || !Array.isArray(entry.changes)) continue;
+    for (const change of entry.changes) {
+      const value = change?.value;
+      if (change?.field !== 'messages' || value?.metadata?.phone_number_id !== '664437216763700' ||
+          !Array.isArray(value.messages) || !Array.isArray(value.contacts)) continue;
+      for (const message of value.messages) {
+        const number = message?.from;
+        const age = now / 1000 - Number(message?.timestamp);
+        if (typeof number !== 'string' || !/^[1-9]\d{6,14}$/.test(number) ||
+            typeof message?.id !== 'string' || !message.id || !Number.isFinite(age) || age < -300 || age > 23 * 3600 ||
+            !['text','image','video','audio','document','sticker','location','contacts','interactive','button'].includes(message.type)) continue;
+        const contact = value.contacts.find((item: any) => item?.wa_id === number);
+        if (!contact || contacts.has(number)) continue;
+        const name = typeof contact.profile?.name === 'string'
+          ? contact.profile.name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) : '';
+        contacts.set(number, { number, name: name || 'WhatsApp customer' });
+      }
+    }
+  }
+  return [...contacts.values()];
+}
+export async function onboardContact(prisma: PrismaService, organizationId: string, contact: Inbound) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId + ':' + contact.number}, 0))::text AS locked`;
+    // Include inactive and manually added customers: never disclose an existing
+    // account's bearer link simply because someone messages from its number.
+    const matches = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM customers WHERE "organizationId" = ${organizationId}
+      AND regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') IN (${contact.number}, ${'00' + contact.number})
+      LIMIT 1`;
+    if (matches.length) return null;
+    const organization = await tx.organization.findUnique({
+      where: { id: organizationId }, select: { settings: { select: { currency: true, branding: true } } },
+    });
+    if (!organization) throw new Error('Onboarding organization missing');
+    const branding = organization.settings?.branding;
+    if (!branding || typeof branding !== 'object' || Array.isArray(branding) || branding.whatsappAutoOnboarding !== true) return null;
+    const country = countryForWhatsApp(contact.number);
+    const { tokenHash, linkNonce } = newPortalLink();
+    await tx.customer.create({ data: {
+      organizationId, name: contact.name, phone: '+' + contact.number,
+      currency: organization.settings?.currency || 'USD', isDropshipper: false,
+      address: country ? { country } : {},
+      customFields: { customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW', countryInferredFromPhone: Boolean(country) },
+      dropshipPortal: { create: { tokenHash, linkNonce } },
+    } });
+    return { to: contact.number, name: contact.name, url: 'https://sourcing.center/c/' + shortCodeForHash(tokenHash) };
+  });
+}
+export function registerWhatsAppOnboarding(app: INestApplication) {
+  const prisma = app.get(PrismaService);
+  app.use('/api/v1/whatsapp/onboarding', raw({ type: 'application/json', limit: '1mb', inflate: false }), async (req: Request, res: Response) => {
+    res.set('Cache-Control', 'private, no-store');
+    if (req.method !== 'POST') { res.sendStatus(405); return; }
+    const key = process.env.WHATSAPP_WELCOME_API_KEY;
+    const signature = req.get('x-soloflow-onboarding-signature');
+    if (!key || !signature || !Buffer.isBuffer(req.body)) { res.sendStatus(403); return; }
+    const expected = 'sha256=' + createHmac('sha256', key).update('soloflow-onboarding-v1:').update(req.body).digest('hex');
+    const a = Buffer.from(signature), b = Buffer.from(expected);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) { res.sendStatus(403); return; }
+    const organizationId = process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID;
+    if (!organizationId || process.env.WHATSAPP_AUTO_ONBOARDING !== 'true') { res.json({ replies: [] }); return; }
+    try {
+      const contacts = inboundContacts(JSON.parse(req.body.toString('utf8')));
+      const replies = [];
+      for (const contact of contacts) {
+        const result = await onboardContact(prisma, organizationId, contact);
+        if (result) replies.push(result);
+      }
+      res.json({ replies });
+    } catch {
+      console.warn('WhatsApp auto-onboarding processing failed');
+      res.sendStatus(503);
+    }
+  });
+}
