@@ -153,10 +153,22 @@ export class CustomersService {
       const key = process.env.WHATSAPP_WELCOME_API_KEY;
       if (!url || !key) throw new Error('Welcome API not configured');
       const customerId = customer.dropshipperNumber ? (customer.dropshipperPrefix ?? '') + customer.dropshipperNumber : customer.id;
-      const values = [customer.name.replace(/\s+/g, ' ').trim(), customerId, 'https://sourcing.center/c/' + shortCodeForHash(tokenHash)];
+      const shortCode = shortCodeForHash(tokenHash);
+      const values = [customer.name.replace(/\s+/g, ' ').trim(), customerId];
+      const imageUrl = 'https://sourcing.center/whatsapp-welcome.jpg';
+      // Keep the already approved text template available if the public media is unavailable.
+      const imageReady = await fetch(imageUrl, { method: 'HEAD', signal: AbortSignal.timeout(3500) })
+        .then(response => response.ok && (response.headers.get('content-type') ?? '').startsWith('image/jpeg'))
+        .catch(() => false);
+      const body = { type: 'body', parameters: (imageReady ? values : [...values, 'https://sourcing.center/c/' + shortCode]).map(text => ({ type: 'text', text })) };
+      const components = imageReady ? [
+        { type: 'header', parameters: [{ type: 'image', image: { link: imageUrl } }] },
+        body,
+        { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: shortCode }] },
+      ] : [body];
       const response = await fetch(url, {
         method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to, type: 'template', name: 'soloflow_customer_welcome', language: 'en', components: [{ type: 'body', parameters: values.map(text => ({ type: 'text', text })) }] }),
+        body: JSON.stringify({ to, type: 'template', name: imageReady ? 'soloflow_customer_welcome_v2' : 'soloflow_customer_welcome', language: 'en', components }),
         signal: AbortSignal.timeout(20000),
       });
       const result = await response.json() as { accepted?: boolean; message_id?: string };
