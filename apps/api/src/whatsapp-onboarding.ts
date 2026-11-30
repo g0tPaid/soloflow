@@ -47,13 +47,13 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
       SELECT id FROM customers WHERE "organizationId" = ${organizationId}
       AND regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') IN (${contact.number}, ${'00' + contact.number})
       LIMIT 1`;
-    if (matches.length) return null;
+    if (matches.length) { console.log('WhatsApp onboarding skipped: existing customer'); return null; }
     const organization = await tx.organization.findUnique({
       where: { id: organizationId }, select: { settings: { select: { currency: true, branding: true } } },
     });
     if (!organization) throw new Error('Onboarding organization missing');
     const branding = organization.settings?.branding;
-    if (!branding || typeof branding !== 'object' || Array.isArray(branding) || branding.whatsappAutoOnboarding === false) return null;
+    if (!branding || typeof branding !== 'object' || Array.isArray(branding) || branding.whatsappAutoOnboarding === false) { console.log('WhatsApp onboarding skipped: company preference disabled or unavailable'); return null; }
     const country = countryForWhatsApp(contact.number);
     const { tokenHash, linkNonce } = newPortalLink();
     const customer = await tx.customer.create({ data: {
@@ -77,9 +77,10 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
     const expected = 'sha256=' + createHmac('sha256', key).update('soloflow-onboarding-v1:').update(req.body).digest('hex');
     const a = Buffer.from(signature), b = Buffer.from(expected);
     if (a.length !== b.length || !timingSafeEqual(a, b)) { res.sendStatus(403); return; }
-    if (process.env.WHATSAPP_AUTO_ONBOARDING !== 'true') { res.json({ replies: [] }); return; }
+    if (process.env.WHATSAPP_AUTO_ONBOARDING !== 'true') { console.log('WhatsApp onboarding skipped: deployment flag disabled'); res.json({ replies: [] }); return; }
     try {
       const contacts = inboundContacts(JSON.parse(req.body.toString('utf8')));
+      console.log('WhatsApp onboarding eligible contacts: ' + contacts.length);
       if (!contacts.length) { res.json({ replies: [] }); return; }
       // Default on only for a uniquely identified platform-owner organization.
       // Multiple eligible organizations require a verified ID pin.
@@ -93,7 +94,7 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
         select: { organizationId: true }, take: 2,
       });
       if (enabled.length !== 1) {
-        if (enabled.length > 1) console.warn('WhatsApp onboarding paused: multiple eligible organizations');
+        console.warn('WhatsApp onboarding paused: ' + (enabled.length > 1 ? 'multiple eligible organizations' : 'no eligible organization'));
         res.json({ replies: [] }); return;
       }
       const organizationId = enabled[0].organizationId;
@@ -102,6 +103,7 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
         const result = await onboardContact(prisma, organizationId, contact);
         if (result) replies.push(result);
       }
+      console.log('WhatsApp onboarding welcome replies prepared: ' + replies.length);
       res.json({ replies });
     } catch {
       console.warn('WhatsApp auto-onboarding processing failed');
