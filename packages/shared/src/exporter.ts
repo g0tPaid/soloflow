@@ -36,7 +36,7 @@ const party = z
   .strict();
 export const exporterDirectorySchemas = {
   customers: party,
-  suppliers: party.extend({ wechatId: z.string().trim().max(200).default("") }),
+  suppliers: party.extend({ chineseName: optional, wechatId: z.string().trim().max(200).default("") }),
   products: z
     .object({
       name: required,

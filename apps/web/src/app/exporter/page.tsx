@@ -187,13 +187,15 @@ const label = (k: string) =>
     .replace(/Cbm/g, "CBM")
     .replace(/Rmb/g, "RMB")
     .replace(/Awb/g, "AWB / B/L")
-    .replace(/Wechat Id/g, "WeChat ID / 微信号");
+    .replace(/Wechat Id/g, "WeChat ID / 微信号")
+    .replace(/Chinese Name/g, "Chinese Company Name / 中文公司名称");
 const format = (n: number, c: string) => `${c} ${n.toFixed(2)}`;
 const fieldsFor = (kind: string): Record<string, string> =>
   kind === "products"
     ? { name: "", description: "", hsCode: "", origin: "China", unit: "pcs" }
     : {
         name: "",
+        ...(kind === "suppliers" ? { chineseName: "" } : {}),
         address: "",
         country: "",
         contact: "",
@@ -284,7 +286,7 @@ function Select({
         <option value="">Select…</option>
         {items.map((i) => (
           <option key={i.id} value={i.id}>
-            {i.name}
+            {i.name}{i.kind === "suppliers" && i.data.chineseName ? ` / ${i.data.chineseName}` : ""}
           </option>
         ))}
       </select>
@@ -409,6 +411,7 @@ function ExporterWorkspace({
     setSelected("");
     setDraft(null);
     setDirEdit(null);
+    setSupplierSearch("");
     setError("");
   }
   const orders = workspace?.orders || [],
@@ -489,6 +492,7 @@ function ExporterWorkspace({
       : section.startsWith("Packing")
         ? "PL"
         : null;
+  const [supplierSearch, setSupplierSearch] = useState("");
   const dirKind =
     section === "Customers"
       ? "customers"
@@ -902,13 +906,15 @@ function ExporterWorkspace({
                   )}
                 </div>
                 <div className={cls}>
-                  {byKind(dirKind).map((d) => (
+                  {dirKind === "suppliers" && <input className={input + " mb-3"} aria-label="Search suppliers" placeholder="Search English or Chinese company name, WeChat ID" value={supplierSearch} onChange={(e) => setSupplierSearch(e.target.value)} />}
+                  {byKind(dirKind).filter(d => dirKind !== "suppliers" || [d.name, d.data.chineseName || "", d.data.wechatId || ""].some(v => v.toLowerCase().includes(supplierSearch.trim().toLowerCase()))).map((d) => (
                     <div
                       className="flex justify-between border-b p-3"
                       key={d.id}
                     >
                       <div>
                         <p className="font-medium">{d.name}</p>
+                        {dirKind === "suppliers" && d.data.chineseName && <p className="text-sm text-muted-foreground">{d.data.chineseName}</p>}
                         <p className="text-xs text-muted-foreground">
                           {d.data.address || d.data.description || ""}
                         </p>
@@ -923,6 +929,7 @@ function ExporterWorkspace({
                     </div>
                   ))}
                   {!byKind(dirKind).length && <p>No records yet.</p>}
+                  {dirKind === "suppliers" && byKind(dirKind).length > 0 && !byKind(dirKind).some(d => [d.name, d.data.chineseName || "", d.data.wechatId || ""].some(v => v.toLowerCase().includes(supplierSearch.trim().toLowerCase()))) && <p className="text-sm text-muted-foreground">No matching suppliers.</p>}
                 </div>
               </>
             )}

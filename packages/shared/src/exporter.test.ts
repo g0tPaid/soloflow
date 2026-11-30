@@ -38,6 +38,10 @@ const order = exporterOrderSchema.parse({
   shipment: { status: "PENDING" },
 });
 describe("isolated exporter transaction rules", () => {
+  it("stores a separate optional Chinese supplier company name", () => {
+    expect(exporterDirectorySchemas.suppliers.parse({name:"Example Trading",chineseName:"示例贸易有限公司"}).chineseName).toBe("示例贸易有限公司");
+    expect(exporterDirectorySchemas.suppliers.parse({name:"Existing supplier"}).chineseName).toBe("");
+  });
   it("stores optional supplier WeChat IDs and accepts older supplier records", () => {
     expect(exporterDirectorySchemas.suppliers.parse({name:"Factory", wechatId:" factory_123 "}).wechatId).toBe("factory_123");
     expect(exporterDirectorySchemas.suppliers.parse({name:"Factory"}).wechatId).toBe("");
