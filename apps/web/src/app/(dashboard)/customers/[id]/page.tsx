@@ -47,10 +47,10 @@ export default function CustomerViewPage() {
   });
 
   const cancelMutation = useMutation({
-    mutationFn: ({ kind, id: recordId }: { kind: 'invoice' | 'quote'; id: string }) =>
-      kind === 'invoice'
-        ? api.invoices.cancelOrder(token!, organizationId!, recordId)
-        : api.quotes.update(token!, organizationId!, recordId, { status: 'CANCELLED' }),
+    mutationFn: async ({ kind, id: recordId }: { kind: 'invoice' | 'quote'; id: string }) => {
+      if (kind === 'invoice') await api.invoices.cancelOrder(token!, organizationId!, recordId);
+      else await api.quotes.update(token!, organizationId!, recordId, { status: 'CANCELLED' });
+    },
     onSuccess: async (_result, record) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['invoices', organizationId] }),
