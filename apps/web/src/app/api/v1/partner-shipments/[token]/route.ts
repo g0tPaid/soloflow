@@ -87,6 +87,35 @@ function detail(label: string, value: string | null) {
   return '<div><dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd></div>';
 }
 
+type PortalQuote = {
+  number: string; issueDate: string; validUntil: string | null; status: string; currency: string;
+  subtotal: string; shipping: string; discount: string; taxAmount: string; total: string;
+  items: Omit<Item, 'imageUrl'>[];
+};
+
+function quoteSection(quotes: PortalQuote[]) {
+  const labels: Record<string, string> = { SENT: 'Awaiting response', ACCEPTED: 'Accepted', REJECTED: 'Declined', EXPIRED: 'Expired', CANCELLED: 'Cancelled', CONVERTED: 'Converted to invoice' };
+  const issued = quotes.filter(quote => Object.prototype.hasOwnProperty.call(labels, quote.status));
+  if (!issued.length) return '';
+  return '<section aria-label="Quotations"><h2>Quotations (' + issued.length + ')</h2><div class="shipments list">' +
+    issued.map(quote => {
+      const price = (value: string) => money(value, quote.currency);
+      const status = quote.status === 'SENT' && quote.validUntil && Date.parse(quote.validUntil) < Date.now() ? 'Expired' : labels[quote.status];
+      return '<article class="wallet-order"><header><div><p class="eyebrow">Quotation</p><h2>' + escapeHtml(quote.number) +
+        '</h2><p class="wallet-date">Quoted on ' + escapeHtml(quote.issueDate.slice(0, 10)) + '</p></div><span class="badge' +
+        (quote.status === 'SENT' ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header><dl class="totals">' +
+        detail('Quote total', price(quote.total)) + '</dl><details><summary>View quotation details</summary><dl class="details">' +
+        detail('Valid until', quote.validUntil ? quote.validUntil.slice(0, 10) : null) + '</dl><ul aria-label="Quoted products">' +
+        quote.items.map(item => '<li><div><strong>' + escapeHtml(item.name || item.description) + '</strong><p>' +
+          escapeHtml(item.name ? item.description : '') + '</p><small>Qty ' + escapeHtml(item.quantity) + ' × ' +
+          escapeHtml(price(item.unitPrice)) + '</small></div><strong>' + escapeHtml(price(item.amount)) + '</strong></li>').join('') +
+        '</ul><dl class="totals">' + detail('Products', price(quote.subtotal)) + detail('Shipping', price(quote.shipping)) +
+        (Number(quote.discount) > 0 ? detail('Discount', price(quote.discount)) : '') +
+        (Number(quote.taxAmount) > 0 ? detail('Tax', price(quote.taxAmount)) : '') + detail('Total', price(quote.total)) +
+        '</dl></details></article>';
+    }).join('') + '</div></section>';
+}
+
 function trackShipmentButton() {
   return '<a class="track-shipment" href="https://www.sourcing.center/track" target="_blank" rel="noopener noreferrer">Track shipment <span aria-hidden="true">↗</span></a>';
 }
@@ -635,7 +664,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     } catch { return new Response(null, { status: 503, headers: photoHeaders }); }
   }
   try {
-    type PortalData = { partner: string; customerCountry?: string | null; customerTier?: string | null; shipments: Shipment[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
+    type PortalData = { partner: string; customerCountry?: string | null; customerTier?: string | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
     const getOrders = (page: number) => fetch(getServerApiBaseUrl() + '/dropship-portal/shipments?page=' + page + '&status=all&complete=true' + (enriched ? '' : '&light=1'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -704,7 +733,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       escapeHtml(data.partner) + '</span>' + customerFlag(data.customerCountry) + '</span></h1>' +
       (customerId ? '<p class="customer-id">Customer ID <strong>' + escapeHtml(customerId) + '</strong></p>' : '') +
       vipArrival() + tierBadge(data.customerTier) + '</div></div>' +
-      orderTabs + overview +
+      quoteSection(data.quotes ?? []) + orderTabs + overview +
       '<p class="partner wallet-update">' + totalOrders + ' orders · Updates automatically every 30 seconds</p>' +
       (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + (activeOnly ? '&amp;orders=active' : '') + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
       (live === null ? '<p class="partner">Live staff tracking is temporarily unavailable. Showing saved order history.</p>' : '') +
