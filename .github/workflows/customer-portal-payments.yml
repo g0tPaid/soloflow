@@ -1,0 +1,28 @@
+name: Customer portal payment checks
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'apps/api/src/customers/dropship-portal*'
+      - 'apps/web/src/app/api/v1/partner-shipments/**'
+      - '.github/workflows/customer-portal-payments.yml'
+permissions:
+  contents: read
+jobs:
+  customer-portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @flowbooks/database generate
+      - run: pnpm --filter @flowbooks/database build
+      - run: pnpm --filter @flowbooks/shared build
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand dropship-portal.service.spec.ts
+      - run: pnpm --filter @flowbooks/api lint
+      - run: pnpm --filter @flowbooks/web exec vitest run 'src/app/api/v1/partner-shipments/\[token\]/route.test.ts'
+      - run: pnpm --filter @flowbooks/web exec tsc --noEmit
