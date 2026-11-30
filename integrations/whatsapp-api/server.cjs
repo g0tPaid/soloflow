@@ -22,7 +22,7 @@ function serviceMessages(event,now=Date.now()){
       for(const m of Array.isArray(value.messages)?value.messages:[]){
         const age=now/1000-Number(m?.timestamp);
         if(typeof m?.from!=='string'||!/^\d{7,15}$/.test(m.from)||typeof m.id!=='string'||!m.id||m.id.length>250||!Number.isFinite(age)||age < -300||age>23*3600)continue;
-        if(!Array.isArray(value.contacts)||!value.contacts.some(c=>c?.wa_id===m.from))continue;
+        // Generic service replies require a signed inbound message and matching business phone, not a contact profile. Private onboarding keeps its stricter validation.
         const text=m.type==='text'&&typeof m.text?.body==='string'?m.text.body.trim().toLowerCase().replace(/[.!?]+$/,'').trim():'';
         const choice=m.type==='interactive'&&m.interactive?.type==='list_reply'?m.interactive.list_reply?.id:'';
         list.push({to:m.from,id:m.id,text,choice});
@@ -67,7 +67,14 @@ async function sendServiceMessage(to,message){
     const response=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{
       method:'POST',headers:{Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},
       body:JSON.stringify({messaging_product:'whatsapp',to,...message}),signal:AbortSignal.timeout(5000)});
-    if(!response.ok)console.warn('Service reply rejected: HTTP '+response.status);
+    if(!response.ok){
+      const error=await response.json().catch(()=>({}));
+      console.warn('Service reply rejected: HTTP '+response.status+' Meta code '+String(error.error?.code||'unknown'));
+      // Only fall back after an explicit rejection, not an ambiguous timeout.
+      if(message.type==='interactive' && response.status===400){
+        return sendServiceMessage(to,plain('Welcome to Sourcing Center! Please reply with a number:\n1. My Orders\n2. Request a Quote\n3. Our Services\n4. Talk to Our Team'));
+      }
+    }else console.log('Service reply accepted: '+message.type);
     return response.ok;
   }catch{console.warn('Service reply not confirmed');return false;}
 }
@@ -106,7 +113,9 @@ if(E.SOLOFLOW_ONBOARDING_URL && E.SOLOFLOW_WELCOME_KEY){
     }
     if(menuEnabled()){
       const sentTo=new Set();
-      for(const message of serviceMessages(event)){
+      const inbound=serviceMessages(event);
+      console.log('Service menu evaluated: '+inbound.length+' eligible messages');
+      for(const message of inbound){
         if(!claim(seenMessages,message.id,24*3600*1000)||sentTo.has(message.to))continue;
         let replyMessage;
         if(welcomed.has(message.to)){
