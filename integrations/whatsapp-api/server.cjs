@@ -17,9 +17,10 @@ if(E.SOLOFLOW_ONBOARDING_URL && E.SOLOFLOW_WELCOME_KEY){
     const result=await upstream.json();
     for(const customer of Array.isArray(result.replies)?result.replies:[]){
       if(typeof customer.to!=='string'||!/^\d{7,15}$/.test(customer.to)||
+        typeof customer.customerId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(customer.customerId)||
         typeof customer.url!=='string'||!/^https:\/\/sourcing\.center\/c\/[A-Za-z0-9_-]{22}$/.test(customer.url))continue;
       const name=typeof customer.name==='string'?customer.name.slice(0,150):'there';
-      const text='Welcome to Sourcing Center!\n\nHello, '+name+'! Your personal customer portal is ready. View your quotations, invoices, QC photos and shipment updates here:\n'+customer.url+'\n\nKeep this link private. Let us know how we can help you.';
+      const text='Hello '+name+', your Sourcing Center account is ready!\n\n*Customer ID:* '+customer.customerId+'\n\nAccess your private dashboard below to view your orders and shipments.\n\n'+customer.url;
       try{
         const sent=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{
           method:'POST',headers:{Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},
