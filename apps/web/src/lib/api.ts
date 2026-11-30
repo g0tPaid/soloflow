@@ -821,6 +821,7 @@ export const api = {
       data: {
         name: string;
         customerTier?: CustomerTier | null;
+        whatsappOptIn?: boolean;
         isDropshipper?: boolean;
         dropshipperNumber?: string;
         dropshipperPrefix?: string;
@@ -845,6 +846,7 @@ export const api = {
       data: Partial<{
         name: string;
         customerTier?: CustomerTier | null;
+        whatsappOptIn?: boolean;
         isDropshipper?: boolean;
         dropshipperNumber?: string;
         dropshipperPrefix?: string;

@@ -23,6 +23,8 @@ import { QueueModule } from './queue/queue.module';
 import { ExporterModule } from './exporter/exporter.module';
 import { ExportAccountingModule } from './export-accounting/export-accounting.module';
 
+import { WhatsAppModule } from './whatsapp/whatsapp.module';
+
 const queuesEnabled = process.env.ENABLE_QUEUES === 'true';
 
 @Module({
@@ -58,6 +60,7 @@ const queuesEnabled = process.env.ENABLE_QUEUES === 'true';
     MaintenanceModule,
     ExporterModule,
     ExportAccountingModule,
+    WhatsAppModule,
   ],
 })
 export class AppModule {}

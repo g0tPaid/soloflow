@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma, InvoiceStatus } from '@flowbooks/database';
 import { BALANCE_EXCLUDED_STATUSES, balanceGroupsFromSums } from '@flowbooks/shared';
 import { newPortalLink, shortCodeForHash } from './dropship-portal-token';
@@ -6,10 +6,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateCustomerDto, UpdateCustomerDto } from './dto/customer.dto';
 import { normalizePagination } from '../common/pagination';
 import { salesInvoiceWhere } from '../invoices/sales-invoice-where';
+import { WhatsAppAutomationService } from '../whatsapp/whatsapp-automation.service';
 
 @Injectable()
 export class CustomersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private whatsapp?: WhatsAppAutomationService,
+  ) {}
   private readonly logger = new Logger(CustomersService.name);
 
   async findAll(organizationId: string, page?: number, limit?: number) {
@@ -119,7 +123,7 @@ export class CustomersService {
   }
 
   async create(organizationId: string, dto: CreateCustomerDto) {
-    const { dropshipperNumber, dropshipperPrefix, customerTier, sendWhatsAppWelcome, ...fields } = dto;
+    const { dropshipperNumber, dropshipperPrefix, customerTier, whatsappOptIn, sendWhatsAppWelcome, ...fields } = dto;
     const phone = (dto.phone ?? '').replace(/[\s()-]/g, '');
     if (sendWhatsAppWelcome && !/^\+[1-9]\d{6,14}$/.test(phone)) {
       throw new BadRequestException('Enter the customer phone with an international + country code to send WhatsApp.');
@@ -130,7 +134,10 @@ export class CustomersService {
       const customer = await this.prisma.customer.create({
         data: {
           ...fields,
-          customFields: { customerTier: customerTier ?? 'SILVER' },
+          customFields: {
+            customerTier: customerTier ?? 'SILVER',
+            ...(whatsappOptIn === true ? { whatsappOptIn: true, whatsappOptInAt: new Date().toISOString() } : {}),
+          },
           organizationId,
           address: dto.address || {},
           isDropshipper: dto.isDropshipper === true,
@@ -139,7 +146,16 @@ export class CustomersService {
           dropshipperPrefix: dto.isDropshipper ? dropshipperPrefix?.toUpperCase() || null : null,
         },
       });
-      if (!sendWhatsAppWelcome) return customer;
+      // Only a successful create queues the (confirmation-gated) outbox welcome. When the staff member
+      // used "Save & send WhatsApp", the direct welcome below already covers it, so never queue a second one.
+      if (!sendWhatsAppWelcome) {
+        if (customer?.id) {
+          await this.whatsapp?.enqueue(organizationId, 'customer_welcome', {
+            customerId: customer.id, dedupeKey: `customer:${customer.id}:welcome`,
+          });
+        }
+        return customer;
+      }
       const whatsappWelcomeStatus = await this.sendWelcome(customer, phone.slice(1), tokenHash);
       return { ...customer, whatsappWelcomeStatus };
     } catch (error) {
@@ -213,7 +229,7 @@ export class CustomersService {
 
   async update(organizationId: string, id: string, dto: UpdateCustomerDto) {
     await this.findOne(organizationId, id);
-    const { dropshipperNumber, dropshipperPrefix, customerTier, sendWhatsAppWelcome: _sendWhatsAppWelcome, ...fields } = dto;
+    const { dropshipperNumber, dropshipperPrefix, customerTier, whatsappOptIn, sendWhatsAppWelcome: _sendWhatsAppWelcome, ...fields } = dto;
     try {
       return await this.prisma.$transaction(async (tx) => {
         const result = await tx.$queryRaw<{
@@ -232,11 +248,17 @@ export class CustomersService {
         if (customerTier !== undefined) {
           customFields.customerTier = customerTier ?? 'SILVER';
         }
+        if (whatsappOptIn !== undefined) {
+          if (whatsappOptIn) {
+            if (customFields.whatsappOptIn !== true) { customFields.whatsappOptIn = true; customFields.whatsappOptInAt = new Date().toISOString(); }
+          }
+          else { delete customFields.whatsappOptIn; delete customFields.whatsappOptInAt; }
+        }
         const customer = await tx.customer.update({
           where: { id },
           data: {
             ...fields,
-            ...(customerTier !== undefined ? { customFields: customFields as Prisma.InputJsonObject } : {}),
+            ...(customerTier !== undefined || whatsappOptIn !== undefined ? { customFields: customFields as Prisma.InputJsonObject } : {}),
             isDropshipper,
             dropshipperNumber: isDropshipper ? number : undefined,
             dropshipperPrefix: isDropshipper && dropshipperPrefix !== undefined

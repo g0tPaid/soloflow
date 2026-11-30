@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -102,6 +102,8 @@ const ORDER_REOPENED_ACTION = 'invoice.order_reopened';
 const PAYMENT_VOIDED_ACTION = 'invoice.payment_voided';
 
 import { InventoryService } from '../inventory/inventory.service';
+import { WhatsAppAutomationService } from '../whatsapp/whatsapp-automation.service';
+import type { WhatsAppTrigger } from '../whatsapp/whatsapp.types';
 
 
 
@@ -112,7 +114,57 @@ export class InvoicesService {
   constructor(
     private prisma: PrismaService,
     private inventoryService: InventoryService,
+    @Optional() private whatsapp?: WhatsAppAutomationService,
   ) {}
+
+  /**
+   * Queue WhatsApp messages (pending manual confirmation) for what changed. Best effort: it never
+   * throws, and each event has a stable dedupe key so repeated saves cannot queue it twice.
+   */
+  private async notifyInvoiceChange(
+    organizationId: string,
+    before: {
+      status?: string | null; fulfillmentStatus?: string | null;
+      localTrackingNumber?: string | null; internationalTrackingNumber?: string | null;
+    } | null,
+    after: {
+      id: string; number: string; customerId?: string | null; vendorId?: string | null; status: string; currency?: string | null;
+      total?: unknown; fulfillmentStatus?: string | null; shippingMethod?: string | null; shipmentCarrier?: string | null;
+      localTrackingNumber?: string | null; internationalTrackingNumber?: string | null;
+    },
+  ) {
+    if (!this.whatsapp || !after.customerId || after.vendorId) return;
+    if (after.status === 'DRAFT' || after.status === 'CANCELLED' || after.status === 'VOID') return;
+    const customerId = after.customerId;
+    const base = {
+      invoice_number: after.number,
+      invoice_total: `${after.currency ?? ''} ${toMoneyNumber(after.total as number).toFixed(2)}`.trim(),
+    };
+    const queue = (trigger: WhatsAppTrigger, key: string, extra: Record<string, string> = {}) =>
+      this.whatsapp!.enqueue(organizationId, trigger, { customerId, dedupeKey: `invoice:${after.id}:${key}`, context: { ...base, ...extra } });
+    try {
+      if (!before || before.status === 'DRAFT') await queue('invoice_created', 'created');
+      const prevFulfillment = before?.fulfillmentStatus ?? null;
+      if (after.fulfillmentStatus && after.fulfillmentStatus !== prevFulfillment) {
+        const tracking = after.internationalTrackingNumber || after.localTrackingNumber || '-';
+        const extra = { carrier: after.shipmentCarrier || '-', tracking_number: tracking };
+        if (after.fulfillmentStatus === 'WAREHOUSE_RECEIVED') await queue('warehouse_arrival', 'warehouse');
+        else if (after.fulfillmentStatus === 'QC_COMPLETED') await queue('qc_completed', 'qc');
+        else if (after.fulfillmentStatus === 'SHIPPED_INTERNATIONAL' ||
+          (after.fulfillmentStatus === 'SHIPPED_TO_CHINA_CENTER' && after.shippingMethod === 'LOCAL')) await queue('shipped', 'shipped', extra);
+      }
+      for (const [kind, now, was] of [
+        ['local', after.localTrackingNumber, before?.localTrackingNumber],
+        ['intl', after.internationalTrackingNumber, before?.internationalTrackingNumber],
+      ] as const) {
+        if (now && now !== was) {
+          await queue('tracking_added', `tracking:${kind}:${now}`, { carrier: after.shipmentCarrier || '-', tracking_number: now });
+        }
+      }
+    } catch {
+      // automation must never fail an invoice save
+    }
+  }
 
 
 
@@ -377,7 +429,7 @@ export class InvoicesService {
 
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const created = await this.prisma.$transaction(async (tx) => {
         const invoice = await tx.invoice.create({
           data: {
             organizationId,
@@ -450,6 +502,8 @@ export class InvoicesService {
 
       return invoice;
       });
+      await this.notifyInvoiceChange(organizationId, null, created);
+      return created;
     } catch (error) {
       if (clientRequestId) {
         const replay = await this.findByClientRequestId(organizationId, clientRequestId);
@@ -670,10 +724,11 @@ export class InvoicesService {
 
 
     if (markingPaid) {
-      await this.prisma.invoice.update({
+      const patched = await this.prisma.invoice.update({
         where: { id },
         data: updateData,
       });
+      await this.notifyInvoiceChange(organizationId, existing, patched);
       const remaining = invoiceBalanceDue({ total, amountPaid: alreadyPaid });
       if (remaining > 0.005) {
         return this.recordPayment(organizationId, id, { amount: remaining, method: 'CASH' });
@@ -696,6 +751,8 @@ export class InvoicesService {
     if (updated.status !== existing.status) {
       await this.syncSaleStock(organizationId, existing.status, updated);
     }
+
+    await this.notifyInvoiceChange(organizationId, existing, updated);
 
     return updated;
   }
@@ -802,8 +859,9 @@ export class InvoicesService {
     const nextStatus = statusAfterPayment(toMoneyNumber(invoice.total), nextPaid);
     const previousStatus = invoice.status;
 
+    let paymentId: string | undefined;
     const updated = await this.prisma.$transaction(async (tx) => {
-      await tx.payment.create({
+      const payment = await tx.payment.create({
         data: {
           organizationId,
           invoiceId: id,
@@ -813,6 +871,7 @@ export class InvoicesService {
           note: dto.note?.trim() || null,
         },
       });
+      paymentId = payment?.id;
       return tx.invoice.update({
         where: { id },
         data: { amountPaid: nextPaid, status: nextStatus },
@@ -826,6 +885,20 @@ export class InvoicesService {
 
     if (updated.status !== previousStatus) {
       await this.syncSaleStock(organizationId, previousStatus, updated);
+    }
+
+    if (updated.status === InvoiceStatus.PAID && previousStatus !== InvoiceStatus.PAID &&
+      paymentId && updated.customerId && !updated.vendorId) {
+      // Payment completed: receipt with the customer's private link (resolved at send time).
+      await this.whatsapp?.enqueue(organizationId, 'payment_received', {
+        customerId: updated.customerId,
+        dedupeKey: `invoice:${id}:paid:${paymentId}`,
+        context: {
+          invoice_number: updated.number,
+          invoice_total: `${updated.currency} ${toMoneyNumber(updated.total as never).toFixed(2)}`,
+          amount_paid: `${updated.currency} ${toMoneyNumber(updated.amountPaid as never).toFixed(2)}`,
+        },
+      });
     }
 
     return updated;

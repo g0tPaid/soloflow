@@ -21,6 +21,7 @@ const selectClassName = cn(
 
 const customerFormSchema = createCustomerSchema.extend({
   customerTier: z.enum(CUSTOMER_TIERS),
+  whatsappOptIn: z.boolean().optional(),
   dropshipperNumber: z.string().optional(),
   dropshipperPrefix: z.string().optional(),
   email: z
@@ -198,6 +199,7 @@ export function CustomerForm({
       sendWhatsAppWelcome: false,
       customerTier: customerTierFromFields(customer?.customFields),
       isDropshipper: customer?.isDropshipper === true,
+      whatsappOptIn: (customer?.customFields as { whatsappOptIn?: unknown } | undefined)?.whatsappOptIn === true,
       dropshipperNumber: customer?.dropshipperNumber ?? '',
       dropshipperPrefix: customer?.dropshipperPrefix ?? '',
       email: customer?.email ?? '',
@@ -305,6 +307,15 @@ export function CustomerForm({
               <Input id={idPrefix + 'phone'} placeholder="+91 98765 43210" {...register('phone')} />
               {errors.phone && <p className="text-sm text-destructive">{errors.phone.message}</p>}
             </div>
+            <label className="flex items-start gap-2 rounded-md border p-3 text-sm sm:col-span-2">
+              <input type="checkbox" className="mt-0.5 size-4 accent-[#E40046]" {...register('whatsappOptIn')} />
+              <span>
+                <span className="font-medium">Customer agreed to WhatsApp updates</span>
+                <span className="block text-xs text-muted-foreground">
+                  Only tick this with the customer&apos;s consent. Messages also need a phone number with country code, like +971 50 123 4567.
+                </span>
+              </span>
+            </label>
             {!isEdit && <div className="rounded-md border border-[#25D366]/40 bg-[#25D366]/5 p-3 text-sm sm:col-span-2">
               <strong>Automatic WhatsApp welcome</strong>
               <p className="mt-1 text-xs text-muted-foreground">{canSendWelcome ? 'Saving with WhatsApp will create the private dashboard link and send the welcome message immediately. By choosing Save & send WhatsApp, you confirm the customer has agreed to receive it.' : 'Enter a WhatsApp number with + and country code to enable automatic welcome. A private link is created even if you save without sending.'}</p>
