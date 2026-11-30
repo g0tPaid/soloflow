@@ -217,6 +217,8 @@ export function CustomerForm({
   });
 
   const isDropshipper = watch('isDropshipper');
+  const phoneForWelcome = (watch('phone') ?? '').replace(/[\s()-]/g, '');
+  const canSendWelcome = !isEdit && /^\+[1-9]\d{6,14}$/.test(phoneForWelcome);
 
   async function fillSuggestedNumber(checked: boolean) {
     if (!checked || getValues('dropshipperNumber') || !suggestDropshipperNumber) return;
@@ -244,10 +246,13 @@ export function CustomerForm({
       </CardHeader>
       <CardContent>
         <form
-          onSubmit={handleSubmit((data) => {
-            const { dropshipperNumber, dropshipperPrefix, ...fields } = data;
+          onSubmit={handleSubmit((data, event) => {
+            const { dropshipperNumber, dropshipperPrefix, sendWhatsAppWelcome: _previousChoice, ...fields } = data;
+            const submitter = (event?.nativeEvent as SubmitEvent | undefined)?.submitter as HTMLButtonElement | null | undefined;
+            const sendWhatsAppWelcome = !isEdit && submitter?.value === 'save-and-send' && /^\+[1-9]\d{6,14}$/.test((data.phone ?? '').replace(/[\s()-]/g, ''));
             onSubmit({
               ...fields,
+              ...(!isEdit ? { sendWhatsAppWelcome } : {}),
               ...(data.isDropshipper ? { dropshipperNumber, dropshipperPrefix } : {}),
             } as CreateCustomerInput);
           })}
@@ -300,10 +305,10 @@ export function CustomerForm({
               <Input id={idPrefix + 'phone'} placeholder="+91 98765 43210" {...register('phone')} />
               {errors.phone && <p className="text-sm text-destructive">{errors.phone.message}</p>}
             </div>
-            {!isEdit && <label className="flex items-start gap-2 rounded-md border p-3 text-sm sm:col-span-2">
-              <input type="checkbox" className="mt-1 size-4 accent-[#25D366]" {...register('sendWhatsAppWelcome')} />
-              <span><strong>Send WhatsApp welcome message</strong><br />I confirm the customer has agreed to receive WhatsApp notifications at the number above.</span>
-            </label>}
+            {!isEdit && <div className="rounded-md border border-[#25D366]/40 bg-[#25D366]/5 p-3 text-sm sm:col-span-2">
+              <strong>Automatic WhatsApp welcome</strong>
+              <p className="mt-1 text-xs text-muted-foreground">{canSendWelcome ? 'Saving with WhatsApp will create the private dashboard link and send the welcome message immediately. By choosing Save & send WhatsApp, you confirm the customer has agreed to receive it.' : 'Enter a WhatsApp number with + and country code to enable automatic welcome. A private link is created even if you save without sending.'}</p>
+            </div>}
             <div className="space-y-2">
               <Label htmlFor={idPrefix + 'currency'}>Currency</Label>
               <select id={idPrefix + 'currency'} className={selectClassName} {...register('currency')}>
@@ -379,9 +384,10 @@ export function CustomerForm({
           {errorMessage && <p className="text-sm text-destructive">{errorMessage}</p>}
 
           <div className="flex gap-2 pt-2">
-            <Button type="submit" disabled={loading}>
-              {loading ? 'Saving...' : isEdit ? 'Save changes' : 'Save customer'}
+            <Button type="submit" value={canSendWelcome ? 'save-and-send' : 'save-only'} disabled={loading} className={canSendWelcome ? 'bg-[#128C7E] text-white hover:bg-[#075E54]' : undefined}>
+              {loading ? 'Saving...' : isEdit ? 'Save changes' : canSendWelcome ? 'Save & send WhatsApp' : 'Save customer'}
             </Button>
+            {canSendWelcome && <Button type="submit" value="save-only" variant="outline" disabled={loading}>Save only</Button>}
             {onCancel ? (
               <Button type="button" variant="outline" onClick={onCancel} disabled={loading}>Cancel</Button>
             ) : (
