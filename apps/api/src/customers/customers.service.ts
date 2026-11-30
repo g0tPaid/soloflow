@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, InvoiceStatus } from '@flowbooks/database';
 import { BALANCE_EXCLUDED_STATUSES, balanceGroupsFromSums } from '@flowbooks/shared';
 import { newPortalLink, shortCodeForHash } from './dropship-portal-token';
@@ -147,6 +147,33 @@ export class CustomersService {
     }
   }
 
+  async sendExistingWelcome(organizationId: string, userId: string, id: string, consent: unknown) {
+    if (consent !== true) throw new BadRequestException('Confirm the customer has agreed to receive WhatsApp messages.');
+    const member = await this.prisma.organizationMember.findUnique({
+      where: { organizationId_userId: { organizationId, userId } },
+      select: { role: true },
+    });
+    if (member?.role !== 'OWNER' && member?.role !== 'ADMIN') throw new ForbiddenException('Only organization admins can send welcome messages.');
+    const customer = await this.prisma.$transaction(async tx => {
+      const locked = await tx.customer.updateMany({
+        where: { id, organizationId, isActive: true }, data: { updatedAt: new Date() },
+      });
+      if (!locked.count) throw new NotFoundException('Active customer not found');
+      const customer = await tx.customer.findUniqueOrThrow({ where: { id }, include: { dropshipPortal: true } });
+      const phone = (customer.phone ?? '').replace(/[\s()-]/g, '');
+      if (!/^\+[1-9]\d{6,14}$/.test(phone)) throw new BadRequestException('Save the customer phone with its international + country code first.');
+      let tokenHash = customer.dropshipPortal?.tokenHash;
+      if (!tokenHash) {
+        const link = newPortalLink();
+        await tx.dropshipPortal.create({ data: { customerId: id, tokenHash: link.tokenHash, linkNonce: link.linkNonce } });
+        tokenHash = link.tokenHash;
+      }
+      return { customer, phone, tokenHash };
+    });
+    const status = await this.sendWelcome(customer.customer, customer.phone.slice(1), customer.tokenHash);
+    return { status };
+  }
+
   private async sendWelcome(customer: { id: string; name: string; dropshipperNumber: string | null; dropshipperPrefix: string | null }, to: string, tokenHash: string): Promise<'accepted' | 'failed'> {
     try {
       const url = process.env.WHATSAPP_WELCOME_API_URL;
@@ -171,8 +198,11 @@ export class CustomersService {
         body: JSON.stringify({ to, type: 'template', name: imageReady ? 'soloflow_customer_welcome_v2' : 'soloflow_customer_welcome', language: 'en', components }),
         signal: AbortSignal.timeout(20000),
       });
-      const result = await response.json() as { accepted?: boolean; message_id?: string };
-      if (!response.ok || !result.accepted || !result.message_id) throw new Error('Welcome API rejected or did not confirm acceptance');
+      const result = await response.json() as { accepted?: boolean; message_id?: string; code?: number; subcode?: number };
+      if (!response.ok || !result.accepted || !result.message_id) {
+        this.logger.warn('WhatsApp welcome API response: HTTP ' + response.status + ', Meta code ' + (result.code ?? 'none') + ', subcode ' + (result.subcode ?? 'none'));
+        throw new Error('Welcome API rejected or did not confirm acceptance');
+      }
       this.logger.log('WhatsApp welcome accepted for customer ' + customer.id);
       return 'accepted';
     } catch {

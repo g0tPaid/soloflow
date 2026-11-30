@@ -39,6 +39,13 @@ export default function CustomerViewPage() {
     enabled: canFetch,
   });
 
+  const welcomeMutation = useMutation({
+    mutationFn: () => api.customers.sendWelcome(token!, organizationId!, id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['customer', organizationId, id] });
+    },
+  });
+
   const deleteMutation = useMutation({
     mutationFn: () => api.customers.remove(token!, organizationId!, id),
     onSuccess: async () => {
@@ -94,6 +101,9 @@ export default function CustomerViewPage() {
   return (
     <CustomerView
       customer={customerQuery.data}
+      onSendWelcome={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? () => welcomeMutation.mutate() : undefined}
+      sendingWelcome={welcomeMutation.isPending}
+      welcomeFeedback={welcomeMutation.isError ? welcomeMutation.error.message : welcomeMutation.data?.status === 'accepted' ? 'WhatsApp accepted the welcome message. Check the recipient phone for delivery.' : welcomeMutation.data?.status === 'failed' ? 'WhatsApp did not confirm sending. Check the API logs before retrying.' : null}
       onDelete={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? () => deleteMutation.mutate() : undefined}
       deleting={deleteMutation.isPending || deleteMutation.isSuccess}
       deleteError={deleteMutation.isError ? deleteMutation.error.message : null}

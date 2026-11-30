@@ -782,6 +782,8 @@ export const api = {
       ),
   },
   customers: {
+    sendWelcome: (token: string, organizationId: string, id: string) =>
+      apiFetch<{ status: 'accepted' | 'failed' }>(`/customers/${id}/whatsapp-welcome`, { method: 'POST', token, organizationId, body: JSON.stringify({ consent: true }) }),
     remove: (token: string, organizationId: string, id: string) =>
       apiFetch<Customer>(`/customers/${id}`, { method: 'DELETE', token, organizationId }),
     suggestDropshipperNumber: (token: string, organizationId: string) =>

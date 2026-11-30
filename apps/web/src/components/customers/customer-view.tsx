@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { DropshipShipmentImport } from '@/components/customers/dropship-shipment-import';
 import { DropshipStock } from '@/components/customers/dropship-stock';
 import { DropshipPortalControls } from '@/components/customers/dropship-portal-controls';
-import { FilePlus, Pencil, Trash2 } from 'lucide-react';
+import { FilePlus, Pencil, Trash2, MessageCircle } from 'lucide-react';
 import { FulfillmentControls } from '@/components/invoices/fulfillment-controls';
 import { InvoiceStatusBadge } from '@/components/invoices/invoice-status-badge';
 import { QuoteStatusBadge } from '@/components/quotes/quote-status-badge';
@@ -95,6 +95,9 @@ type Props = {
   customer: Customer;
   portalOrganizationId?: string;
   onDelete?: () => void;
+  onSendWelcome?: () => void;
+  sendingWelcome?: boolean;
+  welcomeFeedback?: string | null;
   deleting?: boolean;
   deleteError?: string | null;
   invoices: Invoice[];
@@ -112,6 +115,9 @@ export function CustomerView({
   customer,
   portalOrganizationId,
   onDelete,
+  onSendWelcome,
+  sendingWelcome = false,
+  welcomeFeedback,
   deleting = false,
   deleteError,
   invoices,
@@ -150,6 +156,10 @@ export function CustomerView({
               Edit
             </Link>
           </Button>
+          {onSendWelcome && <Button type="button" className="gap-2 bg-[#128C7E] text-white hover:bg-[#075E54]" disabled={sendingWelcome || deleting} onClick={() => {
+            if (window.confirm('Send a WhatsApp welcome message to ' + customer.name + ' at ' + (customer.phone || 'their saved number') + '? Confirm the customer has agreed to receive it.')) onSendWelcome();
+          }}><MessageCircle className="h-4 w-4" />{sendingWelcome ? 'Sending…' : 'Send WhatsApp welcome'}</Button>}
+          {welcomeFeedback && <p role="status" className="max-w-xs text-sm text-muted-foreground">{welcomeFeedback}</p>}
           {onDelete && <Button type="button" variant="outline" className="gap-2 border-destructive/40 text-destructive hover:bg-destructive/10" disabled={deleting} onClick={() => {
             if (window.confirm('Delete ' + customer.name + '? Their private dashboard link will stop working. Existing invoices and quotes will be retained.')) onDelete();
           }}><Trash2 className="h-4 w-4" />{deleting ? 'Deleting…' : 'Delete customer'}</Button>}
