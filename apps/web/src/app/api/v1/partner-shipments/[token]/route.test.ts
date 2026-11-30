@@ -9,6 +9,53 @@ const params = { params: Promise.resolve({ token }) };
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('private partner shipment view', () => {
+  it('filters paid and unpaid invoices and totals only outstanding amounts by currency', async () => {
+    const invoice = (number: string, status: string, total: string, amountPaid: string, currency = 'USD') => ({
+      number, status, currency, total, amountPaid, subtotal: total, shipping: '0', discount: '0', taxAmount: '0', items: [],
+    });
+    const payload = { partner: 'Buyer', hasMore: false, shipments: [
+      invoice('INV-FULL', 'PAID', '50', '50'), invoice('INV-PART', 'PARTIAL', '120.25', '20.25'),
+      invoice('INV-DUE', 'SENT', '35.10', '0'), invoice('INV-EUR', 'OVERDUE', '40', '10', 'EUR'),
+      invoice('INV-DRAFT', 'DRAFT', '900', '0'), invoice('INV-EMPTY-DRAFT', 'DRAFT', '0', '0'), invoice('INV-VOID', 'VOID', '500', '0'),
+      invoice('INV-CANCELLED', 'CANCELLED', '600', '0'),
+    ] };
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(payload)));
+    const unpaid = await (await GET(new Request(path + '?orders=unpaid'), params)).text();
+    expect(unpaid).toContain('Total outstanding · 4 unpaid invoices');
+    expect(unpaid).toMatch(/USD\s1,035\.10/);
+    expect(unpaid).toMatch(/EUR\s30\.00/);
+    expect(unpaid).toContain('Partially paid');
+    expect(unpaid).toContain('INV-PART');
+    expect(unpaid).not.toContain('INV-FULL');
+    expect(unpaid).toContain('INV-DRAFT');
+    expect(unpaid).not.toContain('INV-EMPTY-DRAFT');
+    expect(unpaid.indexOf('aria-label="Order overview"')).toBeLessThan(unpaid.indexOf('aria-label="Invoice payments"'));
+    expect(unpaid).not.toContain('INV-VOID');
+    expect(unpaid).not.toContain('INV-CANCELLED');
+    const paid = await (await GET(new Request(path + '?orders=paid'), params)).text();
+    expect(paid).toContain('INV-FULL');
+    expect(paid).not.toContain('INV-PART');
+    expect(paid).not.toContain('INV-DUE');
+    expect(paid).not.toContain('Total outstanding ·');
+    expect(paid).toContain('<strong>1</strong><small>Paid invoices</small>');
+    expect(paid).toContain('<strong>4</strong><small>Unpaid invoices</small>');
+  });
+
+  it('shows issued quotes separately from orders and escapes quote content', async () => {
+    const quote = { number: 'QUO-123', status: 'SENT', issueDate: '2026-11-29T00:00:00Z', validUntil: null,
+      currency: 'USD', subtotal: '10', shipping: '5', discount: '0', taxAmount: '0', total: '15',
+      items: [{ name: '<Product>', description: 'Blue', quantity: '2', unitPrice: '5', amount: '10' }] };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      partner: 'Buyer', hasMore: false, shipments: [], quotes: [quote, { ...quote, number: 'DRAFT-SECRET', status: 'DRAFT' }],
+    })));
+    const response = await GET(new Request(path), params);
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    for (const value of ['Quotations (1)', 'QUO-123', 'Awaiting response', 'Quoted on 2026-11-29', 'USD', '15.00', '&lt;Product&gt;', '0 orders']) expect(html).toContain(value);
+    expect(html).not.toContain('DRAFT-SECRET');
+    expect(html).not.toContain('<Product>');
+  });
+
   it('shows the selected layout, shipment details and charges with HTML escaping', async () => {
     const upstream = vi.fn().mockResolvedValue(Response.json({
       partner: '<script>alert(1)</script>',
@@ -77,9 +124,9 @@ describe('private partner shipment view', () => {
     expect(html).toContain('aria-label="United Arab Emirates" title="United Arab Emirates">🇦🇪');
     expect(html).toContain('class="ios-check"');
     expect(html).toContain('Local ordering in progress');
-    expect(html).toContain('1 of 8 completed');
+    expect(html).toContain('Stage 2 of 8');
     expect(html).toContain('aria-valuemax="8" aria-valuenow="1" aria-valuetext="1 of 8 stages completed"');
-    expect(html).toContain('<span class="completed" aria-hidden="true"></span><span class="in-progress" aria-hidden="true"></span><span class="pending" aria-hidden="true"></span>');
+    expect(html).toMatch(/class="wallet-node completed[^>]*>[\s\S]*?class="wallet-node in-progress[^>]*>[\s\S]*?class="wallet-node pending[^>]*>/);
     expect(html).not.toContain('class="progress-percent"');
     expect(html).toContain('CURRENT STAGE');
     expect(html).toContain('background-image:url(\'data:image/webp;base64,UklGR');
@@ -101,7 +148,7 @@ describe('private partner shipment view', () => {
   it.each(['BRONZE', 'SILVER', 'GOLD', 'PLATINUM'])('renders the %s tier below the customer name', async (tier) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Partner', customerTier: tier, hasMore: false, shipments: [] })));
     const html = await (await GET(new Request(path), params)).text();
-    expect(html).toContain('</span></span></h1><div class="customer-tier-line"><span class="customer-tier tier-'+tier.toLowerCase()+'"');
+    expect(html).toMatch(new RegExp('</h1>.*?class="vip-arrival".*?<div class="customer-tier-line"><span class="customer-tier tier-'+tier.toLowerCase()+'"', 's'));
     expect(html).toContain(tier[0]+tier.slice(1).toLowerCase()+' Tier Customer');
   });
 
@@ -210,7 +257,7 @@ describe('private partner shipment view', () => {
     expect(html).toContain('Delivered');
     expect(html).toContain('Order 102');
     expect(html).toContain('Order #101');
-    expect(html).not.toContain('WAITING');
+    expect(html).not.toMatch(/>\s*WAITING\s*</);
     expect(upstream).toHaveBeenNthCalledWith(2, 'https://sourcing.center/api/partner-shipment-orders',
       expect.objectContaining({ body: JSON.stringify({ number: '0042', prefix: 'A' }), cache: 'no-store' }));
   });

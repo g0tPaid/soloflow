@@ -51,6 +51,16 @@ describe("Exporter controller tenant boundaries", () => {
       },
     });
   });
+  it("allows an explicitly granted employee to open module 1, but not change its profile", async () => {
+    db.organizationMember.findUnique.mockResolvedValue({ role: "EMPLOYEE", permissions: ["trade.exporter1.access"] });
+    db.exporterProfile.findUnique.mockResolvedValue(null);
+    db.exporterDirectory.findMany.mockResolvedValue([]);
+    db.exporterOrder.findMany.mockResolvedValue([]);
+    await expect(controller.workspace("org-1", actor)).resolves.toEqual({profile:null,directory:[],orders:[]});
+    await expect(controller.profile("org-1", actor, {})).rejects.toBeInstanceOf(ForbiddenException);
+    db.organizationMember.findUnique.mockResolvedValue({role:"EMPLOYEE",permissions:["trade.exporter2.access"]});
+    await expect(controller.workspace("org-1",actor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
   it("does not let accountants replace the exporter company profile", async () => {
     db.organizationMember.findUnique.mockResolvedValue({ role: "ACCOUNTANT" });
     await expect(controller.profile("org-1", actor, {})).rejects.toBeInstanceOf(

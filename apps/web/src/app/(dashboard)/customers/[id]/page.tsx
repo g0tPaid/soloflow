@@ -1,15 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getOfflineStore } from '@/lib/offline/store';
 import { api } from '@/lib/api';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { CustomerView } from '@/components/customers/customer-view';
 
 export default function CustomerViewPage() {
   const params = useParams();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const id = params.id as string;
   const { data: session, status } = useSession();
   const { organizationId, organization, isReady } = useOrganizationId();
@@ -34,6 +37,42 @@ export default function CustomerViewPage() {
     queryKey: ['customer-activity', organizationId, id],
     queryFn: () => api.customers.activity(token!, organizationId!, id),
     enabled: canFetch,
+  });
+
+  const welcomeMutation = useMutation({
+    mutationFn: () => api.customers.sendWelcome(token!, organizationId!, id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['customer', organizationId, id] });
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: async ({ kind, id: recordId }: { kind: 'invoice' | 'quote'; id: string }) => {
+      if (kind === 'invoice') await api.invoices.cancelOrder(token!, organizationId!, recordId);
+      else await api.quotes.update(token!, organizationId!, recordId, { status: 'CANCELLED' });
+    },
+    onSuccess: async (_result, record) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['invoices', organizationId] }),
+        queryClient.invalidateQueries({ queryKey: ['quotes', organizationId] }),
+        queryClient.invalidateQueries({ queryKey: [record.kind, organizationId, record.id] }),
+        queryClient.invalidateQueries({ queryKey: ['customer-activity', organizationId] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard', organizationId] }),
+      ]);
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => api.customers.remove(token!, organizationId!, id),
+    onSuccess: async () => {
+      try {
+        const store = getOfflineStore();
+        const rows = await store.readCustomers(organizationId!);
+        await store.writeCustomers(organizationId!, rows.filter(row => row.id !== id));
+      } catch { /* The online customer list remains authoritative. */ }
+      await queryClient.invalidateQueries({ queryKey: ['customers', organizationId] });
+      router.replace('/customers');
+    },
   });
 
   if (status === 'loading' || !isReady || customerQuery.isLoading) {
@@ -78,7 +117,16 @@ export default function CustomerViewPage() {
   return (
     <CustomerView
       customer={customerQuery.data}
+      onSendWelcome={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? () => welcomeMutation.mutate() : undefined}
+      sendingWelcome={welcomeMutation.isPending}
+      welcomeFeedback={welcomeMutation.isError ? welcomeMutation.error.message : welcomeMutation.data?.status === 'accepted' ? 'WhatsApp accepted the welcome message. Check the recipient phone for delivery.' : welcomeMutation.data?.status === 'failed' ? 'WhatsApp did not confirm sending. Check the API logs before retrying.' : null}
+      onDelete={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? () => deleteMutation.mutate() : undefined}
+      deleting={deleteMutation.isPending || deleteMutation.isSuccess}
+      deleteError={deleteMutation.isError ? deleteMutation.error.message : null}
       portalOrganizationId={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? organizationId : undefined}
+      onCancelRecord={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? (kind, recordId) => cancelMutation.mutate({kind, id: recordId}) : undefined}
+      cancellingRecord={cancelMutation.isPending ? cancelMutation.variables?.id : undefined}
+      cancelError={cancelMutation.isError ? cancelMutation.error.message : null}
       invoices={invoicesQuery.data?.data ?? []}
       invoicesLoading={invoicesQuery.isLoading}
       balances={activityQuery.data?.balances ?? []}

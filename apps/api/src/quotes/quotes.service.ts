@@ -342,6 +342,9 @@ export class QuotesService {
   /** Create a draft invoice from this quote and mark the quote CONVERTED. */
   async convertToInvoice(organizationId: string, id: string) {
     const quote = await this.findOne(organizationId, id);
+    if (quote.status === QuoteStatus.CANCELLED) {
+      throw new BadRequestException('A cancelled quote cannot be converted into an invoice.');
+    }
     if (quote.status === QuoteStatus.CONVERTED) {
       throw new BadRequestException('Save edits to this quote before creating another invoice.');
     }

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { CustomerView } from '@/components/customers/customer-view';
 import type { Customer, Invoice } from '@/lib/api';
 
@@ -23,6 +23,22 @@ const invoice = {
 } as Invoice;
 
 describe('CustomerView', () => {
+  it('shows separate cancel actions and preserves converted quotes and cancelled invoices', () => {
+    const cancel = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    try {
+      render(<CustomerView customer={customer} invoices={[invoice, {...invoice,id:'inv_2',number:'INV-2',status:'CANCELLED'}]} quotes={[
+        {id:'q1',number:'QUO-1',status:'DRAFT',total:10,currency:'AED',issueDate:invoice.issueDate},
+        {id:'q2',number:'QUO-2',status:'CONVERTED',total:10,currency:'AED',issueDate:invoice.issueDate}
+      ]} onCancelRecord={cancel}/>);
+      fireEvent.click(screen.getByRole('button',{name:'Cancel invoice INV-1042'}));
+      fireEvent.click(screen.getByRole('button',{name:'Cancel quote QUO-1'}));
+      expect(cancel).toHaveBeenNthCalledWith(1,'invoice','inv_1');
+      expect(cancel).toHaveBeenNthCalledWith(2,'quote','q1');
+      expect(screen.queryByRole('button',{name:'Cancel invoice INV-2'})).not.toBeInTheDocument();
+      expect(screen.queryByRole('button',{name:'Cancel quote QUO-2'})).not.toBeInTheDocument();
+    } finally { confirm.mockRestore(); }
+  });
   it('shows contact details and invoices, with edit on a separate screen', () => {
     render(<CustomerView customer={customer} invoices={[invoice]} />);
 

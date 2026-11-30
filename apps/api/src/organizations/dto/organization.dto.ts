@@ -131,6 +131,10 @@ class BrandingDto {
   @IsOptional()
   @IsBoolean()
   showInvoiceLogo?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  whatsappAutoOnboarding?: boolean;
 }
 
 export class CreateOrganizationDto {

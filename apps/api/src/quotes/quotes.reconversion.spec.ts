@@ -62,6 +62,12 @@ describe('revising an invoiced quote', () => {
     jest.spyOn(service, 'findOne').mockImplementation(async () => currentQuote as never);
   });
 
+  it('does not convert cancelled quotes into invoices', async () => {
+    currentQuote = { ...issuedQuote, status: QuoteStatus.CANCELLED };
+    await expect(service.convertToInvoice('org_1', 'quote_1')).rejects.toThrow(BadRequestException);
+    expect(invoice.create).not.toHaveBeenCalled();
+  });
+
   it('requires a saved edit before invoicing the quote again', async () => {
     await expect(service.convertToInvoice('org_1', 'quote_1')).rejects.toThrow(BadRequestException);
     await expect(service.update('org_1', 'quote_1', { status: QuoteStatus.DRAFT })).rejects.toThrow(BadRequestException);

@@ -4,6 +4,10 @@ import { ApiProperty } from '@nestjs/swagger';
 import { PartialType } from '@nestjs/swagger';
 
 export class CreateCustomerDto {
+  @IsOptional()
+  @IsBoolean()
+  sendWhatsAppWelcome?: boolean;
+
   @ApiProperty({ required: false, nullable: true, enum: [...CUSTOMER_TIERS] })
   @IsOptional()
   @IsIn([...CUSTOMER_TIERS])

@@ -70,6 +70,12 @@ export class CustomersController {
     return this.portals.revoke(orgId, req.user.sub, id);
   }
 
+  @Post(':id/whatsapp-welcome')
+  sendWelcome(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string,
+    @Req() req: { user: { sub: string } }, @Body('consent') consent: unknown) {
+    return this.customersService.sendExistingWelcome(orgId, req.user.sub, id, consent);
+  }
+
   @Get(':id')
   findOne(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string) {
     return this.customersService.findOne(orgId, id);

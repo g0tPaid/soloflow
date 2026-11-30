@@ -529,11 +529,13 @@ export interface OrganizationBranding {
   invoiceAccent?: string;
   /** When true (default), show uploaded company logo on invoices */
   showInvoiceLogo?: boolean;
+  whatsappAutoOnboarding?: boolean;
 }
 
 export interface OrgMember {
   id: string;
   role: Role;
+  permissions?: unknown;
   joinedAt?: string;
   invitedAt?: string | null;
   user: { id: string; name: string | null; email: string };
@@ -724,6 +726,10 @@ export const api = {
         token,
         organizationId,
       }),
+    updateTradeAccess: (token: string, organizationId: string, memberId: string, module: 'trade.exporter1.access' | 'trade.exporter2.access', enabled: boolean) =>
+      apiFetch<OrgMember>(`/organizations/${organizationId}/members/${memberId}/trade-access`, {
+        method: 'PATCH', token, organizationId, body: JSON.stringify({ module, enabled }),
+      }),
     removeMember: (token: string, organizationId: string, memberId: string) =>
       apiFetch<{ ok: boolean }>(`/organizations/${organizationId}/members/${memberId}`, {
         method: 'DELETE',
@@ -782,6 +788,10 @@ export const api = {
       ),
   },
   customers: {
+    sendWelcome: (token: string, organizationId: string, id: string) =>
+      apiFetch<{ status: 'accepted' | 'failed' }>(`/customers/${id}/whatsapp-welcome`, { method: 'POST', token, organizationId, body: JSON.stringify({ consent: true }) }),
+    remove: (token: string, organizationId: string, id: string) =>
+      apiFetch<Customer>(`/customers/${id}`, { method: 'DELETE', token, organizationId }),
     suggestDropshipperNumber: (token: string, organizationId: string) =>
       apiFetch<{ number: string | null }>('/customers/next-dropshipper-number', { token, organizationId }),
     list: (token: string, organizationId: string, params?: { page?: number; limit?: number }) =>

@@ -12,6 +12,7 @@ describe('DropshipPortalService', () => {
     customer: { updateMany: jest.fn(), findFirst: jest.fn() },
     dropshipPortal: { upsert: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), deleteMany: jest.fn() },
     invoice: { findMany: jest.fn() },
+    quote: { findMany: jest.fn() },
     invoiceItem: { groupBy: jest.fn() },
     dropshipStock: { findMany: jest.fn() },
     dropshipImportedShipment: { findFirst: jest.fn() },
@@ -21,6 +22,7 @@ describe('DropshipPortalService', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    prisma.quote.findMany.mockResolvedValue([]);
     prisma.$transaction.mockImplementation((callback) => callback(prisma));
   });
 
@@ -50,6 +52,24 @@ describe('DropshipPortalService', () => {
     await expect(service.shipments('bad-token', 0)).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.shipments(token, 0)).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.invoice.findMany).not.toHaveBeenCalled();
+    expect(prisma.quote.findMany).not.toHaveBeenCalled();
+  });
+
+  it('returns only issued quotes for the active customer in complete mode', async () => {
+    prisma.dropshipPortal.findFirst.mockResolvedValue({ customer: { id: 'buyer', organizationId: 'org', name: 'Buyer', isDropshipper: false } });
+    prisma.invoice.findMany.mockResolvedValue([]);
+    const quote = { number: 'QUO-1', status: 'SENT', total: '10', items: [] };
+    prisma.quote.findMany.mockResolvedValue([quote]);
+    const result = await service.shipments(token, 0, 'all', true);
+    expect(result.quotes).toEqual([quote]);
+    expect(prisma.quote.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId: 'org', customerId: 'buyer',
+        status: { in: ['SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'CONVERTED'] },
+        customer: { isActive: true, dropshipPortal: { tokenHash } } },
+      select: expect.objectContaining({ items: expect.anything(), total: true }),
+    }));
+    expect(prisma.quote.findMany.mock.calls[0][0].select).not.toHaveProperty('customFields');
+    expect(prisma.quote.findMany.mock.calls[0][0].select).not.toHaveProperty('notes');
   });
 
   it('resolves a 128-bit short code to the same full digest and rejects collisions and revocation', async () => {

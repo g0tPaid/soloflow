@@ -313,6 +313,29 @@ export class MembersService {
     });
   }
 
+  async updateTradeAccess(actorId: string, orgId: string, memberId: string, body: unknown) {
+    const actor = await this.requireManager(orgId, actorId);
+    const actorUser = await this.prisma.user.findUnique({ where: { id: actorId }, select: { suspendedAt: true } });
+    if (!actorUser || actorUser.suspendedAt) throw new ForbiddenException('Active owner or admin required');
+    const input = body as { module?: unknown; enabled?: unknown } | null;
+    if (!input || !['trade.exporter1.access', 'trade.exporter2.access'].includes(String(input.module)) || typeof input.enabled !== 'boolean') {
+      throw new BadRequestException('Choose a Trade module and an enabled state');
+    }
+    const permission = String(input.module);
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM organization_members WHERE id = ${memberId} AND "organizationId" = ${orgId} FOR UPDATE`;
+      const member = await tx.organizationMember.findFirst({ where: { id: memberId, organizationId: orgId } });
+      if (!member) throw new NotFoundException('Member not found');
+      if (member.userId === actorId || ['OWNER','ADMIN','MANAGER','ACCOUNTANT'].includes(member.role)) {
+        throw new ForbiddenException('This member already has Trade access through their role');
+      }
+      const existing = Array.isArray(member.permissions) ? member.permissions : [];
+      const permissions = existing.filter(value => value !== permission);
+      if (input.enabled) permissions.push(permission);
+      return tx.organizationMember.update({ where: { id: member.id }, data: { permissions: permissions as import('@flowbooks/database').Prisma.InputJsonArray }, include: MEMBER_INCLUDE });
+    });
+  }
+
   async remove(actorId: string, orgId: string, memberId: string) {
     const actor = await this.requireManager(orgId, actorId);
     const member = await this.prisma.organizationMember.findFirst({

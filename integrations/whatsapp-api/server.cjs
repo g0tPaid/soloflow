@@ -1,0 +1,121 @@
+const http=require('node:http'),crypto=require('node:crypto');const E=process.env;(async()=>{try{const q=new URLSearchParams({name:"soloflow_customer_welcome_v2",fields:"name,language,status,parameter_format,components",limit:"20"});const res=await fetch("https://graph.facebook.com/v25.0/"+E.WHATSAPP_WABA_ID+"/message_templates?"+q,{headers:{Authorization:"Bearer "+E.WHATSAPP_ACCESS_TOKEN},signal:AbortSignal.timeout(10000)});const j=await res.json();console.log("WELCOME_TEMPLATE_SCHEMA "+JSON.stringify({http:res.status,errorCode:j.error?.code,templates:j.data?.map(t=>({name:t.name,language:t.language,status:t.status,parameter_format:t.parameter_format,components:t.components?.map(c=>({type:c.type,format:c.format,placeholders:c.text?.match(/\{\{[^}]+\}\}/g),buttons:c.buttons?.map(b=>({type:b.type,placeholders:b.url?.match(/\{\{[^}]+\}\}/g),urlBase:b.url?.split("{{")[0]}))}))}))}));}catch(e){console.log("WELCOME_TEMPLATE_SCHEMA request failed");}})();
+/* Customer-initiated service replies only. Never disclose an existing customer's
+ * bearer dashboard link, balance or invoice in an unverified chat.
+ * Bounded process-local state limits repeat replies; staff mode expires after 24h
+ * or can be explicitly ended with MENU. A restart clears these caches. */
+const menuEnabled=()=>E.WHATSAPP_SERVICE_MENU!=='false';
+const seenMessages=new Map(),lastMenu=new Map(),staffMode=new Map();
+function claim(map,key,ttl,now=Date.now()){
+  const expiry=map.get(key);
+  if(expiry&&expiry>now)return false;
+  for(const [k,v] of map){if(v<=now)map.delete(k);}
+  if(map.size>=10000)map.delete(map.keys().next().value);
+  map.set(key,now+ttl);return true;
+}
+function serviceMessages(event,now=Date.now()){
+  const list=[];
+  for(const entry of Array.isArray(event.entry)?event.entry:[]){
+    if(entry?.id!==E.WHATSAPP_WABA_ID)continue;
+    for(const change of Array.isArray(entry.changes)?entry.changes:[]){
+      const value=change?.value;
+      if(change?.field!=='messages'||value?.metadata?.phone_number_id!==E.WHATSAPP_PHONE_NUMBER_ID)continue;
+      for(const m of Array.isArray(value.messages)?value.messages:[]){
+        const age=now/1000-Number(m?.timestamp);
+        if(typeof m?.from!=='string'||!/^\d{7,15}$/.test(m.from)||typeof m.id!=='string'||!m.id||m.id.length>250||!Number.isFinite(age)||age < -300||age>23*3600)continue;
+        if(!Array.isArray(value.contacts)||!value.contacts.some(c=>c?.wa_id===m.from))continue;
+        const text=m.type==='text'&&typeof m.text?.body==='string'?m.text.body.trim().toLowerCase().replace(/[.!?]+$/,'').trim():'';
+        const choice=m.type==='interactive'&&m.interactive?.type==='list_reply'?m.interactive.list_reply?.id:'';
+        list.push({to:m.from,id:m.id,text,choice});
+      }
+    }
+  }
+  return list;
+}
+const menuRows=[
+  {id:'sc_orders',title:'My Orders',description:'Invoices, tracking, QC and payments'},
+  {id:'sc_quote',title:'Request a Quote',description:'Send a product link or photo'},
+  {id:'sc_services',title:'Our Services',description:'Sourcing, dropshipping and OEM/ODM'},
+  {id:'sc_team',title:'Talk to Our Team',description:'Continue with a staff member'}
+];
+const menuMessage={type:'interactive',interactive:{type:'list',body:{text:'Welcome to Sourcing Center! How can we help you today?'},action:{button:'Choose a service',sections:[{title:'Customer support',rows:menuRows}]}}};
+const plain=text=>({type:'text',text:{body:text,preview_url:false}});
+function serviceReply(m){
+  const explicit=/^(menu|main menu|help|start|options|0)$/.test(m.text);
+  if(explicit)staffMode.delete(m.to);
+  else if((staffMode.get(m.to)||0)>Date.now())return null;
+  let choice=m.choice;
+  if(!choice){
+    if(/^(1|my orders|orders|order status|track|tracking|track my shipment|invoice|invoices|my invoices|qc|qc photos|payment|payments|balance|my dashboard|dashboard|where is my order|how much do i owe)$/.test(m.text))choice='sc_orders';
+    else if(/^(2|quote|quotation|request a quote|request quotation|price quote)$/.test(m.text))choice='sc_quote';
+    else if(/^(3|services|our services|dropshipping|oem|odm|oem\/odm|sourcing)$/.test(m.text))choice='sc_services';
+    else if(/^(4|agent|human|staff|team|talk to our team|talk to a human|talk to staff|stop|unsubscribe)$/.test(m.text))choice='sc_team';
+  }
+  if(choice==='sc_orders')return plain('Use the private Sourcing Center dashboard link you received to view your orders, invoices, payments, QC photos and shipment tracking. If you no longer have your link, ask our team to help verify your account. Type MENU to see the options again.');
+  if(choice==='sc_quote')return plain('Please send us a product link (1688, Taobao, Alibaba or another website), or a clear product photo, the quantity, specifications and destination country. Our sourcing team can review your request. Type MENU for more options.');
+  if(choice==='sc_services')return plain('Sourcing Center provides product sourcing, supplier coordination, quality checks, warehousing, international shipping, dropshipping and OEM/ODM assistance. Visit https://sourcing.center for details, or type TEAM to speak with us.');
+  if(choice==='sc_team'){
+    claim(staffMode,m.to,24*3600*1000);
+    return plain('Please send your question here so our team can review it. Automated service replies are paused for up to 24 hours. Type MENU at any time to return to the automated menu.');
+  }
+  if(explicit||/^(hi|hello|hey|good morning|good afternoon|good evening|salam|assalamu alaikum)$/.test(m.text)){
+    if(explicit||claim(lastMenu,m.to,5*60*1000))return menuMessage;
+  }
+  return null;
+}
+async function sendServiceMessage(to,message){
+  try{
+    const response=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{
+      method:'POST',headers:{Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},
+      body:JSON.stringify({messaging_product:'whatsapp',to,...message}),signal:AbortSignal.timeout(5000)});
+    if(!response.ok)console.warn('Service reply rejected: HTTP '+response.status);
+    return response.ok;
+  }catch{console.warn('Service reply not confirmed');return false;}
+}
+
+const eq=(a,b)=>{const x=Buffer.from(a||''),y=Buffer.from(b||'');return x.length===y.length&&crypto.timingSafeEqual(x,y)};http.createServer(async(req,res)=>{const u=new URL(req.url,'http://localhost');const reply=(n,t)=>{res.writeHead(n,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(t))};try{if(u.pathname==='/health')return reply(200,{ok:true});if(u.pathname==='/webhook'&&req.method==='GET'){if(E.WHATSAPP_VERIFY_TOKEN&&u.searchParams.get('hub.mode')==='subscribe'&&eq(u.searchParams.get('hub.verify_token'),E.WHATSAPP_VERIFY_TOKEN)){res.writeHead(200,{'Content-Type':'text/plain'});return res.end(u.searchParams.get('hub.challenge')||'')}return reply(403,{error:'Forbidden'})}if(req.method!=='POST')return reply(404,{error:'Not found'});if(!['/webhook','/send'].includes(u.pathname))return reply(404,{error:'Not found'});const generalAuth=Boolean(E.INTERNAL_API_KEY&&eq(req.headers.authorization,'Bearer '+E.INTERNAL_API_KEY));const welcomeAuth=Boolean(E.SOLOFLOW_WELCOME_KEY&&eq(req.headers.authorization,'Bearer '+E.SOLOFLOW_WELCOME_KEY));if(u.pathname==='/send'&&!generalAuth&&!welcomeAuth)return reply(403,{error:'Forbidden'});let chunks=[],size=0;for await(const c of req){size+=c.length;if(size>1048576)return reply(413,{error:'Too large'});chunks.push(c)}const body=Buffer.concat(chunks);if(u.pathname==='/webhook'){if(!E.META_APP_SECRET)return reply(503,{error:'Not configured'});const sig='sha256='+crypto.createHmac('sha256',E.META_APP_SECRET).update(body).digest('hex');if(!eq(req.headers['x-hub-signature-256'],sig))return reply(403,{error:'Forbidden'});const event=JSON.parse(body);if(event.object!=='whatsapp_business_account')return reply(400,{error:'Invalid event'});console.log('Verified WhatsApp webhook received');
+if(E.SOLOFLOW_ONBOARDING_URL && E.SOLOFLOW_WELCOME_KEY){
+  // The original Meta signature was verified above. Only forward inbound messages
+  // for the configured WABA and phone, never delivery receipts or unrelated events.
+  const entries=Array.isArray(event.entry)?event.entry:[];
+  const relevant=entries.some(entry=>entry?.id===E.WHATSAPP_WABA_ID &&
+    Array.isArray(entry.changes) && entry.changes.some(change=>change?.field==='messages' &&
+      change.value?.metadata?.phone_number_id===E.WHATSAPP_PHONE_NUMBER_ID && Array.isArray(change.value?.messages) &&
+      change.value.messages.length>0));
+  if(relevant){
+    const endpoint=new URL(E.SOLOFLOW_ONBOARDING_URL);
+    if(endpoint.protocol!=='https:' || endpoint.hostname!=='api-production-acd5.up.railway.app' || endpoint.pathname!=='/api/v1/whatsapp/onboarding' || endpoint.search || endpoint.hash || endpoint.username || endpoint.password)
+      return reply(503,{error:'Invalid onboarding endpoint'});
+    const forwardSignature='sha256='+crypto.createHmac('sha256',E.SOLOFLOW_WELCOME_KEY).update('soloflow-onboarding-v1:').update(body).digest('hex');
+    const upstream=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-SoloFlow-Onboarding-Signature':forwardSignature},body,redirect:'error',signal:AbortSignal.timeout(10000)});
+    if(!upstream.ok)return reply(503,{error:'Onboarding temporarily unavailable'});
+    const result=await upstream.json();
+    const welcomed=new Set();
+    for(const customer of Array.isArray(result.replies)?result.replies:[]){
+      if(typeof customer.to!=='string'||!/^\d{7,15}$/.test(customer.to)||
+        typeof customer.customerId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(customer.customerId)||
+        typeof customer.url!=='string'||!/^https:\/\/sourcing\.center\/c\/[A-Za-z0-9_-]{22}$/.test(customer.url))continue;
+      welcomed.add(customer.to);
+      const name=typeof customer.name==='string'?customer.name.slice(0,150):'there';
+      const text='Hello '+name+', your Sourcing Center account is ready!\n\n*Customer ID:* '+customer.customerId+'\n\nAccess your private dashboard below to view your orders and shipments.';
+      try{
+        const sent=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{
+          method:'POST',headers:{Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},
+          body:JSON.stringify({messaging_product:'whatsapp',to:customer.to,type:'interactive',interactive:{type:'cta_url',body:{text},action:{name:'cta_url',parameters:{display_text:'Open Dashboard',url:customer.url}}}}),signal:AbortSignal.timeout(5000)});
+        if(!sent.ok)console.warn('Automatic welcome send rejected: HTTP '+sent.status);
+      }catch{console.warn('Automatic welcome send not confirmed; staff follow-up required');}
+    }
+    if(menuEnabled()){
+      const sentTo=new Set();
+      for(const message of serviceMessages(event)){
+        if(!claim(seenMessages,message.id,24*3600*1000)||sentTo.has(message.to))continue;
+        let replyMessage;
+        if(welcomed.has(message.to)){
+          claim(lastMenu,message.to,5*60*1000);
+          replyMessage=menuMessage;
+        }else replyMessage=serviceReply(message);
+        if(replyMessage){sentTo.add(message.to);await sendServiceMessage(message.to,replyMessage);}
+      }
+    }
+  }
+}
+return reply(200,{ok:true})}const x=JSON.parse(body);if(!generalAuth&&(!welcomeAuth||x.type!=='template'||!['soloflow_customer_welcome','soloflow_customer_welcome_v2'].includes(x.name)))return reply(403,{error:'Forbidden'});if(typeof x.to!=='string'||!/^\d{7,15}$/.test(x.to))return reply(400,{error:'Invalid recipient'});let payload={messaging_product:'whatsapp',to:x.to};if(x.type==='text'&&typeof x.text==='string'&&x.text.length>0&&x.text.length<=4096){payload.type='text';payload.text={body:x.text}}else if(x.type==='template'&&typeof x.name==='string'&&/^[a-z0-9_]+$/.test(x.name)&&typeof x.language==='string'&&/^[a-z]{2,3}(_[A-Z]{2})?$/.test(x.language)){payload.type='template';payload.template={name:x.name,language:{code:x.language},...(Array.isArray(x.components)?{components:x.components}:{})}}else return reply(400,{error:'Invalid message'});if(!E.WHATSAPP_ACCESS_TOKEN||!E.WHATSAPP_PHONE_NUMBER_ID)return reply(503,{error:'Missing credentials'});const r=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});const j=await r.json();if(!r.ok)return reply(502,{error:'Meta rejected request',code:j.error?.code,subcode:j.error?.error_subcode});return reply(200,{accepted:true,message_id:j.messages?.[0]?.id})}catch(e){return reply(400,{error:'Request failed'})}}).listen(Number(E.PORT||8080),'0.0.0.0');

@@ -19,8 +19,11 @@ export default function NewCustomerPage() {
     mutationFn: (data: CreateCustomerInput) =>
       api.customers.create(session!.accessToken!, organizationId!, data),
     onSuccess: async (customer) => {
+      if ((customer as { whatsappWelcomeStatus?: string }).whatsappWelcomeStatus === 'failed') {
+        window.alert('Customer saved, but WhatsApp welcome delivery was not confirmed. Check the WhatsApp API logs before retrying.');
+      }
       await queryClient.invalidateQueries({ queryKey: ['customers', organizationId] });
-      router.push(customer.isDropshipper ? '/customers/' + customer.id : '/customers');
+      router.push('/customers/' + customer.id);
     },
   });
 
