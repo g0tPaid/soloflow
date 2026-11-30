@@ -50,6 +50,7 @@ type Shipment = {
   taxAmount: string;
   discount: string;
   total: string;
+  amountPaid?: string;
   items: Item[];
   qcPhotos?: { id: string }[];
 };
@@ -82,6 +83,27 @@ function money(amount: string, currency: string) {
   }
 }
 
+// Invoice amounts are stored to two decimal places. Sum integer cents.
+function invoiceBalance(shipment: Shipment) {
+  if (!['SENT','VIEWED','PARTIAL','PAID','OVERDUE'].includes(shipment.status ?? '')) return null;
+  const total = Number(shipment.total), paid = Number(shipment.amountPaid);
+  if (shipment.amountPaid == null || !Number.isFinite(total) || !Number.isFinite(paid) || total < 0 || paid < 0) return null;
+  const cents = Math.max(0, Math.round(total * 100) - Math.round(paid * 100));
+  return { cents, paid: cents === 0 };
+}
+function paymentSummary(shipments: Shipment[], selected: string, view: string) {
+  const eligible = shipments.filter(s => ['SENT','VIEWED','PARTIAL','PAID','OVERDUE'].includes(s.status ?? ''));
+  if (eligible.some(s => !invoiceBalance(s))) return '';
+  const paid = eligible.filter(s => invoiceBalance(s)?.paid);
+  const unpaid = eligible.filter(s => invoiceBalance(s)?.paid === false);
+  const balances = new Map<string, number>();
+  for (const invoice of unpaid) balances.set(invoice.currency, (balances.get(invoice.currency) ?? 0) + invoiceBalance(invoice)!.cents);
+  const tile = (filter: string, label: string, count: number) => '<a class="wallet-payment-tab '+filter+'" aria-current="'+(selected===filter)+'" href="?view='+view+'&amp;orders='+filter+'"><span>'+label+'</span><strong>'+count+'</strong><small>Invoices</small></a>';
+  return '<section class="wallet-payment-summary" aria-label="Invoice payments"><h2>Invoice payments</h2><div class="wallet-payment-tabs">'+tile('paid','Paid',paid.length)+tile('unpaid','Unpaid',unpaid.length)+'</div>'+
+    (selected==='unpaid'?'<div class="wallet-outstanding"><span>Total outstanding · '+unpaid.length+' unpaid invoice'+(unpaid.length===1?'':'s')+'</span>'+
+      (balances.size?[...balances].sort(([a],[b])=>a.localeCompare(b)).map(([currency,cents])=>'<strong>'+escapeHtml(money((cents/100).toFixed(2),currency))+'</strong>').join(''):'<strong>No outstanding balance</strong>')+
+      '<small>Remaining amount after recorded payments. Draft, void and cancelled invoices excluded.</small></div>':'')+'</section>';
+}
 function detail(label: string, value: string | null) {
   if (!value) return '';
   return '<div><dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd></div>';
@@ -233,6 +255,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
     [shipment.shipmentContact?.city, shipment.shipmentContact?.region, shipment.shipmentContact?.postcode].filter(Boolean).join(' '),
     shipment.shipmentContact?.country || shipment.shippingToCountry].filter(Boolean).join('\n');
   const recipientSummary = isDropshipper ? '<div class="wallet-recipient" aria-label="End customer delivery details"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="10" r="2.6" stroke="currentColor" stroke-width="1.7"/></svg><div><span class="wallet-recipient-label">End customer</span><strong>' + escapeHtml(shipment.endRecipientName?.trim() || 'Not provided') + '</strong><p>' + escapeHtml(deliveryAddress.trim() || 'Delivery address not provided') + '</p></div></div>' : '';
+  const balance = invoiceBalance(shipment);
   const currency = shipment.currency;
   const price = (amount: string) => money(amount, currency);
   const productImages = shipment.items.map(item => deferInlineImages && item.imageUrl?.startsWith('data:') ? null : imageUrl(item.imageUrl));
@@ -272,6 +295,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
     '<h2>' + escapeHtml(shipment.partnerOrderNumber ? 'Order ' + shipment.partnerOrderNumber : shipment.number) + '</h2>' +
     (shipment.issueDate ? '<p class="wallet-date">Invoiced on ' + escapeHtml(shipment.issueDate.slice(0, 10)) + '</p>' : '') + '</div>' +
     '<span class="badge' + (shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
+    (balance ? '<div class="wallet-invoice-payment '+(balance.paid?'paid':'unpaid')+'"><span>'+(balance.paid?'Paid in full':Number(shipment.amountPaid)>0?'Partially paid':'Unpaid')+'</span><strong>'+escapeHtml(balance.paid?'Paid':price((balance.cents/100).toFixed(2))+' due')+'</strong></div>' : '') +
     productSummary + recipientSummary + timeline +
     (paymentReceiptEligible(shipment) ? '<div class="wallet-receipt"><a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a></div>' : '') +
     '<details class="wallet-details" data-order="' + escapeHtml(shipment.number) + '"' + (index === 0 ? ' open' : '') + '><summary><span>Order details</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
@@ -285,7 +309,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
     '<dl class="totals">' + detail('Products', price(shipment.subtotal)) + detail('Shipping', price(shipment.shipping)) +
     (Number(shipment.discount) > 0 ? detail('Discount', price(shipment.discount)) : '') +
     (Number(shipment.taxAmount) > 0 ? detail('Tax', price(shipment.taxAmount)) : '') +
-    detail('Total', price(shipment.total)) + '</dl>' + (tracking && !inactive ? '<div class="wallet-tracking">' + trackShipmentButton() + '<button type="button" class="wallet-copy" data-copy="' + escapeHtml(tracking) + '">Copy tracking no.</button></div>' : '') + (qcCount ? '<div id="' + galleryId + '">' + qcPhotoGallery(shipment.qcPhotos) + '</div>' : '') + shipmentPhotos(photos) + '</details></article>';
+    detail('Total', price(shipment.total)) + (balance ? detail('Amount paid', price(shipment.amountPaid!)) + detail('Outstanding', price((balance.cents/100).toFixed(2))) : '') + '</dl>' + (tracking && !inactive ? '<div class="wallet-tracking">' + trackShipmentButton() + '<button type="button" class="wallet-copy" data-copy="' + escapeHtml(tracking) + '">Copy tracking no.</button></div>' : '') + (qcCount ? '<div id="' + galleryId + '">' + qcPhotoGallery(shipment.qcPhotos) + '</div>' : '') + shipmentPhotos(photos) + '</details></article>';
 }
 
 type Stock = { name: string; sku: string | null; imageUrl: string | null; allocated: string; shipped: string; remaining: string };
@@ -618,6 +642,7 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
   @keyframes wallet-line-breathe{0%,38%,100%{opacity:1}12%,28%{opacity:.78}}
 }
 
+.wallet-payment-summary{margin:12px 0 18px}.wallet-payment-summary h2{font-size:15px;margin:0 0 8px}.wallet-payment-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.wallet-payment-tab{display:flex;flex-direction:column;align-items:center;gap:3px;border:1px solid #e1e2e8;background:linear-gradient(145deg,#fff,#f8f8fa);border-radius:16px;padding:12px 8px;text-decoration:none;color:#282a30;box-shadow:0 4px 12px #22222208}.wallet-payment-tab span{font-size:13px;font-weight:650}.wallet-payment-tab strong{font-size:26px;line-height:1.1}.wallet-payment-tab small{font-size:11px;color:#62646f}.wallet-payment-tab.paid strong,.wallet-invoice-payment.paid strong{color:#177743}.wallet-payment-tab.unpaid strong,.wallet-invoice-payment.unpaid strong{color:#b42d36}.wallet-payment-tab[aria-current=true]{border-color:currentColor;outline:1px solid currentColor}.wallet-payment-tab:focus-visible{outline:2px solid #5c86c6}.wallet-outstanding{margin-top:9px;border:1px solid #e4d7d9;border-radius:16px;background:#fff;padding:12px;display:flex;flex-direction:column;text-align:center;gap:5px}.wallet-outstanding span{font-size:12px;font-weight:600}.wallet-outstanding strong{font-size:22px;color:#b42d36;overflow-wrap:anywhere}.wallet-outstanding small{font-size:11px;color:#62646f}.wallet-invoice-payment{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:9px 12px;margin-bottom:10px;background:#f8f8fa;border-radius:11px;font-size:12px}.wallet-invoice-payment strong{text-align:right;overflow-wrap:anywhere}
 `;
 
 const refreshScript = `const walletOpen=new Map();document.addEventListener('toggle',e=>{const el=e.target;if(el instanceof HTMLDetailsElement&&el.matches('.wallet-details'))walletOpen.set(el.dataset.order,el.open)},true);document.addEventListener('click',async e=>{const button=e.target.closest?.('.wallet-copy');if(!button)return;try{await navigator.clipboard.writeText(button.dataset.copy);button.textContent='Copied'}catch{button.textContent='Select tracking number above'}setTimeout(()=>{if(button.isConnected)button.textContent='Copy tracking no.'},2000)});let busy=false,etag='';async function refreshOrders(){if(busy||document.hidden||window.getSelection()?.toString())return;busy=true;try{const url=new URL(location.href);url.searchParams.set('enriched','1');const response=await fetch(url,{cache:'no-store',credentials:'same-origin',redirect:'error',headers:etag?{'If-None-Match':etag}:{}});if(response.status===304)return;if(!response.ok&&response.status!==404)return;const doc=new DOMParser().parseFromString(await response.text(),'text/html');const next=doc.querySelector('main');const current=document.querySelector('main');if(!next||!current)return;if(next.innerHTML!==current.innerHTML){const y=window.scrollY;current.replaceChildren(...Array.from(next.childNodes));for(const el of current.querySelectorAll('.wallet-details')){if(walletOpen.has(el.dataset.order))el.open=walletOpen.get(el.dataset.order)}window.scrollTo(0,y)}delete current.dataset.deferred;etag=response.headers.get('etag')||''}catch{}finally{busy=false}}if(document.querySelector('main[data-deferred]'))setTimeout(refreshOrders,500);setInterval(refreshOrders,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOrders()});`;
@@ -711,36 +736,39 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       const groups = await loadShipmentPhotos(data.sourceCustomer, batch);
       photos.push(...batch.map((_, i) => groups[i] ?? []));
     }
-    const activeOnly = search.get('orders') === 'active';
-    const href = (mode: 'list' | 'grid') => '?view=' + mode + (activeOnly ? '&amp;orders=active' : '');
+    const requestedFilter = search.get('orders') ?? '';
+    const filter = ['active','paid','unpaid'].includes(requestedFilter) ? requestedFilter : '';
+    const activeOnly = filter === 'active';
+    const paymentOnly = filter === 'paid' || filter === 'unpaid';
+    const href = (mode: 'list' | 'grid') => '?view=' + mode + (filter ? '&amp;orders=' + filter : '');
     const totalOrders = data.shipments.length + history.length;
     const orderStates = [...data.shipments.map(walletState), ...history.map(historyState)];
     const inProgress = orderStates.filter(state => state.active && !state.shipped).length;
     const shipped = orderStates.filter(state => state.shipped).length;
     const overview = '<section class="wallet-overview" aria-label="Order overview">' + [[totalOrders, 'Total orders'], [inProgress, 'In progress'], [shipped, 'Shipped']].map(([count, label]) => '<div><strong>' + count + '</strong><span>' + label + '</span></div>').join('') + '</section>';
-    const orderTabs = '<nav class="wallet-tabs" aria-label="Order filter"><a aria-current="' + activeOnly + '" href="?view=' + view + '&amp;orders=active">Active orders</a><a aria-current="' + !activeOnly + '" href="?view=' + view + '">All orders</a></nav>';
-    const visibleHistory = history.map((row, index) => ({ row, photos: photos[index] ?? [] })).filter(entry => !activeOnly || historyState(entry.row).active);
+    const orderTabs = '<nav class="wallet-tabs" aria-label="Order filter"><a aria-current="' + activeOnly + '" href="?view=' + view + '&amp;orders=active">Active orders</a><a aria-current="' + !filter + '" href="?view=' + view + '">All orders</a></nav>';
+    const visibleHistory = history.map((row, index) => ({ row, photos: photos[index] ?? [] })).filter(entry => !paymentOnly && (!activeOnly || historyState(entry.row).active));
     const customerId = data.sourceCustomer?.number
       ? [data.sourceCustomer.prefix, data.sourceCustomer.number].filter(Boolean).join('-')
       : null;
     const nav = '<nav aria-label="Shipment layout"><a aria-current="' + (view === 'list') + '" href="' + href('list') +
       '">List</a><a aria-current="' + (view === 'grid') + '" href="' + href('grid') + '">Grid</a></nav>';
     const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
-      .filter(entry => !activeOnly || walletState(entry.shipment).active)
+      .filter(entry => paymentOnly ? invoiceBalance(entry.shipment)?.paid === (filter === 'paid') : !activeOnly || walletState(entry.shipment).active)
       .map((entry, index) => shipmentCard(entry.shipment, entry.photos, deferred, index, Boolean(data.sourceCustomer))).join('');
     return documentBody('<img class="portal-brand" src="/icons/partner-portal-logo.webp" width="930" height="227" fetchpriority="high" alt="Sourcing Center by Seven Color Trading Co Ltd">' +
       '<div class="top vip-top"><div class="vip-welcome"><h1>Hello, <span class="partner-name"><span class="partner-name-letters">' +
       escapeHtml(data.partner) + '</span>' + customerFlag(data.customerCountry) + '</span></h1>' +
       (customerId ? '<p class="customer-id">Customer ID <strong>' + escapeHtml(customerId) + '</strong></p>' : '') +
       vipArrival() + tierBadge(data.customerTier) + '</div></div>' +
-      quoteSection(data.quotes ?? []) + orderTabs + overview +
+      paymentSummary(data.shipments, filter, view) + (paymentOnly ? '' : quoteSection(data.quotes ?? [])) + orderTabs + overview +
       '<p class="partner wallet-update">' + totalOrders + ' orders · Updates automatically every 30 seconds</p>' +
-      (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + (activeOnly ? '&amp;orders=active' : '') + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
+      (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + (filter ? '&amp;orders=' + filter : '') + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
       (live === null ? '<p class="partner">Live staff tracking is temporarily unavailable. Showing saved order history.</p>' : '') +
       '<section aria-label="All shipments" class="shipments ' + view + '">' +
-      (cards || (visibleHistory.length || deferred || live === null ? '' : totalOrders ? '<p class="empty">No active orders.</p>' : firstOrderCard())) +
+      (cards || (paymentOnly ? '<p class="empty">No '+filter+' invoices to display.</p>' : visibleHistory.length || deferred || live === null ? '' : totalOrders ? '<p class="empty">No active orders.</p>' : firstOrderCard())) +
       '</section>' +
-      importedHistory(visibleHistory.map(entry => entry.row), view, visibleHistory.map(entry => entry.photos)) + inventory(data.stock ?? [], deferred) +
+      importedHistory(visibleHistory.map(entry => entry.row), view, visibleHistory.map(entry => entry.photos)) + (paymentOnly ? '' : inventory(data.stock ?? [], deferred)) +
       '<div class="wallet-tools wallet-bottom-tools" aria-label="Portal controls">' + nav + trackShipmentButton() + '</div><footer class="wallet-footer">Secure private portal</footer><a class="wallet-support" href="https://wa.me/8618059262730" target="_blank" rel="noopener noreferrer" aria-label="Contact Sourcing Center on WhatsApp"><span class="wallet-support-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.435 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413z"/></svg></span><span class="wallet-support-label">WhatsApp</span></a>', 200, { deferred, ifNoneMatch: request.headers.get('if-none-match'), branded: search.get('brand') === 'sourcing-center' });
   } catch {
     return documentBody('<h1>Shipments are temporarily unavailable</h1><p>Please try again shortly.</p>', 503);
