@@ -1,0 +1,30 @@
+name: WhatsApp onboarding checks
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'apps/api/src/whatsapp*'
+      - 'apps/api/src/main.ts'
+      - 'integrations/whatsapp-api/**'
+      - 'apps/web/src/components/settings/organization-settings-form.tsx'
+      - '.github/workflows/whatsapp-onboarding.yml'
+permissions:
+  contents: read
+jobs:
+  onboarding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @flowbooks/database generate
+      - run: pnpm --filter @flowbooks/database build
+      - run: pnpm --filter @flowbooks/shared build
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand whatsapp-onboarding.spec.ts
+      - run: pnpm --filter @flowbooks/api lint
+      - run: pnpm --filter @flowbooks/web exec tsc --noEmit
+      - run: node --check integrations/whatsapp-api/server.cjs

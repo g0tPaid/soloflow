@@ -529,6 +529,7 @@ export interface OrganizationBranding {
   invoiceAccent?: string;
   /** When true (default), show uploaded company logo on invoices */
   showInvoiceLogo?: boolean;
+  whatsappAutoOnboarding?: boolean;
 }
 
 export interface OrgMember {

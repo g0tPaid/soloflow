@@ -5,12 +5,14 @@ import helmet from 'helmet';
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
 import { AppModule } from './app.module';
 import { registerWhatsAppWebhook } from './whatsapp-webhook';
+import { registerWhatsAppOnboarding } from './whatsapp-onboarding';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
 
   // Meta signatures must be validated against the exact request bytes.
   registerWhatsAppWebhook(app);
+  registerWhatsAppOnboarding(app);
   app.use(json({ limit: '25mb' }));
   app.use(urlencoded({ extended: true, limit: '25mb' }));
   app.use((_req: Request, res: Response, next: NextFunction) => {
