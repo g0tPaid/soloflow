@@ -247,7 +247,7 @@ export class DropshipPortalService {
       select: {
         number: true, issueDate: true, createdAt: true, status: true, partnerOrderNumber: true, endRecipientName: true,
         endRecipientAddress: true, shipmentContact: true, shipmentCarrier: true, currency: true, subtotal: true,
-        shipping: true, shipmentWeightKg: true, taxAmount: true, discount: true, total: true, shippingToCountry: true,
+        shipping: true, shipmentWeightKg: true, taxAmount: true, discount: true, total: true, amountPaid: true, shippingToCountry: true,
         shippingMethod: true, fulfillmentStatus: true, internationalTrackingNumber: true, localTrackingNumber: true,
         qcPhotos: { select: { id: true }, orderBy: { position: 'asc' } },
         fulfillmentEvents: {
