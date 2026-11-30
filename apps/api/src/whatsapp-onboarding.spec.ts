@@ -42,7 +42,7 @@ describe('WhatsApp inbound onboarding', () => {
   it('creates an ordinary Silver lead and secure private link only for a new customer', async () => {
     const { prisma, tx } = database(false, true);
     const result = await onboardContact(prisma, 'org', { number, name: 'New Buyer' });
-    expect(result).toEqual({ to: number, name: 'New Buyer', url: expect.stringMatching(/^https:\/\/sourcing\.center\/c\/[A-Za-z0-9_-]{22}$/) });
+    expect(result).toEqual({ to: number, name: 'New Buyer', customerId: 'new', url: expect.stringMatching(/^https:\/\/sourcing\.center\/c\/[A-Za-z0-9_-]{22}$/) });
     expect(tx.customer.create).toHaveBeenCalledWith({ data: expect.objectContaining({
       organizationId: 'org', phone: '+' + number, isDropshipper: false,
       address: { country: 'AE' }, customFields: expect.objectContaining({ customerTier: 'SILVER', leadStatus: 'NEW' }),
