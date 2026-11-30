@@ -35,8 +35,8 @@ describe('private partner shipment view', () => {
     expect(paid).not.toContain('INV-PART');
     expect(paid).not.toContain('INV-DUE');
     expect(paid).not.toContain('Total outstanding ·');
-    expect(paid).toContain('<span>Paid</span><strong>1</strong>');
-    expect(paid).toContain('<span>Unpaid</span><strong>3</strong>');
+    expect(paid).toContain('<strong>1</strong><small>Paid invoices</small>');
+    expect(paid).toContain('<strong>3</strong><small>Unpaid invoices</small>');
   });
 
   it('shows issued quotes separately from orders and escapes quote content', async () => {
