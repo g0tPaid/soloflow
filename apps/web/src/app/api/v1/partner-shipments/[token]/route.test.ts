@@ -124,7 +124,7 @@ describe('private partner shipment view', () => {
     expect(html).toContain('Local ordering in progress');
     expect(html).toContain('Stage 2 of 8');
     expect(html).toContain('aria-valuemax="8" aria-valuenow="1" aria-valuetext="1 of 8 stages completed"');
-    expect(html).toMatch(/class="wallet-node completed[^>]*>.*?class="wallet-node in-progress[^>]*>.*?class="wallet-node pending[^>]*>/s);
+    expect(html).toMatch(/class="wallet-node completed[^>]*>[\s\S]*?class="wallet-node in-progress[^>]*>[\s\S]*?class="wallet-node pending[^>]*>/);
     expect(html).not.toContain('class="progress-percent"');
     expect(html).toContain('CURRENT STAGE');
     expect(html).toContain('background-image:url(\'data:image/webp;base64,UklGR');
