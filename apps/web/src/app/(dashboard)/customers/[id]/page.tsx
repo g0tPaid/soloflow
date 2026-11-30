@@ -1,15 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getOfflineStore } from '@/lib/offline/store';
 import { api } from '@/lib/api';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { CustomerView } from '@/components/customers/customer-view';
 
 export default function CustomerViewPage() {
   const params = useParams();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const id = params.id as string;
   const { data: session, status } = useSession();
   const { organizationId, organization, isReady } = useOrganizationId();
@@ -34,6 +37,19 @@ export default function CustomerViewPage() {
     queryKey: ['customer-activity', organizationId, id],
     queryFn: () => api.customers.activity(token!, organizationId!, id),
     enabled: canFetch,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => api.customers.remove(token!, organizationId!, id),
+    onSuccess: async () => {
+      try {
+        const store = getOfflineStore();
+        const rows = await store.readCustomers(organizationId!);
+        await store.writeCustomers(organizationId!, rows.filter(row => row.id !== id));
+      } catch { /* The online customer list remains authoritative. */ }
+      await queryClient.invalidateQueries({ queryKey: ['customers', organizationId] });
+      router.replace('/customers');
+    },
   });
 
   if (status === 'loading' || !isReady || customerQuery.isLoading) {
@@ -78,6 +94,9 @@ export default function CustomerViewPage() {
   return (
     <CustomerView
       customer={customerQuery.data}
+      onDelete={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? () => deleteMutation.mutate() : undefined}
+      deleting={deleteMutation.isPending || deleteMutation.isSuccess}
+      deleteError={deleteMutation.isError ? deleteMutation.error.message : null}
       portalOrganizationId={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? organizationId : undefined}
       invoices={invoicesQuery.data?.data ?? []}
       invoicesLoading={invoicesQuery.isLoading}

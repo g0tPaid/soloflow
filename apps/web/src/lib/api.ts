@@ -782,6 +782,8 @@ export const api = {
       ),
   },
   customers: {
+    remove: (token: string, organizationId: string, id: string) =>
+      apiFetch<Customer>(`/customers/${id}`, { method: 'DELETE', token, organizationId }),
     suggestDropshipperNumber: (token: string, organizationId: string) =>
       apiFetch<{ number: string | null }>('/customers/next-dropshipper-number', { token, organizationId }),
     list: (token: string, organizationId: string, params?: { page?: number; limit?: number }) =>

@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { DropshipShipmentImport } from '@/components/customers/dropship-shipment-import';
 import { DropshipStock } from '@/components/customers/dropship-stock';
 import { DropshipPortalControls } from '@/components/customers/dropship-portal-controls';
-import { FilePlus, Pencil } from 'lucide-react';
+import { FilePlus, Pencil, Trash2 } from 'lucide-react';
 import { FulfillmentControls } from '@/components/invoices/fulfillment-controls';
 import { InvoiceStatusBadge } from '@/components/invoices/invoice-status-badge';
 import { QuoteStatusBadge } from '@/components/quotes/quote-status-badge';
@@ -94,6 +94,9 @@ function ShipmentStatusControls({ invoice, organizationId }: { invoice: Invoice;
 type Props = {
   customer: Customer;
   portalOrganizationId?: string;
+  onDelete?: () => void;
+  deleting?: boolean;
+  deleteError?: string | null;
   invoices: Invoice[];
   invoicesLoading?: boolean;
   invoicesError?: string | null;
@@ -108,6 +111,9 @@ type Props = {
 export function CustomerView({
   customer,
   portalOrganizationId,
+  onDelete,
+  deleting = false,
+  deleteError,
   invoices,
   invoicesLoading = false,
   invoicesError = null,
@@ -144,6 +150,10 @@ export function CustomerView({
               Edit
             </Link>
           </Button>
+          {onDelete && <Button type="button" variant="outline" className="gap-2 border-destructive/40 text-destructive hover:bg-destructive/10" disabled={deleting} onClick={() => {
+            if (window.confirm('Delete ' + customer.name + '? Their private dashboard link will stop working. Existing invoices and quotes will be retained.')) onDelete();
+          }}><Trash2 className="h-4 w-4" />{deleting ? 'Deleting…' : 'Delete customer'}</Button>}
+          {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
         </div>
       </div>
 
