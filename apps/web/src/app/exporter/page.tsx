@@ -186,7 +186,8 @@ const label = (k: string) =>
     .replace(/Hs Code/g, "HS code")
     .replace(/Cbm/g, "CBM")
     .replace(/Rmb/g, "RMB")
-    .replace(/Awb/g, "AWB / B/L");
+    .replace(/Awb/g, "AWB / B/L")
+    .replace(/Wechat Id/g, "WeChat ID / 微信号");
 const format = (n: number, c: string) => `${c} ${n.toFixed(2)}`;
 const fieldsFor = (kind: string): Record<string, string> =>
   kind === "products"
@@ -197,6 +198,7 @@ const fieldsFor = (kind: string): Record<string, string> =>
         country: "",
         contact: "",
         phone: "",
+        ...(kind === "suppliers" ? { wechatId: "" } : {}),
         email: "",
         taxId: "",
       };
@@ -910,10 +912,11 @@ function ExporterWorkspace({
                         <p className="text-xs text-muted-foreground">
                           {d.data.address || d.data.description || ""}
                         </p>
+                        {dirKind === "suppliers" && d.data.wechatId && <p className="text-xs text-muted-foreground">WeChat ID / 微信号: {d.data.wechatId}</p>}
                       </div>
                       <button
                         className={alt}
-                        onClick={() => setDirEdit({ id: d.id, data: d.data })}
+                        onClick={() => setDirEdit({ id: d.id, data: { ...fieldsFor(dirKind), ...d.data } })}
                       >
                         Edit
                       </button>

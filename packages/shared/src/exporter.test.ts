@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   exporterOrderSchema,
+  exporterDirectorySchemas,
   exporterPaymentSchema,
   exportCompletionIssues,
   exportTotals,
@@ -37,6 +38,11 @@ const order = exporterOrderSchema.parse({
   shipment: { status: "PENDING" },
 });
 describe("isolated exporter transaction rules", () => {
+  it("stores optional supplier WeChat IDs and accepts older supplier records", () => {
+    expect(exporterDirectorySchemas.suppliers.parse({name:"Factory", wechatId:" factory_123 "}).wechatId).toBe("factory_123");
+    expect(exporterDirectorySchemas.suppliers.parse({name:"Factory"}).wechatId).toBe("");
+    expect(exporterDirectorySchemas.customers.safeParse({name:"Buyer",wechatId:"buyer_123"}).success).toBe(false);
+  });
   it("calculates partial and converted payments without mixing purchase currency", () => {
     const deposit = exporterPaymentSchema.parse({
       amount: 40,
