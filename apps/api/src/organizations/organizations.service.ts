@@ -100,6 +100,16 @@ export class OrganizationsService {
         ? (org.settings.branding as Record<string, unknown>)
         : {};
 
+    if (dto.branding?.whatsappAutoOnboarding === true && currentBranding.whatsappAutoOnboarding !== true) {
+      const actor = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true, isSuperAdmin: true } });
+      const allowlist = (process.env.SUPER_ADMIN_EMAILS ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
+      const pinned = process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID;
+      if (!actor?.isSuperAdmin || !allowlist.includes(actor.email.toLowerCase()) ||
+          membership.role !== MemberRole.OWNER || (pinned && pinned !== orgId)) {
+        throw new ForbiddenException('Only the configured platform owner can enable WhatsApp onboarding');
+      }
+    }
+
     const nextBranding = dto.branding ? { ...currentBranding, ...dto.branding } : undefined;
 
     const nextFxRates = dto.fxRates
