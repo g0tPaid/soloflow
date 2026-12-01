@@ -255,6 +255,25 @@ export class DropshipPortalService {
     return { officialToken: invoiceId ? undefined : createPortalInvoiceToken(document.id, tokenHash), invoice: { ...document, shipmentContact: contact, notes }, org: { ...organization, settings: settings ? { currency: settings.currency, timezone: settings.timezone, branding } : undefined } };
   }
 
+  async decideQc(token: unknown, number: unknown, revision: unknown, decision: unknown, reason: unknown) {
+    if (typeof number !== 'string' || !number.trim() || number.length > 250 ||
+        typeof revision !== 'string' || !/^[0-9a-f-]{36}$/.test(revision) ||
+        (decision !== 'APPROVED' && decision !== 'ISSUE')) throw new BadRequestException('Invalid QC decision.');
+    const message = typeof reason === 'string' ? reason.trim() : '';
+    if (decision === 'ISSUE' && (!message || message.length > 1000)) throw new BadRequestException('Describe the issue in 1–1000 characters.');
+    const tokenHash = await this.resolveTokenHash(token);
+    const portal = await this.prisma.dropshipPortal.findFirst({ where: { tokenHash, customer: { isActive: true } }, select: { customer: { select: { id: true, organizationId: true } } } });
+    if (!portal) throw new NotFoundException();
+    const result = await this.prisma.invoice.updateMany({
+      where: { organizationId: portal.customer.organizationId, customerId: portal.customer.id, vendorId: null, number,
+        customer: { isActive: true, dropshipPortal: { tokenHash } }, status: 'PAID', fulfillmentStatus: 'QC_COMPLETED',
+        qcApprovalState: 'PENDING', qcApprovalRevision: revision, qcPhotos: { some: {} } },
+      data: { qcApprovalState: decision, qcApprovalReason: decision === 'ISSUE' ? message : null, qcApprovalDecidedAt: new Date() },
+    });
+    if (!result.count) throw new BadRequestException('This approval request is no longer active. Refresh your dashboard.');
+    return { state: decision };
+  }
+
   async qcPhoto(token: unknown, photoId: unknown) {
     if (typeof photoId !== 'string' || !/^[a-z0-9]{20,40}$/.test(photoId)) throw new NotFoundException();
     const tokenHash = await this.resolveTokenHash(token);
@@ -304,6 +323,7 @@ export class DropshipPortalService {
         endRecipientAddress: true, shipmentContact: true, shipmentCarrier: true, currency: true, subtotal: true,
         shipping: true, shipmentWeightKg: true, taxAmount: true, discount: true, total: true, amountPaid: true, shippingToCountry: true,
         shippingMethod: true, fulfillmentStatus: true, internationalTrackingNumber: true, localTrackingNumber: true,
+        qcApprovalState: true, qcApprovalRevision: true, qcApprovalReason: true, qcApprovalDecidedAt: true,
         qcPhotos: { select: { id: true }, orderBy: { position: 'asc' } },
         fulfillmentEvents: {
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

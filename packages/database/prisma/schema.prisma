@@ -589,6 +589,10 @@ model Invoice {
   items             InvoiceItem[]
   payments          Payment[]
   fulfillmentEvents InvoiceFulfillmentEvent[]
+  qcApprovalState String?
+  qcApprovalRevision String?
+  qcApprovalReason String?
+  qcApprovalDecidedAt DateTime?
   qcPhotos InvoiceQcPhoto[]
   sourceQuotes      Quote[]       @relation("QuoteConvertedInvoice")
 

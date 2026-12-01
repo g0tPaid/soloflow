@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -9,6 +10,7 @@ import {
   DROPSHIPPING_PARTNER_INVOICE_FIELD,
   FULFILLMENT_STATUS_VALUES,
   fulfillmentPressEvents,
+  fulfillmentRank,
   fulfillmentTrackingError,
   invoiceBalanceDue,
   invoiceListFilterCriteria,
@@ -600,6 +602,37 @@ export class InvoicesService {
     });
     if (trackingError) throw new BadRequestException(trackingError);
 
+    const approvalRequired = Boolean(existing.qcApprovalState) || dto.requireQcApproval === true;
+    const qcRank = fulfillmentRank('QC_COMPLETED');
+    const beforeShipment = fulfillmentRank(existing.fulfillmentStatus) <= qcRank;
+    if (dto.requireQcApproval !== undefined && dto.fulfillmentStatus !== 'QC_COMPLETED') {
+      throw new BadRequestException('Request approval when completing QC.');
+    }
+    if (dto.requireQcApproval === true && (!beforeShipment || existing.status !== InvoiceStatus.PAID || invoiceBalanceDue(existing) > 0.005)) {
+      throw new BadRequestException('QC approval requires a paid order that has not shipped.');
+    }
+    if (approvalRequired && beforeShipment) {
+      const advancing = fulfillmentRank(nextFulfillmentStatus) > qcRank;
+      if (advancing && (existing.qcApprovalState !== 'APPROVED' || dto.items?.length || dto.qcPhotos !== undefined)) {
+        throw new BadRequestException('Customer QC approval required before shipment.');
+      }
+      const reset = dto.fulfillmentStatus === 'QC_COMPLETED' || (dto.fulfillmentStatus !== undefined && fulfillmentRank(dto.fulfillmentStatus) < qcRank) || dto.items?.length;
+      if (reset) {
+        if (dto.fulfillmentStatus === 'QC_COMPLETED' && !dto.qcPhotos?.length && !(await this.prisma.invoiceQcPhoto.count({ where: { invoiceId: id } }))) {
+          throw new BadRequestException('Upload QC photos before requesting customer approval.');
+        }
+        updateData.qcApprovalState = 'PENDING';
+        updateData.qcApprovalRevision = randomUUID();
+        updateData.qcApprovalReason = null;
+        updateData.qcApprovalDecidedAt = null;
+      }
+      if (dto.items?.length && (dto.fulfillmentStatus !== 'QC_COMPLETED' || !dto.qcPhotos?.length)) {
+        throw new BadRequestException('For an approval-required order, update products together with a new QC photo set.');
+      }
+    }
+    if (existing.qcApprovalState && !beforeShipment && (dto.qcPhotos !== undefined || dto.requireQcApproval === true || dto.fulfillmentStatus === 'QC_COMPLETED')) {
+      throw new BadRequestException('An already shipped order cannot request a new QC approval.');
+    }
     if (dto.qcPhotos !== undefined) {
       if (dto.fulfillmentStatus !== 'QC_COMPLETED' || !Array.isArray(dto.qcPhotos) ||
           dto.qcPhotos.length < 1 || dto.qcPhotos.length > 25 ||

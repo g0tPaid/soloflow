@@ -31,6 +31,13 @@ export class DropshipPortalController {
     return this.portals.officialInvoice(token);
   }
 
+  @Post('qc-decision')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  decideQc(@Body('token') token: unknown, @Body('number') number: unknown, @Body('revision') revision: unknown, @Body('decision') decision: unknown, @Body('reason') reason: unknown) {
+    return this.portals.decideQc(token, number, revision, decision, reason);
+  }
+
   @Post('qc-photo')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')

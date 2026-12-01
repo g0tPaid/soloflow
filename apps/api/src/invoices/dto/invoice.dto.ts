@@ -304,6 +304,11 @@ export class UpdateInvoiceDto {
   @Matches(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/, { each: true })
   qcPhotos?: string[];
 
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsBoolean()
+  requireQcApproval?: boolean;
+
   @ApiProperty({ required: false, nullable: true })
   @IsOptional()
   @IsString()
