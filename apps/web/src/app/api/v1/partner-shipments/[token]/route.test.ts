@@ -318,7 +318,7 @@ describe('private partner shipment view', () => {
       expect.objectContaining({ body: JSON.stringify({ number: '0042', prefix: 'A' }), cache: 'no-store' }));
   });
 
-  it('renders saved orders immediately, deferring external tracking and embedded images', async () => {
+  it('renders embedded product photos in their invoice rows immediately while deferring external tracking', async () => {
     vi.stubEnv('PARTNER_SHIPMENT_PHOTO_KEY', 'test-only-key');
     const inlinePhoto = 'data:image/png;base64,' + 'A'.repeat(240_000);
     const payload = { partner: 'Partner', hasMore: false,
@@ -335,24 +335,39 @@ describe('private partner shipment view', () => {
     expect(html).toContain('INV-FIRST');
     expect(html).toContain('data-deferred="true"');
     expect(html).toContain('Loading additional order details and photos');
-    expect(html).not.toContain(inlinePhoto);
+    expect(html).toContain('src="' + inlinePhoto + '"');
+    expect(html.match(/data:image\/png;base64,A{240000}/g)).toHaveLength(1);
+    expect(html).toContain('alt="Chair" width="48"');
+    expect(upstream.mock.calls[0][0]).not.toContain('&light=1');
     expect(upstream).toHaveBeenCalledTimes(1);
     const full = await GET(new Request(path + '?enriched=1'), params);
     const fullHtml = await full.text();
     expect(fullHtml).toContain(inlinePhoto);
-    expect(fullHtml.length - html.length).toBeGreaterThan(230_000);
+    expect(fullHtml).toContain('alt="Chair" width="48"');
     expect(upstream).toHaveBeenCalledTimes(4);
   });
 
-  it('requests the lightweight API payload on initial load and defers photos when the API indicates omitted images', async () => {
+  it('retries with the lightweight API payload only when full image retrieval fails', async () => {
     const payload = { partner: 'Buyer', hasMore: false, imagesDeferred: true, shipments: [{ number: 'INV-1', currency: 'USD', subtotal: '0', shipping: '0', total: '0', discount: '0', taxAmount: '0', items: [{ name: 'Product', imageUrl: null, quantity: '1', unitPrice: '0', amount: '0' }] }] };
-    const upstream = vi.fn().mockResolvedValueOnce(Response.json(payload)).mockResolvedValueOnce(Response.json({ ...payload, imagesDeferred: false }));
+    const upstream = vi.fn().mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(Response.json(payload)).mockResolvedValueOnce(Response.json({ ...payload, imagesDeferred: false }));
     vi.stubGlobal('fetch', upstream);
     const first = await GET(new Request(path), params);
     expect(await first.text()).toContain('data-deferred="true"');
-    expect(upstream.mock.calls[0][0]).toContain('&light=1');
+    expect(upstream.mock.calls[0][0]).not.toContain('&light=1');
+    expect(upstream.mock.calls[1][0]).toContain('&light=1');
     await GET(new Request(path + '?enriched=1'), params);
-    expect(upstream.mock.calls[1][0]).not.toContain('&light=1');
+    expect(upstream.mock.calls[2][0]).not.toContain('&light=1');
+  });
+
+  it('renders embedded quotation photos without waiting for automatic refresh', async () => {
+    const imageUrl = 'data:image/jpeg;base64,AAAA';
+    const quote = { number: 'QUO-IMAGE', status: 'DRAFT', issueDate: '2026-12-01T00:00:00Z', validUntil: null, currency: 'EUR', subtotal: '10', shipping: '0', discount: '0', taxAmount: '0', total: '10', items: [{ name: 'Bag', description: 'Bag', quantity: '1', unitPrice: '10', amount: '10', imageUrl }] };
+    const upstream = vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [], quotes: [quote] }));
+    vi.stubGlobal('fetch', upstream);
+    const html = await (await GET(new Request(path), params)).text();
+    expect(html).toContain('src="' + imageUrl + '" alt="Bag"');
+    expect(upstream.mock.calls[0][0]).not.toContain('&light=1');
+    expect(html).not.toContain('data-deferred="true"');
   });
 
   it('avoids re-sending unchanged HTML but rechecks the private token on each refresh', async () => {

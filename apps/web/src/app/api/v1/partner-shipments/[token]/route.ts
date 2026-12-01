@@ -141,7 +141,7 @@ type PortalQuote = {
   items: (Omit<Item, 'imageUrl'> & { imageUrl?: string | null })[];
 };
 
-function quoteSection(quotes: PortalQuote[], deferred = false) {
+function quoteSection(quotes: PortalQuote[], imagesDeferred = false) {
   const labels: Record<string, string> = { DRAFT: 'Draft quotation', SENT: 'Awaiting response', ACCEPTED: 'Accepted', REJECTED: 'Declined', EXPIRED: 'Expired', CANCELLED: 'Cancelled', CONVERTED: 'Converted to invoice' };
   const issued = quotes.filter(quote => Object.prototype.hasOwnProperty.call(labels, quote.status));
   if (!issued.length) return '';
@@ -155,8 +155,8 @@ function quoteSection(quotes: PortalQuote[], deferred = false) {
         detail('Quote total', price(quote.total)) + '</dl><details class="wallet-details quote-details" data-order="quote:' + escapeHtml(quote.number) + '" open><summary><span>View quotation details · ' + quote.items.length + (quote.items.length === 1 ? ' item' : ' items') + '</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' + (quote.validUntil ? '<dl class="details">' + detail('Valid until', quote.validUntil.slice(0, 10)) + '</dl>' : '') + '<ul aria-label="Quoted products" class="quote-products">' + (quote.items.length ? '' : '<li class="quote-empty">No products listed.</li>') +
         quote.items.map(item => {
           const title = item.name || item.description || 'Product';
-          const image = deferred && item.imageUrl?.startsWith('data:') ? null : imageUrl(item.imageUrl ?? null);
-          const thumb = image ? '<span class="quote-thumb"><img src="' + escapeHtml(image) + '" alt="' + escapeHtml(title) + '" width="64" height="64" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>' : '<span class="quote-thumb quote-placeholder" aria-hidden="true">' + (deferred ? '…' : '—') + '</span>';
+          const image = imageUrl(item.imageUrl ?? null);
+          const thumb = image ? '<span class="quote-thumb"><img src="' + escapeHtml(image) + '" alt="' + escapeHtml(title) + '" width="64" height="64" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>' : '<span class="quote-thumb quote-placeholder" aria-hidden="true">' + (imagesDeferred ? '…' : '—') + '</span>';
           return '<li>' + thumb + '<div class="quote-product-info"><strong>' + escapeHtml(title) + '</strong>' +
             (item.name && item.description && item.name !== item.description ? '<p>' + escapeHtml(item.description) + '</p>' : '') +
             '<small>Qty ' + escapeHtml(item.quantity) + ' × ' + escapeHtml(price(item.unitPrice)) + '</small></div><strong class="quote-line-total">' + escapeHtml(price(item.amount)) + '</strong></li>';
@@ -305,7 +305,7 @@ function historyState(row: ImportedShipment) {
   return { active: !closed, shipped: /^(shipped|in transit|out for delivery|delivered|received|completed)(\b|$)/.test(status) };
 }
 
-function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = false, index = 0, isDropshipper = false) {
+function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = false, index = 0, isDropshipper = false) {
   const deliveryAddress = [shipment.endRecipientAddress, shipment.shipmentContact?.addressLine2,
     [shipment.shipmentContact?.city, shipment.shipmentContact?.region, shipment.shipmentContact?.postcode].filter(Boolean).join(' '),
     shipment.shipmentContact?.country || shipment.shippingToCountry].filter(Boolean).join('\n');
@@ -313,19 +313,19 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
   const balance = invoiceBalance(shipment);
   const currency = shipment.currency;
   const price = (amount: string) => money(amount, currency);
-  const productImages = shipment.items.map(item => deferInlineImages && item.imageUrl?.startsWith('data:') ? null : imageUrl(item.imageUrl));
-  const preview = shipment.items.map((item, i) => ({ item, i, image: productImages[i] })).filter(entry => entry.image !== null).slice(0, 4);
-  const previewIndexes = new Set(preview.map(entry => entry.i));
+  const productImages = shipment.items.map(item => imageUrl(item.imageUrl));
+  // Keep embedded images in the item rows rather than duplicating large base64 strings in the overview.
+  const preview = shipment.items.map((item, i) => ({ item, i, image: productImages[i] })).filter(entry => entry.image !== null && !entry.image.startsWith('data:')).slice(0, 4);
   const firstProduct = shipment.items[0];
   const productSummary = firstProduct ? '<section class="wallet-product-preview" aria-label="Order products"><div class="wallet-product-caption"><strong>' + escapeHtml(firstProduct.name || firstProduct.description || 'Product') + '</strong><span>' + shipment.items.length + (shipment.items.length === 1 ? ' item' : ' items') + '</span></div>' +
     (preview.length ? '<div class="wallet-product-thumbs">' + preview.map(({item, image}) => '<figure><img src="' + escapeHtml(image) + '" alt="' + escapeHtml(item.name || item.description || 'Product') + '" width="76" height="76" loading="lazy" decoding="async" referrerpolicy="no-referrer"></figure>').join('') +
     (shipment.items.length > preview.length ? '<span class="wallet-product-more">+' + (shipment.items.length - preview.length) + '</span>' : '') + '</div>' :
-    (deferInlineImages ? '<span class="wallet-product-loading">Loading product photos…</span>' : '')) + '</section>' : '';
+    (imagesDeferred ? '<span class="wallet-product-loading">Loading product photos…</span>' : '')) + '</section>' : '';
   const products = shipment.items.map((item, i) => {
     const image = productImages[i];
     const title = item.name || item.description || 'Product';
-    // Avoid serializing large inline photos twice. The same image remains visible in the summary above.
-    const photo = image && !(previewIndexes.has(i) && image.startsWith('data:'))
+    // Always display the actual saved photo in its own product row.
+    const photo = image
       ? '<img src="' + escapeHtml(image) + '" alt="' + escapeHtml(title) + '" width="48" height="48" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
       : '<div class="photo" aria-hidden="true"></div>';
     return '<li>' + photo + '<div><strong>' + escapeHtml(title) + '</strong>' +
@@ -370,10 +370,10 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
 
 type Stock = { name: string; sku: string | null; imageUrl: string | null; allocated: string; shipped: string; remaining: string };
 
-function inventory(rows: Stock[], deferInlineImages = false) {
+function inventory(rows: Stock[]) {
   if (!rows.length) return '';
   return '<section class="inventory" aria-label="Partner stock"><h2>Your stock</h2><ul>' + rows.map((row) => {
-    const image = deferInlineImages && row.imageUrl?.startsWith('data:') ? null : imageUrl(row.imageUrl);
+    const image = imageUrl(row.imageUrl);
     const thumb = image ? '<img src="' + escapeHtml(image) + '" alt="" width="48" height="48" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '<div class="photo" aria-hidden="true"></div>';
     return '<li>' + thumb + '<div><strong>' + escapeHtml(row.name) + '</strong>' +
       (row.sku ? '<small>' + escapeHtml(row.sku) + '</small>' : '') + '</div><dl class="totals">' +
@@ -778,21 +778,35 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   }
   try {
     type PortalData = { partner: string; customerCountry?: string | null; customerTier?: string | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
-    const getOrders = (page: number) => fetch(getServerApiBaseUrl() + '/dropship-portal/shipments?page=' + page + '&status=all&complete=true' + (enriched ? '' : '&light=1'), {
+    let lightFallback = false;
+    const getOrders = (page: number, light = false) => fetch(getServerApiBaseUrl() + '/dropship-portal/shipments?page=' + page + '&status=all&complete=true' + (light ? '&light=1' : ''), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(enriched ? 25_000 : light ? 10_000 : 12_000),
     });
-    const upstream = await getOrders(1);
+    // Product photos must be present on the first render, even when the browser cannot refresh.
+    // A lightweight retry preserves order access during a large-payload or temporary API failure.
+    let upstream: Response;
+    try {
+      upstream = await getOrders(1);
+      if (!enriched && !upstream.ok && upstream.status !== 404) {
+        lightFallback = true;
+        upstream = await getOrders(1, true);
+      }
+    } catch (error) {
+      if (enriched || lightFallback) throw error;
+      lightFallback = true;
+      upstream = await getOrders(1, true);
+    }
     if (upstream.status === 404) return documentBody(unavailable, 404);
     if (!upstream.ok) throw new Error('Shipment service unavailable');
     const data: PortalData = await upstream.json();
     // During rolling releases, the previous API version still paginates.
     for (let page = 2; data.hasMore && page <= 9999; page++) {
-      const response = await getOrders(page);
+      const response = await getOrders(page, lightFallback);
       if (!response.ok) throw new Error('Shipment page unavailable');
       const more: PortalData = await response.json();
       data.shipments.push(...more.shipments);
@@ -808,10 +822,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     };
     data.shipments = data.shipments.sort((a, b) =>
       dateValue(b.issueDate) - dateValue(a.issueDate) || dateValue(b.createdAt) - dateValue(a.createdAt));
-    const inlineImages = data.shipments.some(shipment => shipment.items.some(item => item.imageUrl?.startsWith('data:'))) ||
-      (data.stock ?? []).some(row => row.imageUrl?.startsWith('data:')) ||
-      (data.quotes ?? []).some(quote => quote.items.some(item => item.imageUrl?.startsWith('data:')));
-    const deferred = !enriched && (hasStaffIntegration(data.sourceCustomer) || inlineImages || data.imagesDeferred === true);
+    const imagesDeferred = lightFallback || data.imagesDeferred === true;
+    const deferred = !enriched && (hasStaffIntegration(data.sourceCustomer) || imagesDeferred);
     const live = deferred ? [] : await loadLiveStaffOrders(data.sourceCustomer);
     const history = mergeStaffOrders(data.shipments, data.importedShipments ?? [], live ?? []);
     const photoRows = [...history, ...data.shipments.map((shipment) => ({
@@ -842,10 +854,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       : null;
     const nav = '<nav aria-label="Shipment layout"><a aria-current="' + (view === 'list') + '" href="' + href('list') +
       '">List</a><a aria-current="' + (view === 'grid') + '" href="' + href('grid') + '">Grid</a></nav>';
-    const quotations = paymentOnly ? '' : quoteSection(data.quotes ?? [], deferred);
+    const quotations = paymentOnly ? '' : quoteSection(data.quotes ?? [], imagesDeferred);
     const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
       .filter(entry => paymentOnly ? invoiceBalance(entry.shipment)?.paid === (filter === 'paid') : !activeOnly || walletState(entry.shipment).active)
-      .map((entry, index) => shipmentCard(entry.shipment, entry.photos, deferred, index, Boolean(data.sourceCustomer))).join('');
+      .map((entry, index) => shipmentCard(entry.shipment, entry.photos, imagesDeferred, index, Boolean(data.sourceCustomer))).join('');
     return documentBody('<img class="portal-brand" src="/icons/partner-portal-logo.webp" width="930" height="227" fetchpriority="high" alt="Sourcing Center by Seven Color Trading Co Ltd">' +
       '<div class="top vip-top"><div class="vip-welcome"><h1>Hello, <span class="partner-name"><span class="partner-name-letters">' +
       escapeHtml(data.partner) + '</span>' + customerFlag(data.customerCountry) + '</span></h1>' +
@@ -858,7 +870,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       '<section aria-label="All shipments" class="shipments ' + view + '">' +
       (cards || (paymentOnly ? '<p class="empty">No '+filter+' invoices to display.</p>' : visibleHistory.length || deferred || live === null ? '' : totalOrders ? '<p class="empty">No active orders.</p>' : quotations ? '' : firstOrderCard())) +
       '</section>' +
-      importedHistory(visibleHistory.map(entry => entry.row), view, visibleHistory.map(entry => entry.photos)) + (paymentOnly ? '' : inventory(data.stock ?? [], deferred)) +
+      importedHistory(visibleHistory.map(entry => entry.row), view, visibleHistory.map(entry => entry.photos)) + (paymentOnly ? '' : inventory(data.stock ?? [])) +
       '<div class="wallet-tools wallet-bottom-tools" aria-label="Portal controls">' + nav + trackShipmentButton() + '</div><footer class="wallet-footer">Secure private portal</footer><a class="wallet-support" href="https://wa.me/8618059262730" target="_blank" rel="noopener noreferrer" aria-label="Contact Sourcing Center on WhatsApp"><span class="wallet-support-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.435 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413z"/></svg></span><span class="wallet-support-label">WhatsApp</span></a>', 200, { deferred, ifNoneMatch: request.headers.get('if-none-match'), branded: search.get('brand') === 'sourcing-center' });
   } catch {
     return documentBody('<h1>Shipments are temporarily unavailable</h1><p>Please try again shortly.</p>', 503);
