@@ -59,6 +59,20 @@ describe('private partner shipment view', () => {
     expect(upstream).toHaveBeenCalledWith(expect.stringContaining('/dropship-portal/invoice-download'), expect.objectContaining({ body: JSON.stringify({ token, number: 'INV-OTHER' }), cache: 'no-store' }));
   });
 
+  it('prioritizes outstanding payment over stored fulfillment checkpoints in customer cards', async () => {
+    const invoice = (status: string, amountPaid: string) => ({ number: 'INV-1', status, currency: 'USD', total: '25', amountPaid, subtotal: '25', shipping: '0', discount: '0', taxAmount: '0', fulfillmentStatus: 'QC_COMPLETED', items: [] });
+    for (const [status, amount] of [['SENT','0'], ['PARTIAL','10'], ['DRAFT','0']]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [invoice(status, amount)] })));
+      const html = await (await GET(new Request(path), params)).text();
+      expect(html).toContain('<span class="badge awaiting">Awaiting payment</span>');
+      expect(html).toContain('<strong>Awaiting payment</strong>');
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [invoice('PAID','25')] })));
+    const paid = await (await GET(new Request(path), params)).text();
+    expect(paid).not.toContain('<strong>Awaiting payment</strong>');
+    expect(paid).toContain('Payment completed');
+  });
+
   it('shows issued quotes separately from orders and escapes quote content', async () => {
     const quote = { number: 'QUO-123', status: 'SENT', issueDate: '2026-11-29T00:00:00Z', validUntil: null,
       currency: 'USD', subtotal: '10', shipping: '5', discount: '0', taxAmount: '0', total: '15',

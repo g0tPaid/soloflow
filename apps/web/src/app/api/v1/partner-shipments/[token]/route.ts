@@ -317,8 +317,13 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
   }).join('');
   const tracking = shipment.internationalTrackingNumber || (shipment.shippingMethod === 'LOCAL' ? shipment.localTrackingNumber : null);
   const inactive = shipment.status === 'CANCELLED' || shipment.status === 'VOID';
-  const status = shipmentProgressLabel(shipment.fulfillmentStatus,shipment.status,shipment.shippingMethod);
-  const stages = shipmentProgress(shipment.fulfillmentStatus,shipment.status,shipment.shippingMethod);
+  // Payment takes precedence in the customer-facing status, even if staff
+  // have already selected a later fulfillment checkpoint. Do not mutate it.
+  const awaitingPayment = !inactive && (balance ? !balance.paid : Boolean(shipment.status && shipment.status !== 'PAID'));
+  const displayFulfillment = awaitingPayment ? null : shipment.fulfillmentStatus;
+  const displayInvoiceStatus = awaitingPayment ? 'SENT' : (!inactive && balance?.paid ? 'PAID' : shipment.status);
+  const status = awaitingPayment ? 'Awaiting payment' : shipmentProgressLabel(displayFulfillment,displayInvoiceStatus,shipment.shippingMethod);
+  const stages = shipmentProgress(displayFulfillment,displayInvoiceStatus,shipment.shippingMethod);
   const completed = stages.filter(stage => stage.state === 'completed').length;
   const allDone = completed === stages.length;
   const currentStage = stages.find(stage => stage.state === 'in-progress') ?? stages.find(stage => stage.state === 'pending') ?? stages[stages.length - 1];
@@ -330,7 +335,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
   return '<article class="wallet-order"><header><div><p class="eyebrow">Invoice ' + escapeHtml(shipment.number) + '</p>' +
     '<h2>' + escapeHtml(shipment.partnerOrderNumber ? 'Order ' + shipment.partnerOrderNumber : shipment.number) + '</h2>' +
     (shipment.issueDate ? '<p class="wallet-date">Invoiced on ' + escapeHtml(shipment.issueDate.slice(0, 10)) + '</p>' : '') + '</div>' +
-    '<span class="badge' + (shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
+    '<span class="badge' + (awaitingPayment || shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
     (balance ? '<div class="wallet-invoice-payment '+(balance.paid?'paid':'unpaid')+'"><span>'+(balance.paid?'Paid in full':Number(shipment.amountPaid)>0?'Partially paid':'Unpaid')+'</span><strong>'+escapeHtml(balance.paid?'Paid':price((balance.cents/100).toFixed(2))+' due')+'</strong></div>' : '') +
     productSummary + recipientSummary + timeline +
     (invoiceDownloadEligible(shipment) ? '<div class="wallet-receipt">' +
