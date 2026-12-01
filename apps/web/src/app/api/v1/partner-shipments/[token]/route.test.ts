@@ -49,6 +49,14 @@ describe('private partner shipment view', () => {
     expect(html).toContain('href="?invoice=INV-DUE"');
     expect(html).toContain('href="?receipt=INV-PAID"');
     expect(html).not.toContain('href="?receipt=INV-DUE"');
+    for (const number of ['INV-PAID', 'INV-DUE']) {
+      const link = html.indexOf('href="?invoice=' + number + '"');
+      const start = html.lastIndexOf('<article class="wallet-order">', link);
+      const end = html.indexOf('</article>', link);
+      const card = html.slice(start, end);
+      expect(card.indexOf('</details>')).toBeLessThan(card.indexOf('href="?invoice=' + number + '"'));
+      expect(card.indexOf('<dl class="totals">')).toBeLessThan(card.indexOf('href="?invoice=' + number + '"'));
+    }
   });
 
   it('rejects unavailable invoice downloads without rendering a PDF', async () => {
