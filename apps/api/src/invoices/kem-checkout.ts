@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException, NotFoundException, ServiceUnava
 import { randomUUID } from 'node:crypto';
 import type { PrismaService } from '../prisma/prisma.service';
 import { verifyPublicInvoiceToken } from './public-invoice-token';
+import { portalInvoiceClaims, verifyPortalInvoiceToken } from '../customers/portal-invoice-token';
+import type { Prisma } from '@flowbooks/database';
 
 const ACTION='invoice.kem_checkout';
 const API='https://api-business.kemapp.io/v1/payments';
@@ -15,9 +17,29 @@ export function kemAmount(currency:string,balance:number): {amount:string;rate:s
   const amount=(Math.round(balance/divisor*1000000)/1000000).toFixed(6);
   return Number(amount)>0?{amount,rate:currency==='AED'?'1 USDT = 3.6725 AED (merchant fixed rate)':currency==='USD'?'1 USDT = 1 USD (merchant fixed rate)':'USDT invoice'}:null;
 }
-function claimsFor(token:string){
-  const c=verifyPublicInvoiceToken(token);
-  if(!c||c.organizationId!==process.env.KEM_ORGANIZATION_ID)throw new NotFoundException('Payment link unavailable.');
+type CheckoutClaims={invoiceId:string;organizationId:string;invoiceWhere:Prisma.InvoiceWhereInput};
+async function claimsFor(prisma:PrismaService,token:string):Promise<CheckoutClaims>{
+  const organizationId=process.env.KEM_ORGANIZATION_ID;
+  let c:CheckoutClaims|null=null;
+  if(token.startsWith('p1_')){
+    const portal=portalInvoiceClaims(token);
+    if(portal&&organizationId){
+      const record=await prisma.invoice.findFirst({
+        where:{id:portal.id,organizationId,vendorId:null,customer:{isActive:true}},
+        select:{id:true,customerId:true,customer:{select:{dropshipPortal:{select:{tokenHash:true}}}}},
+      });
+      const tokenHash=record?.customer?.dropshipPortal?.tokenHash;
+      if(record?.customerId&&tokenHash&&verifyPortalInvoiceToken(token,tokenHash)){
+        c={invoiceId:record.id,organizationId,invoiceWhere:{id:record.id,organizationId,vendorId:null,customerId:record.customerId,customer:{isActive:true,dropshipPortal:{tokenHash}}}};
+      }
+    }
+  }else{
+    const signed=verifyPublicInvoiceToken(token);
+    if(signed&&signed.organizationId===organizationId){
+      c={...signed,invoiceWhere:{id:signed.invoiceId,organizationId:signed.organizationId}};
+    }
+  }
+  if(!c)throw new NotFoundException('Payment link unavailable.');
   if(!process.env.KEM_API_SECRET?.startsWith('sk_live_'))throw new ServiceUnavailableException('Kem checkout is not configured.');
   return c;
 }
@@ -31,8 +53,8 @@ function quoteFor(inv:Bill|null):Quote {
   return {invoiceNumber:inv.number,currency,balance:balance.toFixed(2),...converted};
 }
 export async function getKemQuote(prisma:PrismaService,token:string){
-  const c=claimsFor(token);
-  return quoteFor(await prisma.invoice.findFirst({where:{id:c.invoiceId,organizationId:c.organizationId}}));
+  const c=await claimsFor(prisma,token);
+  return quoteFor(await prisma.invoice.findFirst({where:c.invoiceWhere}));
 }
 export function safeKemUrl(value:unknown):string|null {
   if(typeof value!=='string')return null;
@@ -56,8 +78,8 @@ function activeUrl(p:KemPayment){
   return url;
 }
 export async function createKemCheckout(prisma:PrismaService,token:string,expected:unknown){
-  const c=claimsFor(token);
-  const q=await getKemQuote(prisma,token);
+  const c=await claimsFor(prisma,token);
+  const q=quoteFor(await prisma.invoice.findFirst({where:c.invoiceWhere}));
   if(!expected||typeof expected!=='object'||(expected as Quote).amount!==q.amount||(expected as Quote).balance!==q.balance||(expected as Quote).currency!==q.currency)throw new ConflictException('The balance changed. Reopen the invoice payment link.');
   const where={organizationId:c.organizationId,entityId:c.invoiceId,entityType:'invoice',action:ACTION};
   const prior=await prisma.auditLog.findFirst({where,orderBy:{createdAt:'desc'}});
@@ -76,7 +98,7 @@ export async function createKemCheckout(prisma:PrismaService,token:string,expect
     await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text AS locked',c.organizationId+':kem:'+c.invoiceId);
     const latest=await tx.auditLog.findFirst({where,orderBy:{createdAt:'desc'}});
     if((latest?.id??null)!==(prior?.id??null))throw new ConflictException('Another checkout request is in progress. Reopen the payment link.');
-    const current=quoteFor(await tx.invoice.findFirst({where:{id:c.invoiceId,organizationId:c.organizationId}}));
+    const current=quoteFor(await tx.invoice.findFirst({where:c.invoiceWhere}));
     if(current.amount!==q.amount||current.balance!==q.balance||current.currency!==q.currency)throw new ConflictException('The balance changed. Reopen the payment link.');
     const a:Attempt={state:'creating',amount:q.amount,currency:q.currency,balance:q.balance,reference:'soloflow-'+randomUUID()};
     const log=await tx.auditLog.create({data:{...where,metadata:{...a}}});
