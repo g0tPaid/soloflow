@@ -49,7 +49,7 @@ async function deliverWarehouseNotification(prisma: PrismaService, organizationI
     if (invoice.status !== 'PAID' || Number(invoice.amountPaid) < Number(invoice.total) || fulfillmentRank(invoice.fulfillmentStatus) < fulfillmentRank('WAREHOUSE_RECEIVED')) throw new BadRequestException('Confirm payment and mark Reached warehouse first.');
     const c = invoice.customer;
     const phone = phoneNumber(c?.phone);
-    if (!c?.isActive || !c.dropshipPortal || !/^\+[1-9]\d{6,14}$/.test(phone) || (consent===true && phone !== phoneNumber(expectedPhone))) throw new BadRequestException('Verify the active customer, current phone and private link before sending.');
+    if (!c?.isActive || !c.dropshipPortal || !/^\+[1-9]\d{6,14}$/.test(phone) || ((consent===true || recovery) && phone !== phoneNumber(expectedPhone))) throw new BadRequestException('Verify the active customer, current phone and private link before sending.');
     if (recovery) {
       if (invoice.number!==recovery.number || c.name.trim()!==recovery.customerName || fulfillmentRank(invoice.fulfillmentStatus)>fulfillmentRank('QC_COMPLETED')) throw new BadRequestException('Recovery invoice no longer matches the authorized arrival.');
       const matches=await tx.$queryRaw<{id:string}[]>`SELECT id FROM customers WHERE "organizationId" = ${organizationId} AND "isActive" AND regexp_replace(coalesce(phone,''),'[^0-9]','','g') IN (${phone.slice(1)},${'00'+phone.slice(1)}) LIMIT 2`;
@@ -98,9 +98,37 @@ export async function recoverConfirmedWarehouseNotification(prisma: PrismaServic
   try {
     const request=JSON.parse(raw) as {requestId:string;number:string;customerName:string};
     if(!/^[a-zA-Z0-9_-]{8,80}$/.test(request.requestId)||typeof request.number!=='string'||!request.number.trim()||typeof request.customerName!=='string'||!request.customerName.trim())throw new Error('Invalid recovery setting');
-    const invoice=await prisma.invoice.findFirst({where:{organizationId,number:request.number,vendorId:null,customer:{isActive:true,name:request.customerName}},select:{id:true,customer:{select:{phone:true}}}});
-    if(!invoice) { console.warn('Warehouse confirmed recovery: exact invoice/customer not found');return; }
-    const result=await deliverWarehouseNotification(prisma,organizationId,null,invoice.id,true,phoneNumber(invoice.customer?.phone),true,request);
-    console.log('Warehouse confirmed recovery: '+result.state);
-  }catch{console.warn('Warehouse confirmed recovery: not sent; verify eligible invoice and recipient');}
+    // Record operator-confirmed consent independently of current fulfillment
+    // stage, so a later genuine warehouse transition can still send.
+    const found=await prisma.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId + ':warehouse-consent-recovery:' + request.requestId}, 0))::text AS locked`;
+      const invoice=await tx.invoice.findFirst({where:{organizationId,number:request.number,vendorId:null,customer:{isActive:true,name:request.customerName}},select:{id:true,status:true,total:true,amountPaid:true,fulfillmentStatus:true,customer:{select:{id:true,phone:true,dropshipPortal:{select:{tokenHash:true}}}}}});
+      if(!invoice?.customer)return {state:'invoice_or_customer_not_found'} as const;
+      const c=invoice.customer;
+      const phone=phoneNumber(c.phone);
+      if(!/^\+[1-9]\d{6,14}$/.test(phone))return {state:'invalid_international_phone'} as const;
+      if(!c.dropshipPortal)return {state:'private_link_missing'} as const;
+      const matches=await tx.$queryRaw<{id:string}[]>`SELECT id FROM customers WHERE "organizationId" = ${organizationId} AND "isActive" AND regexp_replace(coalesce(phone,''),'[^0-9]','','g') IN (${phone.slice(1)},${'00'+phone.slice(1)}) LIMIT 2`;
+      if(matches.length!==1||matches[0].id!==c.id)return {state:'ambiguous_customer_phone'} as const;
+      const previous=await tx.auditLog.findFirst({where:{organizationId,entityType:'customer',entityId:c.id,action:consentAction},orderBy:{createdAt:'desc'}});
+      const prior=previous?.metadata as {phoneDigest?:string;granted?:boolean}|undefined;
+      const alreadyRecorded=await tx.auditLog.findFirst({where:{organizationId,entityType:'customer',entityId:c.id,action:consentAction,metadata:{path:['requestId'],equals:request.requestId}}});
+      // A previous consent confirmation must never be reapplied after withdrawal
+      // or a phone number change.
+      if(alreadyRecorded&&(prior?.phoneDigest!==phoneDigest(phone)||prior?.granted!==true))return {state:'consent_changed'} as const;
+      if(!alreadyRecorded) await tx.auditLog.create({data:{organizationId,action:consentAction,entityType:'customer',entityId:c.id,metadata:{phoneDigest:phoneDigest(phone),granted:true,requestId:request.requestId,source:'operator_confirmed_consent'}}});
+      const eligible=invoice.status==='PAID'&&Number(invoice.amountPaid)>=Number(invoice.total)&&fulfillmentRank(invoice.fulfillmentStatus)>=fulfillmentRank('WAREHOUSE_RECEIVED')&&fulfillmentRank(invoice.fulfillmentStatus)<=fulfillmentRank('QC_COMPLETED');
+      return {state:'consent_recorded',id:invoice.id,eligible,phone} as const;
+    });
+    console.log('Warehouse confirmed recovery: '+found.state);
+    if(found.state!=='consent_recorded'||!found.eligible)return;
+    const result=await deliverWarehouseNotification(prisma,organizationId,null,found.id,false,found.phone,true,request);
+    console.log('Warehouse confirmed recovery send: '+result.state);
+  }catch(error){
+    // Only allowlisted diagnostic messages/codes, no customer details or secrets.
+    const message=error instanceof Error?error.message:'';
+    const safe=['Confirm payment and mark Reached warehouse first.','Verify the active customer, current phone and private link before sending.','Recovery invoice no longer matches the authorized arrival.','Recovery recipient is ambiguous.','WhatsApp gateway is not configured.'];
+    const code=(error as {code?:unknown})?.code;
+    console.warn('Warehouse confirmed recovery: '+(safe.includes(message)?message:typeof code==='string'&&/^P\d{4}$/.test(code)?code:'unexpected_error'));
+  }
 }
