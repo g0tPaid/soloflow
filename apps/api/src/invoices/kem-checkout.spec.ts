@@ -7,6 +7,11 @@ describe('Kem checkout',()=>{
     expect(kemAmount('AED',367.25)?.amount).toBe('100.000000');
     expect(kemAmount('USD',25)?.amount).toBe('25.000000');
     expect(kemAmount('USDT',25)?.amount).toBe('25.000000');
+    expect(kemAmount('EUR',92,0.92)?.amount).toBe('100.000000');
+    expect(kemAmount('EUR',92,0.92)?.rate).toContain('merchant configured');
+    expect(kemAmount('EUR',92)).toBeNull();
+    expect(kemAmount('EUR',92,0)).toBeNull();
+    expect(kemAmount('EUR',92,NaN)).toBeNull();
     expect(kemAmount('GBP',25)).toBeNull();
     expect(kemAmount('USD',0)).toBeNull();
   });
@@ -52,6 +57,16 @@ describe('Kem invoice capability validation',()=>{
   it('rejects a missing organization-scoped portal invoice',async()=>{
     const findFirst=jest.fn().mockResolvedValue(null);
     await expect(getKemQuote({invoice:{findFirst}} as unknown as PrismaService,createPortalInvoiceToken(invoiceId,portalHash))).rejects.toMatchObject({status:404});
+  });
+  it('quotes the outstanding EUR balance using only the merchant configured rate',async()=>{
+    const findFirst=jest.fn().mockResolvedValue({...bill,currency:'EUR',total:100,amountPaid:8});
+    const findUnique=jest.fn().mockResolvedValue({fxRates:{EUR:0.92}});
+    const prisma={invoice:{findFirst},organizationSettings:{findUnique}} as unknown as PrismaService;
+    const token=createPublicInvoiceToken(org,invoiceId);
+    await expect(getKemQuote(prisma,token)).resolves.toMatchObject({currency:'EUR',balance:'92.00',amount:'100.000000'});
+    expect(findUnique).toHaveBeenCalledWith({where:{organizationId:org},select:{fxRates:true}});
+    findUnique.mockResolvedValue({fxRates:{EUR:0}});
+    await expect(getKemQuote(prisma,token)).rejects.toMatchObject({status:503});
   });
   it('preserves regular signed invoice support and rejects other merchants',async()=>{
     const findFirst=jest.fn().mockResolvedValue(bill);

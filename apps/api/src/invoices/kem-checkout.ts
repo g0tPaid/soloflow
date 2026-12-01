@@ -10,12 +10,12 @@ const API='https://api-business.kemapp.io/v1/payments';
 type Quote={invoiceNumber:string;currency:string;balance:string;amount:string;rate:string};
 type Attempt={state:string;paymentId?:string;amount:string;currency:string;balance:string;reference:string};
 type KemPayment={id:string;status:string;mode:string;amount:string;currency:string;merchant_reference:string;checkout_url:string;checkout_expires_at?:string;confirmation_pending?:boolean};
-export function kemAmount(currency:string,balance:number): {amount:string;rate:string}|null {
+export function kemAmount(currency:string,balance:number,eurPerUsd?:number): {amount:string;rate:string}|null {
   if(!Number.isFinite(balance)||balance<=0||balance>10000000)return null;
-  const divisor=currency==='AED'?3.6725:currency==='USD'||currency==='USDT'?1:0;
-  if(!divisor)return null;
+  const divisor=currency==='AED'?3.6725:currency==='USD'||currency==='USDT'?1:currency==='EUR'?(eurPerUsd??0):0;
+  if(!Number.isFinite(divisor)||divisor<=0)return null;
   const amount=(Math.round(balance/divisor*1000000)/1000000).toFixed(6);
-  return Number(amount)>0?{amount,rate:currency==='AED'?'1 USDT = 3.6725 AED (merchant fixed rate)':currency==='USD'?'1 USDT = 1 USD (merchant fixed rate)':'USDT invoice'}:null;
+  return Number.isFinite(Number(amount))&&Number(amount)>0&&Number(amount)<=10000000?{amount,rate:currency==='AED'?'1 USDT = 3.6725 AED (merchant fixed rate)':currency==='USD'?'1 USDT = 1 USD (merchant fixed rate)':currency==='EUR'?'1 USDT = '+divisor+' EUR (merchant configured USD rate; 1 USDT = 1 USD)':'USDT invoice'}:null;
 }
 type CheckoutClaims={invoiceId:string;organizationId:string;invoiceWhere:Prisma.InvoiceWhereInput};
 async function claimsFor(prisma:PrismaService,token:string):Promise<CheckoutClaims>{
@@ -44,17 +44,24 @@ async function claimsFor(prisma:PrismaService,token:string):Promise<CheckoutClai
   return c;
 }
 type Bill={number:string;currency:string;status:string;total:unknown;amountPaid:unknown;customerId:string|null;vendorId:string|null};
-function quoteFor(inv:Bill|null):Quote {
+async function quoteFor(db:Pick<PrismaService,'organizationSettings'>,organizationId:string,inv:Bill|null):Promise<Quote> {
   if(!inv||!inv.customerId||inv.vendorId||['DRAFT','PAID','VOID','CANCELLED'].includes(inv.status))throw new BadRequestException('This invoice is not payable through Kem.');
   const balance=Math.round((Number(inv.total)-Number(inv.amountPaid))*100)/100;
   const currency=inv.currency.toUpperCase();
-  const converted=kemAmount(currency,balance);
+  let eurPerUsd:number|undefined;
+  if(currency==='EUR'){
+    const settings=await db.organizationSettings.findUnique({where:{organizationId},select:{fxRates:true}});
+    const rates=settings?.fxRates;
+    if(rates&&typeof rates==='object'&&!Array.isArray(rates)&&typeof rates.EUR==='number'&&Number.isFinite(rates.EUR)&&rates.EUR>0)eurPerUsd=rates.EUR;
+    if(eurPerUsd===undefined)throw new ServiceUnavailableException('A merchant EUR exchange rate must be configured before Kem checkout.');
+  }
+  const converted=kemAmount(currency,balance,eurPerUsd);
   if(!converted)throw new BadRequestException('Kem is unavailable for this balance or currency. Contact Sourcing Center or use Wise.');
   return {invoiceNumber:inv.number,currency,balance:balance.toFixed(2),...converted};
 }
 export async function getKemQuote(prisma:PrismaService,token:string){
   const c=await claimsFor(prisma,token);
-  return quoteFor(await prisma.invoice.findFirst({where:c.invoiceWhere}));
+  return quoteFor(prisma,c.organizationId,await prisma.invoice.findFirst({where:c.invoiceWhere}));
 }
 export function safeKemUrl(value:unknown):string|null {
   if(typeof value!=='string')return null;
@@ -79,7 +86,7 @@ function activeUrl(p:KemPayment){
 }
 export async function createKemCheckout(prisma:PrismaService,token:string,expected:unknown){
   const c=await claimsFor(prisma,token);
-  const q=quoteFor(await prisma.invoice.findFirst({where:c.invoiceWhere}));
+  const q=await quoteFor(prisma,c.organizationId,await prisma.invoice.findFirst({where:c.invoiceWhere}));
   if(!expected||typeof expected!=='object'||(expected as Quote).amount!==q.amount||(expected as Quote).balance!==q.balance||(expected as Quote).currency!==q.currency)throw new ConflictException('The balance changed. Reopen the invoice payment link.');
   const where={organizationId:c.organizationId,entityId:c.invoiceId,entityType:'invoice',action:ACTION};
   const prior=await prisma.auditLog.findFirst({where,orderBy:{createdAt:'desc'}});
@@ -98,7 +105,7 @@ export async function createKemCheckout(prisma:PrismaService,token:string,expect
     await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text AS locked',c.organizationId+':kem:'+c.invoiceId);
     const latest=await tx.auditLog.findFirst({where,orderBy:{createdAt:'desc'}});
     if((latest?.id??null)!==(prior?.id??null))throw new ConflictException('Another checkout request is in progress. Reopen the payment link.');
-    const current=quoteFor(await tx.invoice.findFirst({where:c.invoiceWhere}));
+    const current=await quoteFor(tx,c.organizationId,await tx.invoice.findFirst({where:c.invoiceWhere}));
     if(current.amount!==q.amount||current.balance!==q.balance||current.currency!==q.currency)throw new ConflictException('The balance changed. Reopen the payment link.');
     const a:Attempt={state:'creating',amount:q.amount,currency:q.currency,balance:q.balance,reference:'soloflow-'+randomUUID()};
     const log=await tx.auditLog.create({data:{...where,metadata:{...a}}});
