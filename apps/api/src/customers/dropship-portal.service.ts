@@ -352,6 +352,7 @@ export class DropshipPortalService {
           subtotal: true, shipping: true, discount: true, taxAmount: true, total: true,
           items: { orderBy: { sortOrder: 'asc' }, select: {
             name: true, description: true, quantity: true, unitPrice: true, amount: true,
+            imageUrl: !light, product: { select: { organizationId: true, imageUrl: !light } },
           } },
         },
       }) : Promise.resolve([]),
@@ -359,14 +360,18 @@ export class DropshipPortalService {
     const sourcingEnabled = Boolean(anchor);
     const stockByProduct = new Map(stock.map((row) => [row.id, row]));
     return {
-      ...(light ? { imagesDeferred: invoices.some(invoice => invoice.items.length > 0) || stock.length > 0 } : {}),
+      ...(light ? { imagesDeferred: invoices.some(invoice => invoice.items.length > 0) || quotes.some(quote => quote.items.length > 0) || stock.length > 0 } : {}),
       partner: customer.name,
       customerTier: customerTierFromFields(customer.customFields),
       customerCountry: customer.address && typeof customer.address === 'object' && !Array.isArray(customer.address) && typeof customer.address.country === 'string' ? customer.address.country.trim() || null : null,
       sourceCustomer: customer.isDropshipper ? { id: customer.id, number: customer.dropshipperNumber, prefix: customer.dropshipperPrefix, sourcingEnabled } : undefined,
       importedShipments: imported?.rows ?? [],
       stock,
-      ...(complete && scope === 'all' ? { quotes } : {}),
+      ...(complete && scope === 'all' ? { quotes: quotes.map(quote => ({
+        ...quote, items: quote.items.map(({ product, ...item }) => ({
+          ...item, imageUrl: light ? null : item.imageUrl || (product?.organizationId === customer.organizationId ? product.imageUrl : null) || null,
+        })),
+      })) } : {}),
       hasMore: !complete && invoices.length > pageSize,
       shipments: (complete ? invoices : invoices.slice(0, pageSize)).map(({ fulfillmentEvents, shipmentContact, items, ...invoice }) => ({
         ...invoice,
