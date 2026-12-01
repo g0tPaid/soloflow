@@ -14,6 +14,7 @@ import { resolveImageSrc, parseBranding } from '@/lib/organization-branding';
 import { PrintPageToolbar } from '@/components/print/print-page-toolbar';
 import { InvoicePrintView } from '@/components/print/invoice-print-view';
 import { MobileInvoiceView } from '@/components/print/mobile-invoice-view';
+import { showKemInvoiceButton } from '@/lib/print-pdf/kem-invoice-button';
 import { InvoiceV6View } from '@/components/print/invoice-v6-view';
 import { InvoiceV7View } from '@/components/print/invoice-v7-view';
 import { invoicePdfVersion } from '@/lib/invoice-version';
@@ -75,6 +76,19 @@ export function InvoicePrintPageContent({ params }: { params: Promise<{ id: stri
     ...offlineQueryOptions,
   });
   const invoice = screen?.invoice;
+  const {data: mobileDownloadUrl} = useQuery({
+    queryKey: ['mobile-invoice-public-url',id,organizationId],
+    enabled: canFetch && receiptVersion===5 && !!invoice && showKemInvoiceButton(invoice),
+    staleTime: 5*60*1000,
+    retry: 1,
+    queryFn: async () => {
+      const response=await fetch('/api/pdf/public-invoice-token/'+encodeURIComponent(id)+'?org='+encodeURIComponent(organizationId!),{cache:'no-store',credentials:'same-origin'});
+      if(!response.ok)throw new Error('Invoice link unavailable');
+      const result=await response.json() as {url:string};
+      return result.url;
+    },
+  });
+
 
   useEffect(() => {
     if (!invoice) return;
@@ -178,7 +192,7 @@ export function InvoicePrintPageContent({ params }: { params: Promise<{ id: stri
         />
       ))}
 
-      {previewV7 ? <InvoiceV7View invoice={invoice} organization={org} /> : modernInvoice ? <InvoiceV6View invoice={invoice} organization={org} /> : mobileInvoice ? <MobileInvoiceView invoice={invoice} organization={org} repMarkets={repMarkets} /> : <InvoicePrintView invoice={invoice} org={org} />}
+      {previewV7 ? <InvoiceV7View invoice={invoice} organization={org} /> : modernInvoice ? <InvoiceV6View invoice={invoice} organization={org} /> : mobileInvoice ? <MobileInvoiceView invoice={invoice} organization={org} repMarkets={repMarkets} downloadUrl={mobileDownloadUrl} /> : <InvoicePrintView invoice={invoice} org={org} />}
 
       <style jsx global>{`
         @media print {

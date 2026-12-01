@@ -4,8 +4,9 @@ import { buildInvoiceBarcode } from '@/lib/print-pdf/invoice-barcode-data';
 import { sevenColorMark } from '@/lib/print-pdf/sourcing-brand-mark';
 import { trackingQrPath, trackingUrl } from '@/lib/print-pdf/invoice-tracking-qr-data';
 import { getMobileInvoiceData } from '@/lib/print-pdf/mobile-invoice-data';
+import { showKemInvoiceButton, kemInvoiceCheckoutUrl } from '@/lib/print-pdf/kem-invoice-button';
 
-export function MobileInvoiceView({ invoice, organization, documentType = 'invoice', repMarkets = false }: { invoice: Invoice; organization?: Organization | null; documentType?: 'invoice' | 'quote'; repMarkets?: boolean }) {
+export function MobileInvoiceView({ invoice, organization, documentType = 'invoice', repMarkets = false, downloadUrl }: { invoice: Invoice; organization?: Organization | null; documentType?: 'invoice' | 'quote'; repMarkets?: boolean; downloadUrl?: string }) {
   const isQuote = documentType === 'quote';
   const data = getMobileInvoiceData(invoice, organization, repMarkets);
   const barcode = buildInvoiceBarcode(invoice.number, invoice.id);
@@ -90,6 +91,20 @@ export function MobileInvoiceView({ invoice, organization, documentType = 'invoi
           <dt>{isQuote ? 'QUOTED TOTAL' : 'TOTAL DUE'}</dt><dd>{data.balance}</dd>
         </div>
       </dl>
+      {showKemInvoiceButton(invoice,repMarkets,isQuote) ? (
+        <div className="mt-3 flex flex-col items-center gap-2">
+          <a href="https://wise.com/pay/me/ajmala214" className="flex h-11 w-[244px] max-w-full items-center justify-center rounded-lg bg-[#9fe870] text-sm font-bold text-[#163300]">Pay with Wise</a>
+          <a href={kemInvoiceCheckoutUrl(downloadUrl)} aria-disabled={!kemInvoiceCheckoutUrl(downloadUrl)} className="flex h-11 w-[244px] max-w-full items-center justify-center gap-2 rounded-lg bg-[#171717] px-3 text-sm font-bold text-white shadow-sm">
+            <span className="relative inline-flex h-6 w-14 items-center justify-center">
+              <span className="absolute inset-0 flex items-center justify-center text-base font-extrabold tracking-tight">kem</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/api/pdf/kem-logo" alt="" className="relative h-6 w-14 bg-[#171717] object-contain" onError={e=>{e.currentTarget.style.visibility='hidden'}} />
+            </span>
+            Pay with Kem
+          </a>
+          <a href={downloadUrl ?? '/api/pdf/print/invoices/'+encodeURIComponent(invoice.id)+'?org='+encodeURIComponent(organization?.id??'')+'&version=1'} className="flex h-11 w-[244px] max-w-full items-center justify-center rounded-lg bg-[#e4001b] text-sm font-bold text-white">Download Official Invoice</a>
+        </div>
+      ) : null}
       {invoice.notes ? <p className="mt-3 whitespace-pre-wrap break-words text-xs">{invoice.notes}</p> : null}
       <footer className="mt-5 grid justify-items-center gap-3 text-center">
         {!isQuote ? <a href={trackingUrl} className="flex items-center gap-2 rounded-lg border border-zinc-300 px-2 py-1.5 text-left">

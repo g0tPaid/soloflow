@@ -82,7 +82,16 @@ export async function renderInvoicePdfFile(
           asset('Pay with Wise Button.png', 'wise'),
           asset('Sourcing Center Download Invoice Button.png', 'download'),
         ]);
-        return { wise, download };
+        let kem='';
+        if(version===5){
+          try{
+            const res=await fetch('/api/pdf/kem-logo',{signal:AbortSignal.timeout(3500)});
+            if(res.ok && res.headers.get('Content-Type')?.startsWith('image/png')){
+              kem=await new Promise<string>((resolve,reject)=>{res.blob().then(blob=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(blob);},reject);});
+            }
+          }catch{/* Text logo fallback. */}
+        }
+        return { wise, download, kem };
       })()
     : undefined;
   let downloadUrl: string | undefined;

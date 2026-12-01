@@ -7,7 +7,7 @@ import { getMobileInvoiceData } from './mobile-invoice-data';
 import { SourcingBrand } from './sourcing-brand';
 import { sevenColorMark } from './sourcing-brand-mark';
 import { invoiceUnicodeFont } from './invoice-unicode-font';
-import { invoiceBalanceDue } from '@flowbooks/shared';
+import { showKemInvoiceButton, kemInvoiceCheckoutUrl } from './kem-invoice-button';
 
 const RECEIPT_WIDTH = (80 / 25.4) * 72;
 const styles = StyleSheet.create({
@@ -98,8 +98,8 @@ export function MobileInvoicePdf({ invoice, org, baseUrl, buttonImages, download
         <Link src="https://wise.com/pay/me/ajmala214" style={{ width: 174, height: 30, textDecoration: 'none', borderWidth: 0, backgroundColor: 'transparent' }}>
           {buttonImages?.wise ? <Image src={buttonImages.wise} style={{ width: 174, height: 30, objectFit: 'contain', borderWidth: 0 }} /> : <View style={[styles.action, { width: 174, height: 30, borderColor: '#9fe870', backgroundColor: '#9fe870' }]}><Text style={{ fontWeight: 'bold', fontSize: 10, color: '#163300' }}>Pay with Wise</Text></View>}
         </Link>
-        {!isQuote && !repMarkets && invoice.organizationId === 'cmrem7stc0002o30ltqmas7oh' && ['USD','AED','USDT'].includes(invoice.currency.toUpperCase()) && !['DRAFT','PAID','CANCELLED','VOID'].includes(invoice.status) && invoiceBalanceDue(invoice)>0 && downloadUrl && /^https:\/\/soloflow\.practicalthings\.store\/api\/pdf\/public-invoice\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+$/.test(downloadUrl) ? (
-          <Link src={downloadUrl + '/kem'} style={{ width: 174, height: 30, textDecoration: 'none' }}>
+        {showKemInvoiceButton(invoice,repMarkets,isQuote) && kemInvoiceCheckoutUrl(downloadUrl) ? (
+          <Link src={kemInvoiceCheckoutUrl(downloadUrl)!} style={{ width: 174, height: 30, textDecoration: 'none' }}>
             <View style={[styles.action, { width: 174, height: 30, borderColor: '#171717', backgroundColor: '#171717' }]}>
               {buttonImages?.kem ? <Image src={buttonImages.kem} style={{width:44,height:17,objectFit:'contain'}} /> : <Text style={{fontFamily:'Helvetica-Bold',fontSize:15,color:'#ffffff',letterSpacing:-0.6}}>kem</Text>}
               <Text style={{fontSize:10,fontWeight:'bold',color:'#ffffff',marginLeft:4}}>Pay with Kem</Text>
