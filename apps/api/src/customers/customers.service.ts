@@ -243,12 +243,16 @@ export class CustomersService {
               ? dropshipperPrefix?.toUpperCase() || null : undefined,
           },
         });
-        // A classification change changes the visible order scope; revoke the old link.
-        // Normal customer edits (including an unchanged false checkbox) retain the existing link.
-        if (existing.isDropshipper && !isDropshipper) await tx.dropshipPortal.deleteMany({ where: { customerId: id } });
+        // Keep the customer's private dashboard link when their classification changes.
+        // The portal reads the current customer type and scopes orders to that customer.
+        // Explicit link revocation/rotation and customer removal remain separate actions.
         if (isDropshipper && !existing.isDropshipper) {
           const { linkNonce, tokenHash } = newPortalLink();
-          await tx.dropshipPortal.upsert({ where: { customerId: id }, create: { customerId: id, linkNonce, tokenHash }, update: { linkNonce, tokenHash, createdAt: new Date() } });
+          await tx.dropshipPortal.upsert({
+            where: { customerId: id },
+            create: { customerId: id, linkNonce, tokenHash },
+            update: {},
+          });
         }
         return customer;
       });
