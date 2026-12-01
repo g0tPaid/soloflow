@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { PrismaService } from '../prisma/prisma.service';
 import { verifyPublicInvoiceToken } from './public-invoice-token';
@@ -6,6 +6,12 @@ import { portalInvoiceClaims, verifyPortalInvoiceToken } from '../customers/port
 import type { Prisma } from '@flowbooks/database';
 
 const ACTION='invoice.kem_checkout';
+const logger=new Logger('KemCheckout');
+function rejectQuote(code:string):never{
+  // Only a fixed diagnostic code is logged: no tokens, amounts, or customer data.
+  logger.warn('Checkout quote rejected: '+code);
+  throw new BadRequestException({code,message:'Payment unavailable'});
+}
 const API='https://api-business.kemapp.io/v1/payments';
 type Quote={invoiceNumber:string;currency:string;balance:string;amount:string;rate:string};
 type Attempt={state:string;paymentId?:string;amount:string;currency:string;balance:string;reference:string};
@@ -45,18 +51,25 @@ async function claimsFor(prisma:PrismaService,token:string):Promise<CheckoutClai
 }
 type Bill={number:string;currency:string;status:string;total:unknown;amountPaid:unknown;customerId:string|null;vendorId:string|null};
 async function quoteFor(db:Pick<PrismaService,'organizationSettings'>,organizationId:string,inv:Bill|null):Promise<Quote> {
-  if(!inv||!inv.customerId||inv.vendorId||['DRAFT','PAID','VOID','CANCELLED'].includes(inv.status))throw new BadRequestException('This invoice is not payable through Kem.');
+  if(!inv||!inv.customerId||inv.vendorId)rejectQuote('KEM_INVOICE_UNAVAILABLE');
+  if(inv.status==='DRAFT')rejectQuote('KEM_DRAFT');
+  if(inv.status==='PAID')rejectQuote('KEM_PAID');
+  if(['VOID','CANCELLED'].includes(inv.status))rejectQuote('KEM_INACTIVE');
+  if(!['SENT','VIEWED','PARTIAL','OVERDUE'].includes(inv.status))rejectQuote('KEM_INVOICE_UNAVAILABLE');
   const balance=Math.round((Number(inv.total)-Number(inv.amountPaid))*100)/100;
-  const currency=inv.currency.toUpperCase();
+  const currency=inv.currency.trim().toUpperCase();
+  if(!Number.isFinite(balance)||balance<=0)rejectQuote('KEM_NO_BALANCE');
+  if(!['USD','AED','EUR','USDT'].includes(currency))rejectQuote('KEM_CURRENCY');
+  if(balance>10000000)rejectQuote('KEM_AMOUNT_LIMIT');
   let eurPerUsd:number|undefined;
   if(currency==='EUR'){
     const settings=await db.organizationSettings.findUnique({where:{organizationId},select:{fxRates:true}});
     const rates=settings?.fxRates;
     if(rates&&typeof rates==='object'&&!Array.isArray(rates)&&typeof rates.EUR==='number'&&Number.isFinite(rates.EUR)&&rates.EUR>0)eurPerUsd=rates.EUR;
-    if(eurPerUsd===undefined)throw new ServiceUnavailableException('A merchant EUR exchange rate must be configured before Kem checkout.');
+    if(eurPerUsd===undefined)throw new ServiceUnavailableException({code:'KEM_EUR_RATE',message:'EUR exchange rate unavailable'});
   }
   const converted=kemAmount(currency,balance,eurPerUsd);
-  if(!converted)throw new BadRequestException('Kem is unavailable for this balance or currency. Contact Sourcing Center or use Wise.');
+  if(!converted)rejectQuote('KEM_AMOUNT_LIMIT');
   return {invoiceNumber:inv.number,currency,balance:balance.toFixed(2),...converted};
 }
 export async function getKemQuote(prisma:PrismaService,token:string){

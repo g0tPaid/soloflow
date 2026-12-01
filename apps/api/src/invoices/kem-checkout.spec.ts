@@ -68,6 +68,13 @@ describe('Kem invoice capability validation',()=>{
     findUnique.mockResolvedValue({fxRates:{EUR:0}});
     await expect(getKemQuote(prisma,token)).rejects.toMatchObject({status:503});
   });
+  it('reports the exact reason without allowing payment for a draft',async()=>{
+    const findFirst=jest.fn().mockResolvedValue({...bill,currency:'EUR',status:'DRAFT'});
+    const prisma={invoice:{findFirst}} as unknown as PrismaService;
+    await expect(getKemQuote(prisma,createPublicInvoiceToken(org,invoiceId))).rejects.toMatchObject({response:{code:'KEM_DRAFT'}});
+    findFirst.mockResolvedValue({...bill,total:25,amountPaid:25});
+    await expect(getKemQuote(prisma,createPublicInvoiceToken(org,invoiceId))).rejects.toMatchObject({response:{code:'KEM_NO_BALANCE'}});
+  });
   it('preserves regular signed invoice support and rejects other merchants',async()=>{
     const findFirst=jest.fn().mockResolvedValue(bill);
     const prisma={invoice:{findFirst}} as unknown as PrismaService;
