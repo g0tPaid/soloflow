@@ -102,7 +102,7 @@ export function MobileInvoicePdf({ invoice, org, baseUrl, buttonImages, download
           <Link src={downloadUrl + '/kem'} style={{ width: 174, height: 30, textDecoration: 'none' }}>
             <View style={[styles.action, { width: 174, height: 30, borderColor: '#171717', backgroundColor: '#171717' }]}>
               <Text style={{fontFamily:'Helvetica-Bold',fontSize:16,color:'#ffffff',letterSpacing:-0.8}}>kem</Text>
-              <Text style={{fontSize:9,fontWeight:'bold',color:'#ffffff'}}>Pay with Kem (USDT)</Text>
+              <Text style={{fontSize:9,fontWeight:'bold',color:'#ffffff'}}>Pay with Kem</Text>
             </View>
           </Link>
         ) : null}
