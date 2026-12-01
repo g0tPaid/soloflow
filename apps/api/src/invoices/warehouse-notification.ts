@@ -18,11 +18,11 @@ async function authorize(prisma: PrismaService, organizationId: string, userId: 
 }
 export async function warehouseNotificationStatus(prisma: PrismaService, organizationId: string, userId: string, id: string) {
   await authorize(prisma, organizationId, userId);
-  const invoice = await prisma.invoice.findFirst({ where: { id, organizationId, vendorId: null }, select: { id: true, status: true, fulfillmentStatus: true, customer: { select: { phone: true, isActive: true, dropshipPortal: { select: { id: true } } } } } });
+  const invoice = await prisma.invoice.findFirst({ where: { id, organizationId, vendorId: null }, select: { id: true, status: true, total: true, amountPaid: true, fulfillmentStatus: true, customer: { select: { phone: true, isActive: true, dropshipPortal: { select: { customerId: true } } } } } });
   if (!invoice) throw new NotFoundException('Invoice not found.');
   const log = await prisma.auditLog.findFirst({ where: { organizationId, entityType: 'invoice', entityId: id, action }, orderBy: { createdAt: 'desc' } });
   const phone = phoneNumber(invoice.customer?.phone);
-  const eligible = !['CANCELLED','VOID'].includes(invoice.status) && invoice.status === 'PAID' && fulfillmentRank(invoice.fulfillmentStatus) >= fulfillmentRank('WAREHOUSE_RECEIVED') && !!invoice.customer?.isActive && !!invoice.customer?.dropshipPortal && /^\+[1-9]\d{6,14}$/.test(phone);
+  const eligible = !['CANCELLED','VOID'].includes(invoice.status) && invoice.status === 'PAID' && Number(invoice.amountPaid) >= Number(invoice.total) && fulfillmentRank(invoice.fulfillmentStatus) >= fulfillmentRank('WAREHOUSE_RECEIVED') && !!invoice.customer?.isActive && !!invoice.customer?.dropshipPortal && /^\+[1-9]\d{6,14}$/.test(phone);
   return { ...statusOf(log), phone, eligible };
 }
 export async function sendWarehouseNotification(prisma: PrismaService, organizationId: string, userId: string, id: string, consent: unknown, expectedPhone: unknown) {
@@ -33,9 +33,9 @@ export async function sendWarehouseNotification(prisma: PrismaService, organizat
   if (!url || !key) throw new ServiceUnavailableException('WhatsApp gateway is not configured.');
   const claimed = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId + ':warehouse-notification:' + id}, 0))::text AS locked`;
-    const invoice = await tx.invoice.findFirst({ where: { id, organizationId, vendorId: null }, select: { id: true, number: true, status: true, fulfillmentStatus: true, customer: { select: { id: true, name: true, phone: true, isActive: true, dropshipPortal: { select: { tokenHash: true } } } } } });
+    const invoice = await tx.invoice.findFirst({ where: { id, organizationId, vendorId: null }, select: { id: true, number: true, status: true, total: true, amountPaid: true, fulfillmentStatus: true, customer: { select: { id: true, name: true, phone: true, isActive: true, dropshipPortal: { select: { tokenHash: true } } } } } });
     if (!invoice) throw new NotFoundException('Invoice not found.');
-    if (invoice.status !== 'PAID' || fulfillmentRank(invoice.fulfillmentStatus) < fulfillmentRank('WAREHOUSE_RECEIVED')) throw new BadRequestException('Confirm payment and mark Reached warehouse first.');
+    if (invoice.status !== 'PAID' || Number(invoice.amountPaid) < Number(invoice.total) || fulfillmentRank(invoice.fulfillmentStatus) < fulfillmentRank('WAREHOUSE_RECEIVED')) throw new BadRequestException('Confirm payment and mark Reached warehouse first.');
     const c = invoice.customer;
     const phone = phoneNumber(c?.phone);
     if (!c?.isActive || !c.dropshipPortal || !/^\+[1-9]\d{6,14}$/.test(phone) || phone !== phoneNumber(expectedPhone)) throw new BadRequestException('Verify the active customer, current phone and private link before sending.');
