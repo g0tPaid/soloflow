@@ -5,6 +5,7 @@ import { resolveCountry } from '@/lib/countries';
 import { stageArtData } from './stage-art-data';
 import { sanitizePortalInvoice } from '@/lib/print-pdf/portal-invoice-data';
 import { publicInvoiceDownloadUrl } from '@/lib/public-invoice-download-url';
+import { loadMobileInvoiceButtons } from '@/lib/print-pdf/mobile-invoice-buttons';
 
 export const dynamic = 'force-dynamic';
 
@@ -285,7 +286,8 @@ async function invoiceDownload(token: string, number: string) {
   const [{ renderToBuffer }, { buildPdfDocument }] = await Promise.all([
     import('@react-pdf/renderer'), import('@/lib/print-pdf/pdf-documents'),
   ]);
-  const pdf = await renderToBuffer(buildPdfDocument({ type: 'invoices', invoice, org }, 'https://soloflow.practicalthings.store', 5, undefined, publicInvoiceDownloadUrl(officialToken)));
+  const buttonImages = await loadMobileInvoiceButtons();
+  const pdf = await renderToBuffer(buildPdfDocument({ type: 'invoices', invoice, org }, 'https://soloflow.practicalthings.store', 5, buttonImages, publicInvoiceDownloadUrl(officialToken)));
   const filename = 'Invoice-' + number.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100) + '.pdf';
   return new Response(new Uint8Array(pdf), { headers: {
     ...headers, 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="' + filename + '"',
