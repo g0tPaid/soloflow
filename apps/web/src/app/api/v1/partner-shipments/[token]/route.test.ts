@@ -56,6 +56,12 @@ describe('private partner shipment view', () => {
       const card = html.slice(start, end);
       expect(card.indexOf('</details>')).toBeLessThan(card.indexOf('href="?invoice=' + number + '"'));
       expect(card.indexOf('<dl class="totals">')).toBeLessThan(card.indexOf('href="?invoice=' + number + '"'));
+      expect(card).toContain('data-order="invoice:' + number + '"');
+      expect(card).toContain('data-order="' + number + '"');
+      expect(card.indexOf('<span>Invoice details</span>')).toBeLessThan(card.indexOf('<dl class="totals">'));
+      expect(card.indexOf('href="?invoice=' + number + '"')).toBeLessThan(card.indexOf('aria-label="Order tracking timeline"'));
+      expect(card.indexOf('aria-label="Order tracking timeline"')).toBeLessThan(card.indexOf('<span>Order details</span>'));
+      expect(card.indexOf('<span>Order details</span>')).toBeLessThan(card.indexOf('aria-label="Order progress"'));
     }
   });
 
