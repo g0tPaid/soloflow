@@ -26,6 +26,7 @@ import {
 import { normalizePagination } from '../common/pagination';
 import { salesInvoiceWhere } from './sales-invoice-where';
 import { warehouseNotificationStatus, sendWarehouseNotification } from './warehouse-notification';
+import { qcNotificationStatus, sendQcNotification } from './qc-notification';
 
 const fulfillmentEventsInclude = {
   orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
@@ -125,6 +126,9 @@ export class InvoicesService {
   warehouseNotificationStatus(orgId: string, userId: string, id: string) { return warehouseNotificationStatus(this.prisma, orgId, userId, id); }
 
   sendWarehouseNotification(orgId: string, userId: string, id: string, consent: unknown, phone: unknown) { return sendWarehouseNotification(this.prisma, orgId, userId, id, consent, phone); }
+
+  qcNotificationStatus(orgId: string, userId: string, id: string) { return qcNotificationStatus(this.prisma, orgId, userId, id); }
+  sendQcNotification(orgId: string, userId: string, id: string, consent: unknown, phone: unknown) { return sendQcNotification(this.prisma, orgId, userId, id, consent, phone); }
 
   async findAll(
     organizationId: string,

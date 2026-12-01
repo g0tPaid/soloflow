@@ -65,6 +65,13 @@ export class InvoicesController {
     return this.invoicesService.sendWarehouseNotification(orgId, req.user.sub, id, consent, phone);
   }
 
+  @Get(':id/qc-notification')
+  @Header('Cache-Control', 'private, no-store')
+  qcNotificationStatus(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Req() req: {user:{sub:string}}) { return this.invoicesService.qcNotificationStatus(orgId,req.user.sub,id); }
+  @Post(':id/qc-notification')
+  @Header('Cache-Control', 'private, no-store')
+  notifyQc(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Req() req: {user:{sub:string}}, @Body('consent') consent: unknown, @Body('phone') phone: unknown) { return this.invoicesService.sendQcNotification(orgId,req.user.sub,id,consent,phone); }
+
   @Get(':id')
   findOne(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string) {
     return this.invoicesService.findOne(orgId, id);

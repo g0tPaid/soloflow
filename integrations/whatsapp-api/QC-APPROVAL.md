@@ -1,0 +1,12 @@
+Utility template: soloflow_qc_approval_v1, English (en), no header. Exact body:
+
+Quality Check Completed 📦
+
+Hello {{1}}, your products have completed our quality inspection.
+
+Invoice: {{2}}
+QC photos: {{3}} images
+
+Please review and approve your order before shipment.
+
+Samples: John Smith, INV-1005, 24. Buttons in order: URL View QC photos https://sourcing.center/c/{{1}}, quick reply Approve shipment, quick reply Report an issue. No automatic sends. Customer can reply directly to the original QC template to supply issue details.

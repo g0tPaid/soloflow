@@ -1014,6 +1014,8 @@ export const api = {
       ),
   },
   invoices: {
+    qcNotificationStatus: (token: string, organizationId: string, id: string) => apiFetch<{state:string;phone:string;eligible:boolean;attemptedAt:string|null}>(`/invoices/${encodeURIComponent(id)}/qc-notification`,{token,organizationId}),
+    sendQcNotification: (token:string,organizationId:string,id:string,phone:string) => apiFetch<{state:string}>(`/invoices/${encodeURIComponent(id)}/qc-notification`,{method:'POST',token,organizationId,body:JSON.stringify({consent:true,phone})}),
     warehouseNotificationStatus: (token: string, organizationId: string, id: string) => apiFetch<{ state: string; phone: string; eligible: boolean; attemptedAt: string | null }>(`/invoices/${encodeURIComponent(id)}/warehouse-notification`, { token, organizationId }),
     sendWarehouseNotification: (token: string, organizationId: string, id: string, phone: string) => apiFetch<{state: string}>(`/invoices/${encodeURIComponent(id)}/warehouse-notification`, { method: 'POST', token, organizationId, body: JSON.stringify({ consent: true, phone }) }),
     list: (

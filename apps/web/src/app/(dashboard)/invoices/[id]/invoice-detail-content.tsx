@@ -385,6 +385,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                   if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync(data);
                   fulfillmentMutation.mutate(data);
                 }}
+                qcNotification={invoice.qcApprovalState==='PENDING'?<WarehouseNotificationButton kind="qc" invoiceId={invoice.id} organizationId={organizationId} disabled={fulfillmentMutation.isPending} />:undefined}
                 warehouseNotification={<WarehouseNotificationButton invoiceId={invoice.id} organizationId={organizationId} disabled={fulfillmentMutation.isPending} />}
                 onTrackingSave={(tracking) => fulfillmentMutation.mutate(tracking)}
               />

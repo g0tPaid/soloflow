@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { raw, type Request, type Response } from 'express';
 import type { INestApplication } from '@nestjs/common';
 import { PrismaService } from './prisma/prisma.service';
+import { processQcReplies } from './invoices/qc-notification';
 import { newPortalLink, shortCodeForHash } from './customers/dropship-portal-token';
 
 // Shared or unknown calling codes are left blank for staff confirmation.
@@ -68,6 +69,16 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
 }
 export function registerWhatsAppOnboarding(app: INestApplication) {
   const prisma = app.get(PrismaService);
+  app.use('/api/v1/whatsapp/qc', raw({type:'application/json',limit:'1mb',inflate:false}),async(req:Request,res:Response)=>{
+    res.set('Cache-Control','private,no-store');
+    if(req.method!=='POST'){res.sendStatus(405);return}
+    const key=process.env.WHATSAPP_WELCOME_API_KEY,org=process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID,signature=req.get('x-soloflow-qc-signature');
+    if(!key||!org||!signature||!Buffer.isBuffer(req.body)){res.sendStatus(403);return}
+    const expected='sha256='+createHmac('sha256',key).update('soloflow-qc-v1:').update(req.body).digest('hex');
+    const a=Buffer.from(signature),b=Buffer.from(expected);
+    if(a.length!==b.length||!timingSafeEqual(a,b)){res.sendStatus(403);return}
+    try{const event=JSON.parse(req.body.toString('utf8'));const replies=event?.object==='whatsapp_business_account'?await processQcReplies(prisma,org,event):[];res.json({replies})}catch{console.warn('WhatsApp QC decision processing failed');res.sendStatus(503)}
+  });
   app.use('/api/v1/whatsapp/onboarding', raw({ type: 'application/json', limit: '1mb', inflate: false }), async (req: Request, res: Response) => {
     res.set('Cache-Control', 'private, no-store');
     if (req.method !== 'POST') { res.sendStatus(405); return; }
