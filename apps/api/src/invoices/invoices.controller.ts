@@ -88,6 +88,12 @@ export class InvoicesController {
     return this.invoicesService.deleteInvoice(orgId, id);
   }
 
+  @Post(':id/mark-sent')
+  @ApiOperation({ summary: 'Mark an unpaid draft customer invoice as sent without sending a message or recording payment' })
+  markAsSent(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string) {
+    return this.invoicesService.markAsSent(orgId, id);
+  }
+
   @Post(':id/convert')
   @ApiOperation({ summary: 'Move invoice into a draft quote (removes the invoice)' })
   convert(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string) {

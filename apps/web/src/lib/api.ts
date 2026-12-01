@@ -1092,6 +1092,10 @@ export const api = {
         token,
         organizationId,
       }),
+    markAsSent: (token: string, organizationId: string, id: string) =>
+      apiFetch<{ status: 'SENT' }>(`/invoices/${encodeURIComponent(id)}/mark-sent`, {
+        method: 'POST', token, organizationId,
+      }),
     convert: (token: string, organizationId: string, id: string) =>
       apiFetch<{ quote: Quote }>(`/invoices/${id}/convert`, {
         method: 'POST',

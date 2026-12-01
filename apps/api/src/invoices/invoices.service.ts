@@ -210,6 +210,29 @@ export class InvoicesService {
 
 
 
+  async markAsSent(organizationId: string, id: string) {
+    // Atomic, tenant-scoped transition; never overwrite paid or cancelled invoices.
+    const result = await this.prisma.invoice.updateMany({
+      where: {
+        id, organizationId, status: InvoiceStatus.DRAFT,
+        customerId: { not: null }, vendorId: null,
+        amountPaid: 0, payments: { none: { voidedAt: null } },
+      },
+      data: { status: InvoiceStatus.SENT },
+    });
+    if (!result.count) {
+      const invoice = await this.prisma.invoice.findFirst({
+        where: { id, organizationId, customerId: { not: null }, vendorId: null },
+        select: { status: true },
+      });
+      if (!invoice) throw new NotFoundException('Invoice not found');
+      if (invoice.status !== InvoiceStatus.SENT) {
+        throw new BadRequestException('Only an unpaid draft customer invoice can be marked as sent.');
+      }
+    }
+    return { status: InvoiceStatus.SENT };
+  }
+
   async deleteInvoice(organizationId: string, id: string) {
     const result = await this.prisma.invoice.deleteMany({
       where: {

@@ -7,7 +7,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { use, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileInput, Pencil, Banknote } from 'lucide-react';
+import { FileInput, Pencil, Banknote, Send } from 'lucide-react';
 import { api } from '@/lib/api';
 import { loadCustomers, loadProducts } from '@/lib/offline/catalog';
 import { offlineQueryOptions } from '@/lib/offline/network';
@@ -54,6 +54,16 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
   const [showPayment, setShowPayment] = useState(false);
   const [voidingPaymentId, setVoidingPaymentId] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState('');
+
+  const markSentMutation = useMutation({
+    mutationFn: async () => {
+      if (!session?.accessToken || !organizationId) throw new Error('Sign in to mark this invoice as sent.');
+      return api.invoices.markAsSent(session.accessToken, organizationId, id);
+    },
+    onSuccess: async () => {
+      await refreshInvoice();
+    },
+  });
 
   const fulfillmentMutation = useMutation({
     mutationFn: (data: UpdateInvoiceInput) =>
@@ -266,6 +276,25 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                     </Button>
                   )}
               </div>
+              {invoice.status === 'DRAFT' && invoice.customerId && !invoice.vendorId && (
+                <>
+                  <Button
+                    type="button"
+                    size="lg"
+                    className="gap-2 bg-blue-600 text-white hover:bg-blue-700"
+                    disabled={markSentMutation.isPending || !session?.accessToken}
+                    onClick={() => markSentMutation.mutate()}
+                  >
+                    <Send className="h-4 w-4" />
+                    {markSentMutation.isPending ? 'Marking as sent…' : 'Mark as Sent'}
+                  </Button>
+                  {markSentMutation.isError && (
+                    <p role="alert" className="text-sm text-destructive sm:text-right">
+                      {markSentMutation.error instanceof Error ? markSentMutation.error.message : 'Could not mark invoice as sent.'}
+                    </p>
+                  )}
+                </>
+              )}
               {invoicePath === '/invoices-v5' || invoicePath === '/invoices-v8' ? (
                 <Button asChild variant="outline" size="lg">
                   <Link href={`/print/invoices/${id}?version=${invoicePath === '/invoices-v8' ? 8 : 5}&org=${encodeURIComponent(organizationId)}`}>
