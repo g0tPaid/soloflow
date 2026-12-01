@@ -94,7 +94,7 @@ describe('private partner shipment view', () => {
   it('shows saved and issued quotes separately from orders and escapes quote content', async () => {
     const quote = { number: 'QUO-123', status: 'SENT', issueDate: '2026-11-29T00:00:00Z', validUntil: null,
       currency: 'USD', subtotal: '10', shipping: '5', discount: '0', taxAmount: '0', total: '15',
-      items: [{ name: '<Product>', description: 'Blue', quantity: '2', unitPrice: '5', amount: '10' }] };
+      items: [{ name: '<Product>', description: 'Blue', quantity: '2', unitPrice: '5', amount: '10', imageUrl: 'https://example.com/quote-photo.jpg' }, { name: 'No photo', description: 'Red', quantity: '1', unitPrice: '0', amount: '0', imageUrl: 'javascript:alert(1)' }] };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
       partner: 'Buyer', hasMore: false, shipments: [], quotes: [quote, { ...quote, number: 'QUO-DRAFT', status: 'DRAFT' }],
     })));
@@ -104,6 +104,12 @@ describe('private partner shipment view', () => {
     for (const value of ['Quotations (2)', 'QUO-123', 'QUO-DRAFT', 'Draft quotation', 'Awaiting response', 'Quoted on 2026-11-29', 'USD', '15.00', '&lt;Product&gt;', '0 orders']) expect(html).toContain(value);
     expect(html).not.toContain('Awaiting your first order');
     expect(html).not.toContain('<Product>');
+    expect(html).toContain('src="https://example.com/quote-photo.jpg"');
+    expect(html).toContain('class="quote-thumb quote-placeholder');
+    expect(html).toContain('class="quote-product-info"');
+    expect(html).toContain('class="quote-line-total"');
+    expect(html).toContain('data-order="quote:QUO-123" open');
+    expect(html).not.toContain('javascript:alert(1)');
   });
 
   it('shows the selected layout, shipment details and charges with HTML escaping', async () => {
