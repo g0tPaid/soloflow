@@ -37,6 +37,7 @@ import {
 import { InvoiceBarcode } from './invoice-barcode';
 import { getInvoiceShipTo } from './invoice-ship-to';
 import { MobileInvoicePdf } from './mobile-invoice-pdf';
+import { invoiceUnicodeFont } from './invoice-unicode-font';
 import { InvoiceV6Pdf } from './invoice-v6-pdf';
 import { SourcingBrand } from './sourcing-brand';
 import { BRANDED_INVOICE_RED, InvoicePhotoGrid, InvoiceTrackingQr } from './invoice-v2-pdf';
@@ -637,6 +638,7 @@ function InvoicePdfBody({
   const palette = invoiceAccentPalette(branding.invoiceAccent);
   const colors = barcodeLayout ? { ...palette, softBg: '#fdfbf7', softBorder: '#f2ece1' } : palette;
   const customerAddress = formatAddressLines(customer?.address ?? undefined);
+  const fontFamily = invoiceUnicodeFont(customer?.name, ...customerAddress);
   const signatureSrc = resolveImg(branding.invoiceSignature, baseUrl);
   const offerSrcs = [
     branding.invoiceOffer1,
@@ -654,7 +656,7 @@ function InvoicePdfBody({
   const footerContacts = [branding.website, branding.phone, branding.email].filter(Boolean);
 
   return (
-    <Page id={isInvoice && version === undefined ? 'invoice-version-1' : undefined} bookmark={isInvoice && version === undefined ? 'Invoice Version 1 (A4)' : undefined} size="A4" style={[styles.page, barcodeLayout ? { paddingBottom: 55 } : photoLayout ? { paddingBottom: 48 } : {}]} wrap>
+    <Page id={isInvoice && version === undefined ? 'invoice-version-1' : undefined} bookmark={isInvoice && version === undefined ? 'Invoice Version 1 (A4)' : undefined} size="A4" style={[styles.page, { fontFamily }, barcodeLayout ? { paddingBottom: 55 } : photoLayout ? { paddingBottom: 48 } : {}]} wrap>
       {documentLabel === "INVOICE" && <Text fixed style={{ position: "absolute", top: 7, right: 22, fontSize: 10, fontWeight: "bold", color: "#166534" }}><Link src="https://wise.com/pay/me/ajmala214" style={{ textDecoration: "underline" }}>Pay with Wise</Link></Text>}
       {barcodeLayout ? (
         <View style={INVOICE_FRAME} fixed>
