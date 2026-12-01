@@ -82,16 +82,17 @@ describe('DropshipPortalService', () => {
     expect(prisma.invoice.findFirst).toHaveBeenCalledTimes(1);
   });
 
-  it('returns only issued quotes for the active customer in complete mode', async () => {
+  it('returns saved and issued quotes for the active customer in complete mode', async () => {
     prisma.dropshipPortal.findFirst.mockResolvedValue({ customer: { id: 'buyer', organizationId: 'org', name: 'Buyer', isDropshipper: false } });
     prisma.invoice.findMany.mockResolvedValue([]);
     const quote = { number: 'QUO-1', status: 'SENT', total: '10', items: [] };
-    prisma.quote.findMany.mockResolvedValue([quote]);
+    const draft = { ...quote, number: 'QUO-2', status: 'DRAFT' };
+    prisma.quote.findMany.mockResolvedValue([draft, quote]);
     const result = await service.shipments(token, 0, 'all', true);
-    expect(result.quotes).toEqual([quote]);
+    expect(result.quotes).toEqual([draft, quote]);
     expect(prisma.quote.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId: 'org', customerId: 'buyer',
-        status: { in: ['SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'CONVERTED'] },
+        status: { in: ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'CONVERTED'] },
         customer: { isActive: true, dropshipPortal: { tokenHash } } },
       select: expect.objectContaining({ items: expect.anything(), total: true }),
     }));
