@@ -200,6 +200,43 @@ export class DropshipPortalService {
     return { invoice: receiptInvoice, org: { ...organization, settings: settings ? { currency: settings.currency, timezone: settings.timezone, branding } : undefined } };
   }
 
+  async invoiceDownload(token: unknown, number: unknown) {
+    if (typeof number !== 'string' || !number.trim() || number.length > 250) throw new NotFoundException();
+    const tokenHash = await this.resolveTokenHash(token);
+    const portal = await this.prisma.dropshipPortal.findFirst({
+      where: { tokenHash, customer: { isActive: true } },
+      select: { customer: { select: { id: true, organizationId: true } } },
+    });
+    if (!portal) throw new NotFoundException();
+    const invoice = await this.prisma.invoice.findFirst({
+      where: { number, vendorId: null, customerId: portal.customer.id,
+        organizationId: portal.customer.organizationId, customer: { isActive: true, dropshipPortal: { tokenHash } } },
+      select: {
+        id: true, organizationId: true, customerId: true, number: true, status: true,
+        issueDate: true, dueDate: true, createdAt: true, updatedAt: true, currency: true,
+        subtotal: true, shipping: true, discount: true, taxAmount: true, taxRate: true, total: true, amountPaid: true,
+        shippingMethod: true, shippingTerms: true, shippingFromCountry: true, shippingToCountry: true,
+        partnerOrderNumber: true, endRecipientName: true, endRecipientAddress: true, shipmentContact: true,
+        customer: { select: { id: true, name: true, taxId: true, address: true, isDropshipper: true, dropshipperNumber: true, dropshipperPrefix: true } },
+        items: { orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, description: true, quantity: true, unitPrice: true, amount: true, taxRate: true, imageUrl: true } },
+        organization: { select: { id: true, name: true, slug: true, logo: true, settings: { select: { branding: true, currency: true, timezone: true } } } },
+      },
+    });
+    if (!invoice) throw new NotFoundException();
+    const { organization, shipmentContact, ...document } = invoice;
+    const settings = organization.settings;
+    const raw = settings?.branding;
+    const branding = raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? Object.fromEntries(['tagline', 'address', 'phone', 'email', 'website', 'trn', 'invoiceSignature', 'showInvoiceLogo', 'invoiceAccent', 'invoiceOffer1', 'invoiceOffer2', 'invoiceOffer3', 'invoiceOffer4', 'invoiceBanner'].map(key => [key, raw[key]]))
+      : {};
+    const contact = shipmentContact && typeof shipmentContact === 'object' && !Array.isArray(shipmentContact)
+      ? Object.fromEntries(['addressLine2', 'city', 'region', 'postcode', 'country'].filter(key => typeof shipmentContact[key] === 'string').map(key => [key, shipmentContact[key]]))
+      : null;
+    // Do not expose supplier costs, internal notes, or arbitrary custom fields.
+    const notes = ['DRAFT', 'CANCELLED', 'VOID'].includes(document.status) ? 'Invoice status: ' + document.status : undefined;
+    return { invoice: { ...document, shipmentContact: contact, notes }, org: { ...organization, settings: settings ? { currency: settings.currency, timezone: settings.timezone, branding } : undefined } };
+  }
+
   async qcPhoto(token: unknown, photoId: unknown) {
     if (typeof photoId !== 'string' || !/^[a-z0-9]{20,40}$/.test(photoId)) throw new NotFoundException();
     const tokenHash = await this.resolveTokenHash(token);

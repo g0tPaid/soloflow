@@ -15,6 +15,14 @@ export class DropshipPortalController {
     return this.portals.paidReceipt(token, number);
   }
 
+  @Post('invoice-download')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Robots-Tag', 'noindex, nofollow')
+  invoiceDownload(@Body('token') token: unknown, @Body('number') number: unknown) {
+    return this.portals.invoiceDownload(token, number);
+  }
+
   @Post('qc-photo')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')

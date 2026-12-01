@@ -11,7 +11,7 @@ describe('DropshipPortalService', () => {
     organizationMember: { findUnique: jest.fn() },
     customer: { updateMany: jest.fn(), findFirst: jest.fn() },
     dropshipPortal: { upsert: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), deleteMany: jest.fn() },
-    invoice: { findMany: jest.fn() },
+    invoice: { findMany: jest.fn(), findFirst: jest.fn() },
     quote: { findMany: jest.fn() },
     invoiceItem: { groupBy: jest.fn() },
     dropshipStock: { findMany: jest.fn() },
@@ -53,6 +53,22 @@ describe('DropshipPortalService', () => {
     await expect(service.shipments(token, 0)).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.invoice.findMany).not.toHaveBeenCalled();
     expect(prisma.quote.findMany).not.toHaveBeenCalled();
+  });
+
+  it('scopes invoice downloads to the active customer and tenant, without supplier costs', async () => {
+    prisma.dropshipPortal.findFirst.mockResolvedValue({ customer: { id: 'buyer', organizationId: 'org' } });
+    prisma.invoice.findFirst.mockResolvedValue(null);
+    await expect(service.invoiceDownload(token, 'INV-OTHER')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.invoice.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { number: 'INV-OTHER', vendorId: null, customerId: 'buyer', organizationId: 'org', customer: { isActive: true, dropshipPortal: { tokenHash } } },
+    }));
+    const select = prisma.invoice.findFirst.mock.calls[0][0].select;
+    expect(select).not.toHaveProperty('totalCost');
+    expect(select).not.toHaveProperty('notes');
+    expect(select.items.select).not.toHaveProperty('unitCost');
+    prisma.dropshipPortal.findFirst.mockResolvedValue(null);
+    await expect(service.invoiceDownload(token, 'INV-OTHER')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.invoice.findFirst).toHaveBeenCalledTimes(1);
   });
 
   it('returns only issued quotes for the active customer in complete mode', async () => {

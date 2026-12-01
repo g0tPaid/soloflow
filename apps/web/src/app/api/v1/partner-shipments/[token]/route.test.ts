@@ -41,6 +41,24 @@ describe('private partner shipment view', () => {
     expect(paid).toContain('<strong>4</strong><small>Unpaid invoices</small>');
   });
 
+  it('shows invoice downloads for both paid and unpaid orders and receipt only for paid', async () => {
+    const invoice = (number: string, status: string) => ({ number, status, currency: 'USD', total: '25', amountPaid: status === 'PAID' ? '25' : '0', subtotal: '25', shipping: '0', discount: '0', taxAmount: '0', items: [] });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [invoice('INV-PAID', 'PAID'), invoice('INV-DUE', 'SENT')] })));
+    const html = await (await GET(new Request(path), params)).text();
+    expect(html).toContain('href="?invoice=INV-PAID"');
+    expect(html).toContain('href="?invoice=INV-DUE"');
+    expect(html).toContain('href="?receipt=INV-PAID"');
+    expect(html).not.toContain('href="?receipt=INV-DUE"');
+  });
+
+  it('rejects unavailable invoice downloads without rendering a PDF', async () => {
+    const upstream = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
+    vi.stubGlobal('fetch', upstream);
+    const response = await GET(new Request(path + '?invoice=INV-OTHER'), params);
+    expect(response.status).toBe(404);
+    expect(upstream).toHaveBeenCalledWith(expect.stringContaining('/dropship-portal/invoice-download'), expect.objectContaining({ body: JSON.stringify({ token, number: 'INV-OTHER' }), cache: 'no-store' }));
+  });
+
   it('shows issued quotes separately from orders and escapes quote content', async () => {
     const quote = { number: 'QUO-123', status: 'SENT', issueDate: '2026-11-29T00:00:00Z', validUntil: null,
       currency: 'USD', subtotal: '10', shipping: '5', discount: '0', taxAmount: '0', total: '15',

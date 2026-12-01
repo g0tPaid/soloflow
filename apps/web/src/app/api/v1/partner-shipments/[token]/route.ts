@@ -246,6 +246,50 @@ async function paymentReceipt(token: string, number: string) {
   } });
 }
 
+function invoiceDownloadEligible(shipment: Shipment) {
+  return typeof shipment.number === 'string' && shipment.number.trim().length > 0 && shipment.number.length <= 250;
+}
+
+// Only render embedded images or images hosted by our existing invoice origin.
+// Never allow a public PDF request to trigger arbitrary server-side URL fetching.
+function portalPdfImage(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  if (/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 6000000) return value;
+  if (/^\/uploads\/[\w./%+-]+$/.test(value) && !value.includes('..') && !/%(?:2e|2f|5c)/i.test(value)) return value;
+  try {
+    const u = new URL(value);
+    if (u.origin === 'https://soloflow.practicalthings.store' && /^\/uploads\/[\w./%+-]+$/.test(u.pathname) && !/%(?:2e|2f|5c)/i.test(u.pathname)) return u.href;
+  } catch { /* not an approved image */ }
+  return undefined;
+}
+
+async function invoiceDownload(token: string, number: string) {
+  const response = await fetch(getServerApiBaseUrl() + '/dropship-portal/invoice-download', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, number }), cache: 'no-store', redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) return new Response(null, { status: response.status === 404 ? 404 : 503, headers });
+  const { invoice, org } = await response.json() as { invoice: import('@/lib/api').Invoice; org: import('@/lib/api').Organization };
+  if (!invoice || invoice.number !== number || !org || invoice.organizationId !== org.id) return new Response(null, { status: 404, headers });
+  const branding = org.settings?.branding;
+  if (branding && typeof branding === 'object' && !Array.isArray(branding)) {
+    const safe = { ...branding } as Record<string, unknown>;
+    for (const key of ['invoiceSignature','invoiceOffer1','invoiceOffer2','invoiceOffer3','invoiceOffer4','invoiceBanner']) safe[key] = portalPdfImage(safe[key]);
+    if (org.settings) org.settings.branding = safe as typeof org.settings.branding;
+  }
+  org.logo = portalPdfImage(org.logo) ?? null;
+  invoice.items = (invoice.items ?? []).map(item => ({ ...item, imageUrl: portalPdfImage(item.imageUrl) ?? null, product: undefined }));
+  const [{ renderToBuffer }, { buildPdfDocument }] = await Promise.all([
+    import('@react-pdf/renderer'), import('@/lib/print-pdf/pdf-documents'),
+  ]);
+  const pdf = await renderToBuffer(buildPdfDocument({ type: 'invoices', invoice, org }, 'https://soloflow.practicalthings.store'));
+  const filename = 'Invoice-' + number.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100) + '.pdf';
+  return new Response(new Uint8Array(pdf), { headers: {
+    ...headers, 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="' + filename + '"',
+  } });
+}
+
 function walletState(shipment: Shipment) {
   const stages = shipmentProgress(shipment.fulfillmentStatus, shipment.status, shipment.shippingMethod);
   const closed = shipment.status === 'CANCELLED' || shipment.status === 'VOID' || stages.every(stage => stage.state === 'completed');
@@ -306,7 +350,9 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
     '<span class="badge' + (shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
     (balance ? '<div class="wallet-invoice-payment '+(balance.paid?'paid':'unpaid')+'"><span>'+(balance.paid?'Paid in full':Number(shipment.amountPaid)>0?'Partially paid':'Unpaid')+'</span><strong>'+escapeHtml(balance.paid?'Paid':price((balance.cents/100).toFixed(2))+' due')+'</strong></div>' : '') +
     productSummary + recipientSummary + timeline +
-    (paymentReceiptEligible(shipment) ? '<div class="wallet-receipt"><a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a></div>' : '') +
+    (invoiceDownloadEligible(shipment) ? '<div class="wallet-receipt">' +
+      (paymentReceiptEligible(shipment) ? '<a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a>' : '') +
+      '<a class="wallet-receipt-button wallet-invoice-button" href="?invoice=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h4M10 12h5m-5 4h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download invoice</span><small>PDF</small></a></div>' : '') +
     '<details class="wallet-details" data-order="' + escapeHtml(shipment.number) + '"' + (index === 0 ? ' open' : '') + '><summary><span>Order details</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
     progress + '<div class="wallet-actions"><a href="#wallet-invoice-' + index + '">View invoice details</a>' + (qcCount ? '<a href="#' + galleryId + '">QC photos (' + qcCount + ')</a>' : '') + '</div><dl class="details" id="wallet-invoice-' + index + '">' + detail('Recipient', shipment.endRecipientName || 'Not provided') +
     detail('Delivery address', [shipment.endRecipientAddress, shipment.shipmentContact?.addressLine2,
@@ -565,7 +611,7 @@ body::after{opacity:.43}body::before{background:radial-gradient(ellipse at 15% 0
 .wallet-timeline{margin:6px 0 13px;padding:11px 3px 4px}.wallet-timeline-scroll{overflow-x:auto;scrollbar-width:thin;overscroll-behavior-inline:contain;padding:7px 0 3px}.wallet-timeline-steps{display:grid;grid-template-columns:repeat(var(--stage-count),minmax(0,1fr));min-width:calc(var(--stage-count) * 44px);list-style:none;margin:0;padding:0;border:0}.wallet-timeline-steps .wallet-node{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;min-width:0;padding:0 2px;border:0}.wallet-node:not(:first-child)::before{content:"";position:absolute;top:10px;right:50%;width:100%;height:2px;background:#d4d5d9;z-index:0}.wallet-node.connected::before{background:#34b65c}.wallet-dot{position:relative;z-index:1;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#fafafa;border:2px solid #d4d5d9;color:#fff;box-sizing:border-box}.wallet-dot svg{width:15px;height:15px}.wallet-node.completed .wallet-dot{background:#27b44e;border-color:#27b44e}.wallet-node.in-progress .wallet-dot{background:#fff;border:3px solid #27b44e}.wallet-node.highlighted .wallet-dot{box-shadow:0 0 0 3px #34c75925,0 0 9px #34c75970}.wallet-node-label{display:block;font-size:11px;font-weight:600;line-height:1.2;color:#34343a;overflow-wrap:anywhere;max-width:100%}.wallet-node.pending .wallet-node-label{color:#70717a}.wallet-stage-caption{margin:12px 0 0;font-size:12px;line-height:1.4;font-weight:650;color:#176145}.wallet-stage-caption span{display:inline-block;padding:6px 10px;background:#e8f7ed;border-radius:9px}.wallet-details>summary .wallet-chevron{margin-left:auto}.wallet-details .stage-hero{border-radius:17px;border-bottom:1px solid #fff;margin-bottom:8px}.wallet-details .stage-hero+.shipment-progress{margin-top:6px}
 @media(max-width:600px){.wallet-timeline{padding:7px 0 3px}.wallet-node-label{font-size:10px}.wallet-timeline-steps{min-width:calc(var(--stage-count) * 40px)}.wallet-stage-caption{font-size:11px}}
 .wallet-recipient{display:flex;align-items:flex-start;gap:9px;margin:0 0 10px;padding:10px 12px;background:#f8f8fa;border:1px solid #e7e7ec;border-radius:12px;color:#30323b}.wallet-recipient>svg{width:18px;height:18px;flex:0 0 18px;margin-top:3px;color:#777983}.wallet-recipient>div{min-width:0;flex:1}.wallet-recipient-label{display:block;font-size:10px;letter-spacing:.035em;color:#696b74;font-weight:650}.wallet-recipient strong{display:block;font-size:13px;line-height:1.35;margin:2px 0 3px;overflow-wrap:anywhere}.wallet-recipient p{font-size:12px;line-height:1.45;color:#555863;white-space:pre-line;overflow-wrap:anywhere}
-.wallet-receipt{margin:2px 0 10px}.wallet-receipt-button{display:flex;align-items:center;gap:8px;min-height:44px;padding:9px 12px;border:1px solid #b9dfc6;background:linear-gradient(150deg,#fafffc,#e6f5eb);border-radius:12px;text-decoration:none;color:#176145;font-size:13px;font-weight:750}.wallet-receipt-button svg{width:19px;height:19px;flex:none}.wallet-receipt-button small{margin-left:auto;color:#176145;font-size:10px}.wallet-receipt-button:focus-visible{outline:2px solid #176145;outline-offset:3px}
+.wallet-receipt{margin:2px 0 10px;display:flex;gap:7px;flex-wrap:wrap}.wallet-receipt .wallet-receipt-button{flex:1;min-width:128px;box-sizing:border-box}.wallet-receipt .wallet-invoice-button{color:#454957;border-color:#d9dce5;background:linear-gradient(150deg,#fff,#eff0f5)}.wallet-invoice-button small{color:inherit!important}@media(max-width:420px){.wallet-receipt .wallet-receipt-button{font-size:11px;padding:8px;gap:5px}.wallet-receipt .wallet-receipt-button svg{width:16px;height:16px}}.wallet-receipt-button{display:flex;align-items:center;gap:8px;min-height:44px;padding:9px 12px;border:1px solid #b9dfc6;background:linear-gradient(150deg,#fafffc,#e6f5eb);border-radius:12px;text-decoration:none;color:#176145;font-size:13px;font-weight:750}.wallet-receipt-button svg{width:19px;height:19px;flex:none}.wallet-receipt-button small{margin-left:auto;color:#176145;font-size:10px}.wallet-receipt-button:focus-visible{outline:2px solid #176145;outline-offset:3px}
 :root{color-scheme:only light;--wallet-surface:#ffffffd9;--wallet-edge:#ffffff;--wallet-text:#202127;--wallet-muted:#686a73;--wallet-line:#e5e5ea;--wallet-shadow:0 6px 22px #20243212,inset 0 1px 0 #fff}
 body{background:#f3f3f5;color:var(--wallet-text)}body::before{background:linear-gradient(150deg,#fafafa,#e8e9ed 60%,#f5f5f7)}
 main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .customer-id{order:1}.vip-arrival{order:2;margin:3px auto 0}.vip-welcome .customer-tier-line{order:3;margin:7px 0 3px}.wallet-tools{width:100%;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:7px}.wallet-bottom-tools{margin:24px auto 0}.wallet-bottom-tools nav{display:flex;gap:7px;align-items:center}.wallet-bottom-tools .track-shipment{margin:0}.wallet-tools nav a,.wallet-tools .track-shipment{min-height:36px;padding:6px 12px;font-size:12px}.wallet-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:14px 0 10px;background:#dedfe5a0;border-radius:15px}.wallet-tabs a{min-height:42px;display:grid;place-items:center;text-align:center;font-size:14px;padding:7px 8px;border:0;border-radius:11px;box-shadow:none;background:transparent;color:var(--wallet-muted)}.wallet-tabs a[aria-current=true]{background:var(--wallet-surface);color:var(--wallet-text);box-shadow:var(--wallet-shadow)}
@@ -680,6 +726,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   if (receipt !== null) {
     if (!receipt.trim() || receipt.length > 250) return new Response(null, { status: 404, headers });
     try { return await paymentReceipt(token, receipt); }
+    catch { return new Response(null, { status: 503, headers }); }
+  }
+  const invoiceNumber = search.get('invoice');
+  if (invoiceNumber !== null) {
+    if (!invoiceNumber.trim() || invoiceNumber.length > 250) return new Response(null, { status: 404, headers });
+    try { return await invoiceDownload(token, invoiceNumber); }
     catch { return new Response(null, { status: 503, headers }); }
   }
   const photoId = search.get('qcPhoto');
