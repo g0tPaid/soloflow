@@ -1,10 +1,10 @@
-const http=require('node:http'),crypto=require('node:crypto');const E=process.env;console.log('GATEWAY_BOOT build=menu-v3 menuFlag='+(E.WHATSAPP_SERVICE_MENU||'unset'));(async()=>{try{const q=new URLSearchParams({name:"soloflow_customer_welcome_v2",fields:"name,language,status,parameter_format,components",limit:"20"});const res=await fetch("https://graph.facebook.com/v25.0/"+E.WHATSAPP_WABA_ID+"/message_templates?"+q,{headers:{Authorization:"Bearer "+E.WHATSAPP_ACCESS_TOKEN},signal:AbortSignal.timeout(10000)});const j=await res.json();console.log("WELCOME_TEMPLATE_SCHEMA "+JSON.stringify({http:res.status,errorCode:j.error?.code,templates:j.data?.map(t=>({name:t.name,language:t.language,status:t.status,parameter_format:t.parameter_format,components:t.components?.map(c=>({type:c.type,format:c.format,placeholders:c.text?.match(/\{\{[^}]+\}\}/g),buttons:c.buttons?.map(b=>({type:b.type,placeholders:b.url?.match(/\{\{[^}]+\}\}/g),urlBase:b.url?.split("{{")[0]}))}))}))}));}catch(e){console.log("WELCOME_TEMPLATE_SCHEMA request failed");}})();
+const http=require('node:http'),crypto=require('node:crypto');const E=process.env;console.log('GATEWAY_BOOT build=menu-new-contacts-v1 menuFlag='+(E.WHATSAPP_SERVICE_MENU||'unset'));(async()=>{try{const q=new URLSearchParams({name:"soloflow_customer_welcome_v2",fields:"name,language,status,parameter_format,components",limit:"20"});const res=await fetch("https://graph.facebook.com/v25.0/"+E.WHATSAPP_WABA_ID+"/message_templates?"+q,{headers:{Authorization:"Bearer "+E.WHATSAPP_ACCESS_TOKEN},signal:AbortSignal.timeout(10000)});const j=await res.json();console.log("WELCOME_TEMPLATE_SCHEMA "+JSON.stringify({http:res.status,errorCode:j.error?.code,templates:j.data?.map(t=>({name:t.name,language:t.language,status:t.status,parameter_format:t.parameter_format,components:t.components?.map(c=>({type:c.type,format:c.format,placeholders:c.text?.match(/\{\{[^}]+\}\}/g),buttons:c.buttons?.map(b=>({type:b.type,placeholders:b.url?.match(/\{\{[^}]+\}\}/g),urlBase:b.url?.split("{{")[0]}))}))}))}));}catch(e){console.log("WELCOME_TEMPLATE_SCHEMA request failed");}})();
 /* Customer-initiated service replies only. Never disclose an existing customer's
  * bearer dashboard link, balance or invoice in an unverified chat.
  * Bounded process-local state limits repeat replies; staff mode expires after 24h
  * or can be explicitly ended with MENU. A restart clears these caches. */
 const menuEnabled=()=>E.WHATSAPP_SERVICE_MENU!=='false';
-const seenMessages=new Map(),lastMenu=new Map(),staffMode=new Map();
+const seenMessages=new Map(),lastMenu=new Map(),staffMode=new Map(),newMenuSessions=new Map();
 function claim(map,key,ttl,now=Date.now()){
   const expiry=map.get(key);
   if(expiry&&expiry>now)return false;
@@ -50,12 +50,12 @@ function serviceReply(m){
     else if(/^(3|services|our services|dropshipping|oem|odm|oem\/odm|sourcing)$/.test(m.text))choice='sc_services';
     else if(/^(4|agent|human|staff|team|talk to our team|talk to a human|talk to staff|stop|unsubscribe)$/.test(m.text))choice='sc_team';
   }
-  if(choice==='sc_orders')return plain('Use the private Sourcing Center dashboard link you received to view your orders, invoices, payments, QC photos and shipment tracking. If you no longer have your link, ask our team to help verify your account. Type MENU to see the options again.');
-  if(choice==='sc_quote')return plain('Please send us a product link (1688, Taobao, Alibaba or another website), or a clear product photo, the quantity, specifications and destination country. Our sourcing team can review your request. Type MENU for more options.');
-  if(choice==='sc_services')return plain('Sourcing Center provides product sourcing, supplier coordination, quality checks, warehousing, international shipping, dropshipping and OEM/ODM assistance. Visit https://sourcing.center for details, or type TEAM to speak with us.');
+  if(choice==='sc_orders')return plain('Use the private Sourcing Center dashboard link you received to view your orders, invoices, payments, QC photos and shipment tracking. If you no longer have your link, ask our team to help verify your account.');
+  if(choice==='sc_quote')return plain('Please send us a product link (1688, Taobao, Alibaba or another website), or a clear product photo, the quantity, specifications and destination country. Our sourcing team can review your request.');
+  if(choice==='sc_services')return plain('Sourcing Center provides product sourcing, supplier coordination, quality checks, warehousing, international shipping, dropshipping and OEM/ODM assistance. Visit https://sourcing.center for details, or message us to speak with our team.');
   if(choice==='sc_team'){
     claim(staffMode,m.to,24*3600*1000);
-    return plain('Please send your question here so our team can review it. Automated service replies are paused for up to 24 hours. Type MENU at any time to return to the automated menu.');
+    return plain('Please send your question here so our team can review it. A team member will assist you.');
   }
   if(explicit||/^(hi|hello|hey|good morning|good afternoon|good evening|salam|assalamu alaikum)$/.test(m.text)){
     if(explicit||claim(lastMenu,m.to,5*60*1000))return menuMessage;
@@ -129,9 +129,20 @@ if(E.SOLOFLOW_ONBOARDING_URL && E.SOLOFLOW_WELCOME_KEY){
         if(!claim(seenMessages,message.id,24*3600*1000)||sentTo.has(message.to))continue;
         let replyMessage;
         if(welcomed.has(message.to)){
-          claim(lastMenu,message.to,5*60*1000);
+          // Only an account created by this signed onboarding event can receive
+          // the automatic menu. The database prevents repeat onboarding.
+          claim(newMenuSessions,message.to,24*3600*1000);
           replyMessage=menuMessage;
-        }else replyMessage=serviceReply(message);
+        }else if((newMenuSessions.get(message.to)||0)>Date.now()){
+          // Respond only to an explicit selection from the initial menu, not
+          // greetings, MENU, or ordinary conversation. Close after one choice.
+          const choice=menuRows.some(row=>row.id===message.choice)
+            ? message.choice : /^[1-4]$/.test(message.text) ? menuRows[Number(message.text)-1].id : '';
+          if(choice){
+            newMenuSessions.delete(message.to);
+            replyMessage=serviceReply({...message,choice,text:''});
+          }
+        }
         console.log('MENU_DIAG decision='+(replyMessage?replyMessage.type:'none'));
         if(replyMessage){sentTo.add(message.to);await sendServiceMessage(message.to,replyMessage);}
       }
