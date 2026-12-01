@@ -76,7 +76,7 @@ const invoiceListSelect = {
   customFields: true,
   createdAt: true,
   updatedAt: true,
-  customer: { select: { id: true, name: true } },
+  customer: { select: { id: true, name: true, phone: true } },
 } satisfies Prisma.InvoiceSelect;
 
 const invoiceListSelectWithEvents = {
@@ -485,7 +485,7 @@ export class InvoicesService {
 
 
 
-  async update(organizationId: string, id: string, dto: UpdateInvoiceDto) {
+  async update(organizationId: string, id: string, dto: UpdateInvoiceDto, userId?: string) {
 
     const existing = await this.findOne(organizationId, id);
 
@@ -716,6 +716,12 @@ export class InvoicesService {
 
 
 
+    const crossedWarehouse = dto.fulfillmentStatus !== undefined && fulfillmentRank(existing.fulfillmentStatus) < fulfillmentRank('WAREHOUSE_RECEIVED') && fulfillmentRank(dto.fulfillmentStatus) >= fulfillmentRank('WAREHOUSE_RECEIVED') && fulfillmentRank(dto.fulfillmentStatus) <= fulfillmentRank('QC_COMPLETED');
+    const notifyWarehouse = async () => {
+      if (!userId || !crossedWarehouse || dto.skipWarehouseNotification === true || process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID !== organizationId) return;
+      try { const result = await sendWarehouseNotification(this.prisma,organizationId,userId,id,Boolean(dto.warehouseConsentPhone),dto.warehouseConsentPhone,true); console.log('Warehouse auto notification: '+result.state); }
+      catch { console.warn('Warehouse arrival saved; WhatsApp notification not confirmed. Use invoice notification status to review.'); }
+    };
     if (markingPaid) {
       await this.prisma.invoice.update({
         where: { id },
@@ -723,7 +729,9 @@ export class InvoicesService {
       });
       const remaining = invoiceBalanceDue({ total, amountPaid: alreadyPaid });
       if (remaining > 0.005) {
-        return this.recordPayment(organizationId, id, { amount: remaining, method: 'CASH' });
+        const paidInvoice = await this.recordPayment(organizationId, id, { amount: remaining, method: 'CASH' });
+        await notifyWarehouse();
+        return paidInvoice;
       }
       const updated = await this.prisma.invoice.update({
         where: { id },
@@ -731,6 +739,7 @@ export class InvoicesService {
         include: invoiceDetailInclude,
       });
       await this.syncSaleStock(organizationId, existing.status, updated);
+      await notifyWarehouse();
       return updated;
     }
 
@@ -744,6 +753,7 @@ export class InvoicesService {
       await this.syncSaleStock(organizationId, existing.status, updated);
     }
 
+    await notifyWarehouse();
     return updated;
   }
 

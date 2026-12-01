@@ -309,6 +309,15 @@ export class UpdateInvoiceDto {
   @IsBoolean()
   requireQcApproval?: boolean;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  warehouseConsentPhone?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  skipWarehouseNotification?: boolean;
+
   @ApiProperty({ required: false, nullable: true })
   @IsOptional()
   @IsString()

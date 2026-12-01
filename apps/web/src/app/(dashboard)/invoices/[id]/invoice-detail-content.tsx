@@ -380,8 +380,9 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                 qcApprovalState={invoice.qcApprovalState}
                 qcApprovalReason={invoice.qcApprovalReason}
                 qcApprovalDecidedAt={invoice.qcApprovalDecidedAt}
-                onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval) => {
-                  const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}) };
+                warehousePhone={invoice.customer?.phone}
+                onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval, warehouseConsentPhone, skipWarehouseNotification) => {
+                  const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}), ...(warehouseConsentPhone ? { warehouseConsentPhone } : {}), ...(skipWarehouseNotification ? { skipWarehouseNotification } : {}) };
                   if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync(data);
                   fulfillmentMutation.mutate(data);
                 }}

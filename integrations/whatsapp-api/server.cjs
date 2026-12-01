@@ -87,12 +87,13 @@ async function warehouseSchema(auth){
   for(const name of [warehouseImageTemplate,warehouseTemplate]){
     const q=new URLSearchParams({name,fields:'name,language,status,category,components',limit:'20'});
     const res=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_WABA_ID+'/message_templates?'+q,{headers:auth,signal:AbortSignal.timeout(5000)});
-    if(!res.ok)continue;
     const j=await res.json();
+    console.log('WAREHOUSE_TEMPLATE_SCHEMA '+JSON.stringify({name,http:res.status,errorCode:j.error?.code,templates:Array.isArray(j.data)?j.data.map(t=>({name:t.name,status:t.status,language:t.language,category:t.category,components:t.components?.map(c=>({type:c.type,format:c.format,text:c.type==='BODY'?c.text:undefined,buttons:c.buttons?.map(b=>({type:b.type,text:b.text,url:b.url}))}))})):[]}));
+    if(!res.ok)continue;
     for(const t of Array.isArray(j.data)?j.data:[]){
-      if(t.name!==name||t.language!=='en'||t.status!=='APPROVED'||t.category!=='UTILITY'||!Array.isArray(t.components))continue;
+      if(t.name!==name||!['en','en_US','en_GB'].includes(t.language)||t.status!=='APPROVED'||t.category!=='UTILITY'||!Array.isArray(t.components))continue;
       const body=t.components.find(c=>c.type==='BODY'),header=t.components.find(c=>c.type==='HEADER'),buttons=t.components.find(c=>c.type==='BUTTONS');
-      if(body?.text!==warehouseBody||buttons?.buttons?.length!==1||buttons.buttons[0].type!=='URL'||buttons.buttons[0].url!=='https://sourcing.center/c/{{1}}')continue;
+      if(typeof body?.text!=='string'||body.text.replace(/\\s+/g,' ').trim()!==warehouseBody||buttons?.buttons?.length!==1||buttons.buttons[0].type!=='URL'||buttons.buttons[0].url!=='https://sourcing.center/c/{{1}}')continue;
       if(t.components.some(c=>!['BODY','HEADER','FOOTER','BUTTONS'].includes(c.type)))continue;
       if(header&&header.format!=='IMAGE')continue;
       if(name===warehouseImageTemplate&&!header)continue;

@@ -1,10 +1,13 @@
 import { BadRequestException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { fulfillmentRank } from '@flowbooks/shared';
 import { shortCodeForHash } from '../customers/dropship-portal-token';
 import type { PrismaService } from '../prisma/prisma.service';
 
 const action = 'invoice.whatsapp_warehouse_arrival';
 const template = 'soloflow_warehouse_arrival_v1';
+const consentAction = 'customer.whatsapp_warehouse_consent';
+const phoneDigest = (phone: string) => createHash('sha256').update(phone).digest('hex');
 function phoneNumber(v: unknown) { return typeof v === 'string' ? v.replace(/[\s()-]/g, '') : ''; }
 function statusOf(log: { metadata: unknown; createdAt: Date } | null) {
   const metadata = log?.metadata as { state?: string } | undefined;
@@ -25,9 +28,13 @@ export async function warehouseNotificationStatus(prisma: PrismaService, organiz
   const eligible = !['CANCELLED','VOID'].includes(invoice.status) && invoice.status === 'PAID' && Number(invoice.amountPaid) >= Number(invoice.total) && fulfillmentRank(invoice.fulfillmentStatus) >= fulfillmentRank('WAREHOUSE_RECEIVED') && !!invoice.customer?.isActive && !!invoice.customer?.dropshipPortal && /^\+[1-9]\d{6,14}$/.test(phone);
   return { ...statusOf(log), phone, eligible };
 }
-export async function sendWarehouseNotification(prisma: PrismaService, organizationId: string, userId: string, id: string, consent: unknown, expectedPhone: unknown) {
-  await authorize(prisma, organizationId, userId);
-  if (consent !== true || typeof expectedPhone !== 'string') throw new BadRequestException('Confirm the customer phone and consent to receive this WhatsApp update.');
+export async function sendWarehouseNotification(prisma: PrismaService, organizationId: string, userId: string, id: string, consent: unknown, expectedPhone: unknown, automatic = false) {
+  if (automatic) {
+    if (!process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID || organizationId !== process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID) return {state:'not_configured'};
+    const member = await prisma.organizationMember.findUnique({ where: { organizationId_userId:{organizationId,userId} }, select:{role:true} });
+    if (!member) return {state:'not_authorized'};
+  } else await authorize(prisma, organizationId, userId);
+  if (!automatic && (consent !== true || typeof expectedPhone !== 'string')) throw new BadRequestException('Confirm the customer phone and consent to receive this WhatsApp update.');
   const url = process.env.WHATSAPP_WELCOME_API_URL;
   const key = process.env.WHATSAPP_WELCOME_API_KEY;
   if (!url || !key) throw new ServiceUnavailableException('WhatsApp gateway is not configured.');
@@ -38,13 +45,19 @@ export async function sendWarehouseNotification(prisma: PrismaService, organizat
     if (invoice.status !== 'PAID' || Number(invoice.amountPaid) < Number(invoice.total) || fulfillmentRank(invoice.fulfillmentStatus) < fulfillmentRank('WAREHOUSE_RECEIVED')) throw new BadRequestException('Confirm payment and mark Reached warehouse first.');
     const c = invoice.customer;
     const phone = phoneNumber(c?.phone);
-    if (!c?.isActive || !c.dropshipPortal || !/^\+[1-9]\d{6,14}$/.test(phone) || phone !== phoneNumber(expectedPhone)) throw new BadRequestException('Verify the active customer, current phone and private link before sending.');
+    if (!c?.isActive || !c.dropshipPortal || !/^\+[1-9]\d{6,14}$/.test(phone) || (consent===true && phone !== phoneNumber(expectedPhone))) throw new BadRequestException('Verify the active customer, current phone and private link before sending.');
+    const optIn = await tx.auditLog.findFirst({where:{organizationId,entityType:'customer',entityId:c.id,action:consentAction},orderBy:{createdAt:'desc'}});
+    const priorConsent = optIn?.metadata as {phoneDigest?:string;granted?:boolean}|undefined;
+    if (consent===true && priorConsent?.phoneDigest!==phoneDigest(phone) || consent===true && priorConsent?.granted!==true) {
+      await tx.auditLog.create({data:{organizationId,userId,action:consentAction,entityType:'customer',entityId:c.id,metadata:{phoneDigest:phoneDigest(phone),granted:true}}});
+    } else if (automatic && (priorConsent?.phoneDigest!==phoneDigest(phone)||priorConsent?.granted!==true)) return null;
     const previous = await tx.auditLog.findFirst({ where: { organizationId, entityType: 'invoice', entityId: id, action }, orderBy: { createdAt: 'desc' } });
     const previousStatus = statusOf(previous).state;
     if (previous && !['rejected','template_not_ready'].includes(previousStatus)) throw new BadRequestException('A notification was already accepted or attempted. Check WhatsApp before taking further action.');
     const log = await tx.auditLog.create({ data: { organizationId, userId, action, entityType: 'invoice', entityId: id, metadata: { state: 'pending' } } });
     return { logId: log.id, to: phone.slice(1), name: c.name.replace(/\s+/g,' ').trim().slice(0,150) || 'Customer', number: invoice.number.replace(/\s+/g,' ').trim().slice(0,150), code: shortCodeForHash(c.dropshipPortal.tokenHash) };
   });
+  if (!claimed) return {state:'consent_required'};
   let state = 'unknown';
   let messageId: string | undefined;
   try {

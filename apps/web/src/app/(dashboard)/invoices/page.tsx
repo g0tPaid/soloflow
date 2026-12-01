@@ -527,8 +527,9 @@ export default function InvoicesPage() {
                     qcApprovalState={invoice.qcApprovalState}
                     qcApprovalReason={invoice.qcApprovalReason}
                     qcApprovalDecidedAt={invoice.qcApprovalDecidedAt}
-                    onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval) => {
-                      const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}) };
+                    warehousePhone={invoice.customer?.phone}
+                    onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval, warehouseConsentPhone, skipWarehouseNotification) => {
+                      const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}), ...(warehouseConsentPhone ? { warehouseConsentPhone } : {}), ...(skipWarehouseNotification ? { skipWarehouseNotification } : {}) };
                       if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
                       fulfillmentMutation.mutate({ id: invoice.id, data });
                     }}
@@ -764,8 +765,9 @@ export default function InvoicesPage() {
                     }
                     history={invoice.fulfillmentEvents}
                     timeZone={timeZone}
-                    onStatusChange={(fulfillmentStatus, qcPhotos) => {
-                      const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}) };
+                    warehousePhone={invoice.customer?.phone}
+                    onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval, warehouseConsentPhone, skipWarehouseNotification) => {
+                      const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}), ...(warehouseConsentPhone ? { warehouseConsentPhone } : {}), ...(skipWarehouseNotification ? { skipWarehouseNotification } : {}) };
                       if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
                       fulfillmentMutation.mutate({ id: invoice.id, data });
                     }}

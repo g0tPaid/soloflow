@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Check, ChevronRight, LoaderCircle } from 'lucide-react';
 import {
   canEditInternationalTracking,
+  fulfillmentRank,
   canEditLocalTracking,
   formatFulfillmentHistoryLine,
   formatFulfillmentHistoryTimestamp,
@@ -48,7 +49,8 @@ type Props = {
   qcApprovalState?: 'PENDING' | 'APPROVED' | 'ISSUE' | null;
   qcApprovalReason?: string | null;
   qcApprovalDecidedAt?: string | null;
-  onStatusChange: (status: FulfillmentStatus | null, qcPhotos?: string[], requireQcApproval?: boolean) => void | Promise<unknown>;
+  warehousePhone?: string | null;
+  onStatusChange: (status: FulfillmentStatus | null, qcPhotos?: string[], requireQcApproval?: boolean, warehouseConsentPhone?: string, skipWarehouseNotification?: boolean) => void | Promise<unknown>;
   onTrackingSave: (tracking: TrackingSave) => void;
   warehouseNotification?: React.ReactNode;
   qcNotification?: React.ReactNode;
@@ -132,6 +134,7 @@ export function FulfillmentControls({
   onStatusChange,
   onTrackingSave,
   warehouseNotification,
+  warehousePhone,
   qcNotification,
   qcApprovalState, qcApprovalReason, qcApprovalDecidedAt,
 }: Props) {
@@ -141,8 +144,16 @@ export function FulfillmentControls({
   const [qcFiles, setQcFiles] = useState<File[]>([]);
   const [qcBusy, setQcBusy] = useState(false);
   const [qcError, setQcError] = useState('');
+  const [arrivalOpen,setArrivalOpen]=useState(false);
+  const [arrivalConsent,setArrivalConsent]=useState(false);
+  const [arrivalSkip,setArrivalSkip]=useState(false);
+  const verifiedPhone=(warehousePhone??'').replace(/[\\s()-]/g,'');
+  const validPhone=/^\\+[1-9]\\d{6,14}$/.test(verifiedPhone);
+  const crossingArrival=fulfillmentRank(status)<fulfillmentRank('WAREHOUSE_RECEIVED');
   function completeStage(value: FulfillmentStatus | null) {
+    if (value==='WAREHOUSE_RECEIVED' && crossingArrival && validPhone && invoiceStatus==='PAID') {setArrivalConsent(false);setArrivalSkip(false);setArrivalOpen(true);return;}
     if (value !== 'QC_COMPLETED') { void onStatusChange(value); return; }
+    setArrivalConsent(false);setArrivalSkip(false);
     setQcFiles([]); setQcError(''); setRequireApproval(Boolean(qcApprovalState)); setQcOpen(true);
   }
   async function saveQc(withPhotos: boolean) {
@@ -155,8 +166,8 @@ export function FulfillmentControls({
           if (photo.length > 550_000) throw new Error('A photo is too large after compression. Choose a smaller image.');
           photos.push(photo);
         }
-        if(requireApproval) await onStatusChange('QC_COMPLETED', photos, true); else await onStatusChange('QC_COMPLETED', photos);
-      } else { if(requireApproval) await onStatusChange('QC_COMPLETED', undefined, true); else await onStatusChange('QC_COMPLETED'); }
+        if(crossingArrival&&validPhone) await onStatusChange('QC_COMPLETED',photos,requireApproval||undefined,arrivalConsent?verifiedPhone:undefined,arrivalSkip||undefined); else if(requireApproval) await onStatusChange('QC_COMPLETED', photos, true); else await onStatusChange('QC_COMPLETED', photos);
+      } else { if(crossingArrival&&validPhone) await onStatusChange('QC_COMPLETED',undefined,requireApproval||undefined,arrivalConsent?verifiedPhone:undefined,arrivalSkip||undefined); else if(requireApproval) await onStatusChange('QC_COMPLETED', undefined, true); else await onStatusChange('QC_COMPLETED'); }
       setQcOpen(false); setQcFiles([]);
     } catch (e) { setQcError(e instanceof Error ? e.message : 'Could not save QC. Try again.'); }
     finally { setQcBusy(false); }
@@ -216,8 +227,10 @@ export function FulfillmentControls({
       {!qcApprovalState && status==='QC_COMPLETED' && invoiceStatus==='PAID' && <Button type="button" variant="outline" size="sm" disabled={disabled||saving} onClick={()=>{completeStage('QC_COMPLETED');setRequireApproval(true)}}>Request customer QC approval</Button>}
       {qcApprovalState && <div className="rounded-xl border p-3 space-y-1 text-xs"><strong>{qcApprovalState==='APPROVED'?'Customer QC approved':qcApprovalState==='ISSUE'?'QC issue reported — shipment on hold':'Awaiting customer QC approval — shipment on hold'}</strong>{qcApprovalReason&&<p className="whitespace-pre-wrap break-words">{qcApprovalReason}</p>}{qcApprovalDecidedAt&&<p className="text-muted-foreground">{formatFulfillmentHistoryTimestamp(qcApprovalDecidedAt,timeZone)}</p>}{status==='QC_COMPLETED'&&<Button type="button" size="sm" variant="outline" disabled={disabled||saving} onClick={()=>completeStage('QC_COMPLETED')}>Request new approval</Button>}</div>}
       {qcNotification}
+      {arrivalOpen && <section role="dialog" aria-label="Warehouse arrival" className="space-y-2 rounded-xl border p-3"><p className="text-sm font-semibold">Reached warehouse</p><div className="space-y-2 rounded-lg border p-2 text-xs"><p>Warehouse arrival sends an automatic WhatsApp update for customers with recorded consent.</p><label className="flex gap-2"><input type="checkbox" checked={arrivalConsent} disabled={arrivalSkip} onChange={e=>setArrivalConsent(e.target.checked)}/> I verified {verifiedPhone} belongs to the customer and they agree to WhatsApp order updates.</label><label className="flex gap-2"><input type="checkbox" checked={arrivalSkip} onChange={e=>{setArrivalSkip(e.target.checked);setArrivalConsent(false)}}/> Complete without sending WhatsApp</label></div><div className="flex gap-2"><Button size="sm" type="button" disabled={saving} onClick={()=>{setArrivalOpen(false);void onStatusChange('WAREHOUSE_RECEIVED',undefined,undefined,arrivalConsent?verifiedPhone:undefined,arrivalSkip||undefined)}}>Complete warehouse arrival</Button><Button size="sm" type="button" variant="ghost" onClick={()=>setArrivalOpen(false)}>Cancel</Button></div></section>}
       {qcOpen && <section role="dialog" aria-label="Complete QC" className="space-y-3 rounded-xl border border-primary/30 bg-background p-3 shadow-md">
         <div><p className="text-sm font-semibold">QC completed</p><p className="text-xs text-muted-foreground">Upload up to 25 QC photos for this invoice, or complete QC without photos. Uploading replaces previous QC photos for this invoice.</p></div>
+        {crossingArrival&&validPhone&&invoiceStatus==='PAID'&&<div className="space-y-2 rounded-lg border p-2 text-xs"><p>Warehouse arrival sends an automatic WhatsApp update for customers with recorded consent.</p><label className="flex gap-2"><input type="checkbox" checked={arrivalConsent} disabled={arrivalSkip} onChange={e=>setArrivalConsent(e.target.checked)}/> I verified {verifiedPhone} belongs to the customer and they agree to WhatsApp order updates.</label><label className="flex gap-2"><input type="checkbox" checked={arrivalSkip} onChange={e=>{setArrivalSkip(e.target.checked);setArrivalConsent(false)}}/> Complete without sending WhatsApp</label></div>}
         <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={requireApproval} disabled={Boolean(qcApprovalState)||invoiceStatus!=='PAID'||qcBusy||saving} onChange={e=>setRequireApproval(e.target.checked)}/> Require customer approval before shipment</label>
         <Label htmlFor={idPrefix+'-qc-photos'}>QC photos ({qcFiles.length}/25)</Label>
         <Input id={idPrefix+'-qc-photos'} type="file" accept="image/*" multiple disabled={qcBusy||saving} onChange={event=>{

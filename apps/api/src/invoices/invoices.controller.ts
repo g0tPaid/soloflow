@@ -131,7 +131,8 @@ export class InvoicesController {
     @Headers(TENANT_HEADER) orgId: string,
     @Param('id') id: string,
     @Body() dto: UpdateInvoiceDto,
+    @Req() req: {user:{sub:string}},
   ) {
-    return this.invoicesService.update(orgId, id, dto);
+    return this.invoicesService.update(orgId, id, dto, req.user.sub);
   }
 }
