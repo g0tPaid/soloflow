@@ -9,4 +9,4 @@ QC photos: {{3}} images
 
 Please review and approve your order before shipment.
 
-Samples: John Smith, INV-1005, 24. Buttons in order: URL View QC photos https://sourcing.center/c/{{1}}, quick reply Approve shipment, quick reply Report an issue. No automatic sends. Customer can reply directly to the original QC template to supply issue details.
+Samples: John Smith, INV-1005, 24. Buttons in order: URL View QC photos https://sourcing.center/c/{{1}}, quick reply Approve shipment. No automatic sends. Customers report issues via the private dashboard. Previously issued issue buttons remain handled for compatibility.

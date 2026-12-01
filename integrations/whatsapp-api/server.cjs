@@ -149,12 +149,12 @@ async function qcApproval(x,reply){
     schema=r.ok&&Array.isArray(j.data)&&j.data.find(t=>{
       if(t.name!==qcTemplate||t.language!=='en'||t.status!=='APPROVED'||t.category!=='UTILITY'||!Array.isArray(t.components))return false;
       const body=t.components.find(c=>c.type==='BODY'),buttons=t.components.find(c=>c.type==='BUTTONS')?.buttons;
-      return body?.text===qcBody&&!t.components.some(c=>c.type==='HEADER')&&buttons?.length===3&&buttons[0].type==='URL'&&buttons[0].url==='https://sourcing.center/c/{{1}}'&&buttons[0].text==='View QC photos'&&buttons[1].type==='QUICK_REPLY'&&buttons[1].text==='Approve shipment'&&buttons[2].type==='QUICK_REPLY'&&buttons[2].text==='Report an issue';
+      return body?.text===qcBody&&!t.components.some(c=>c.type==='HEADER')&&buttons?.length===2&&buttons[0].type==='URL'&&buttons[0].url==='https://sourcing.center/c/{{1}}'&&buttons[0].text==='View QC photos'&&buttons[1].type==='QUICK_REPLY'&&buttons[1].text==='Approve shipment';
     });
     if(!schema)return reply(409,{state:'template_not_ready'});
   }catch{return reply(409,{state:'template_not_ready'});}
   try{
-    const components=[{type:'body',parameters:[x.name,x.number,String(x.count)].map(text=>({type:'text',text}))},{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:x.code}]},{type:'button',sub_type:'quick_reply',index:'1',parameters:[{type:'payload',payload:'qc:a:'+x.actionId}]},{type:'button',sub_type:'quick_reply',index:'2',parameters:[{type:'payload',payload:'qc:i:'+x.actionId}]}];
+    const components=[{type:'body',parameters:[x.name,x.number,String(x.count)].map(text=>({type:'text',text}))},{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:x.code}]},{type:'button',sub_type:'quick_reply',index:'1',parameters:[{type:'payload',payload:'qc:a:'+x.actionId}]}];
     const r=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:x.to,type:'template',template:{name:qcTemplate,language:{code:'en'},components}}),signal:AbortSignal.timeout(12000)});
     const j=await r.json();
     if(r.ok&&j.messages?.[0]?.id)return reply(200,{accepted:true,message_id:j.messages[0].id});
