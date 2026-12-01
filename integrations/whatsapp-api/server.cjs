@@ -80,20 +80,57 @@ async function sendServiceMessage(to,message){
 }
 
 const warehouseTemplate='soloflow_warehouse_arrival_v1';
+const warehouseImageTemplate='soloflow_warehouse_arrival_v2';
+const warehouseImage='https://sourcing.center/whatsapp-media/warehouse.jpg';
 const warehouseBody='Hello {{1}}, the products for invoice {{2}} have arrived at our warehouse. Open your dashboard to view your order status.';
+async function warehouseSchema(auth){
+  for(const name of [warehouseImageTemplate,warehouseTemplate]){
+    const q=new URLSearchParams({name,fields:'name,language,status,category,components',limit:'20'});
+    const res=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_WABA_ID+'/message_templates?'+q,{headers:auth,signal:AbortSignal.timeout(5000)});
+    if(!res.ok)continue;
+    const j=await res.json();
+    for(const t of Array.isArray(j.data)?j.data:[]){
+      if(t.name!==name||t.language!=='en'||t.status!=='APPROVED'||t.category!=='UTILITY'||!Array.isArray(t.components))continue;
+      const body=t.components.find(c=>c.type==='BODY'),header=t.components.find(c=>c.type==='HEADER'),buttons=t.components.find(c=>c.type==='BUTTONS');
+      if(body?.text!==warehouseBody||buttons?.buttons?.length!==1||buttons.buttons[0].type!=='URL'||buttons.buttons[0].url!=='https://sourcing.center/c/{{1}}')continue;
+      if(t.components.some(c=>!['BODY','HEADER','FOOTER','BUTTONS'].includes(c.type)))continue;
+      if(header&&header.format!=='IMAGE')continue;
+      if(name===warehouseImageTemplate&&!header)continue;
+      return {name:t.name,language:t.language,image:header?.format==='IMAGE'};
+    }
+  }
+  return null;
+}
+async function warehouseImageReady(){
+  try{
+    const r=await fetch(warehouseImage,{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(3500)});
+    return r.ok&&/^image\/jpeg(?:;|$)/i.test(r.headers.get('content-type')||'');
+  }catch{return false;}
+}
+// Read-only startup check: never send a customer message to verify deployment.
+(async()=>{
+  try{
+    if(!E.WHATSAPP_WABA_ID||!E.WHATSAPP_ACCESS_TOKEN)return;
+    const schema=await warehouseSchema({Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN});
+    console.log('WAREHOUSE_TEMPLATE_READY '+JSON.stringify({approved:!!schema,template:schema?.name,header:schema?(schema.image?'IMAGE':'NONE'):null,imageReady:await warehouseImageReady()}));
+  }catch{console.warn('WAREHOUSE_TEMPLATE_READY check unavailable');}
+})();
 async function warehouseArrival(x,reply){
   if(!/^[1-9]\d{6,14}$/.test(x.to||'')||typeof x.name!=='string'||!x.name.trim()||x.name.length>150||typeof x.number!=='string'||!x.number.trim()||x.number.length>150||!/^[A-Za-z0-9_-]{22}$/.test(x.code||''))return reply(422,{state:'rejected'});
   if(!E.WHATSAPP_WABA_ID||!E.WHATSAPP_PHONE_NUMBER_ID||!E.WHATSAPP_ACCESS_TOKEN)return reply(409,{state:'template_not_ready'});
   const auth={Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN};
+  let schema;
   try{
-    const q=new URLSearchParams({name:warehouseTemplate,fields:'name,language,status,category,components',limit:'20'});
-    const res=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_WABA_ID+'/message_templates?'+q,{headers:auth,signal:AbortSignal.timeout(6000)});
-    const j=await res.json();
-    const approved=res.ok&&j.data?.some(t=>t.name===warehouseTemplate&&t.language==='en'&&t.status==='APPROVED'&&t.category==='UTILITY'&&t.components?.some(c=>c.type==='BODY'&&c.text===warehouseBody)&&t.components?.some(c=>c.type==='BUTTONS'&&c.buttons?.length===1&&c.buttons[0].type==='URL'&&c.buttons[0].url==='https://sourcing.center/c/{{1}}'));
-    if(!approved)return reply(409,{state:'template_not_ready'});
+    schema=await warehouseSchema(auth);
+    if(!schema||(schema.image&&!(await warehouseImageReady())))return reply(409,{state:'template_not_ready'});
   }catch{return reply(409,{state:'template_not_ready'});}
+  const components=[
+    ...(schema.image?[{type:'header',parameters:[{type:'image',image:{link:warehouseImage}}]}]:[]),
+    {type:'body',parameters:[{type:'text',text:x.name},{type:'text',text:x.number}]},
+    {type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:x.code}]}
+  ];
   try{
-    const r=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:x.to,type:'template',template:{name:warehouseTemplate,language:{code:'en'},components:[{type:'body',parameters:[{type:'text',text:x.name},{type:'text',text:x.number}]},{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:x.code}]}]}}),signal:AbortSignal.timeout(15000)});
+    const r=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:x.to,type:'template',template:{name:schema.name,language:{code:schema.language},components}}),signal:AbortSignal.timeout(12000)});
     const j=await r.json();
     if(r.ok&&j.messages?.[0]?.id)return reply(200,{accepted:true,message_id:j.messages[0].id});
     if(r.status>=400&&r.status<500&&j.error)return reply(422,{state:'rejected'});
