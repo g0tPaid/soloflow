@@ -93,7 +93,7 @@ async function warehouseSchema(auth){
     for(const t of Array.isArray(j.data)?j.data:[]){
       if(t.name!==name||!['en','en_US','en_GB'].includes(t.language)||t.status!=='APPROVED'||t.category!=='UTILITY'||!Array.isArray(t.components))continue;
       const body=t.components.find(c=>c.type==='BODY'),header=t.components.find(c=>c.type==='HEADER'),buttons=t.components.find(c=>c.type==='BUTTONS');
-      if(typeof body?.text!=='string'||body.text.replace(/\\s+/g,' ').trim()!==warehouseBody||buttons?.buttons?.length!==1||buttons.buttons[0].type!=='URL'||buttons.buttons[0].url!=='https://sourcing.center/c/{{1}}')continue;
+      if(typeof body?.text!=='string'||body.text.replace(/\\s+/g,' ').trim()!==warehouseBody||buttons?.buttons?.length!==1||buttons.buttons[0].type!=='URL'||!['https://sourcing.center/c/{{1}}','https://sourcing.center/c/%7B%7B1%7D%7D{{1}}'].includes(buttons.buttons[0].url))continue;
       if(t.components.some(c=>!['BODY','HEADER','FOOTER','BUTTONS'].includes(c.type)))continue;
       if(header&&header.format!=='IMAGE')continue;
       if(name===warehouseImageTemplate&&!header)continue;
