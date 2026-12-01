@@ -27,7 +27,7 @@ export function WarehouseNotificationButton({ invoiceId, organizationId, disable
     {confirmPhone?<div className="space-y-2 rounded-lg border bg-background p-2 text-xs">
       <p>Send warehouse arrival update to <strong>{confirmPhone}</strong> with their private dashboard link? WhatsApp charges may apply.</p>
       <label className="flex gap-2"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I verified this is the customer's number and they agreed to WhatsApp updates.</label>
-      <div className="flex gap-2"><Button size="sm" type="button" disabled={!eligible||!consent||status.data?.phone!==confirmPhone} onClick={()=>send.mutate(confirmPhone)}>Send notification</Button><Button size="sm" type="button" variant="ghost" onClick={()=>{setConfirming(false);setConsent(false)}}>Cancel</Button></div>
+      <div className="flex gap-2"><Button size="sm" type="button" disabled={!eligible||!consent||status.data?.phone!==confirmPhone} onClick={()=>send.mutate(confirmPhone)}>Send notification</Button><Button size="sm" type="button" variant="ghost" onClick={()=>{setConfirmPhone('');setConsent(false)}}>Cancel</Button></div>
     </div>:null}
   </div>;
 }
