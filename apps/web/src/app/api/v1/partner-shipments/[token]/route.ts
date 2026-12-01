@@ -138,10 +138,10 @@ function detail(label: string, value: string | null) {
 type PortalQuote = {
   number: string; issueDate: string; validUntil: string | null; status: string; currency: string;
   subtotal: string; shipping: string; discount: string; taxAmount: string; total: string;
-  items: Omit<Item, 'imageUrl'>[];
+  items: (Omit<Item, 'imageUrl'> & { imageUrl?: string | null })[];
 };
 
-function quoteSection(quotes: PortalQuote[]) {
+function quoteSection(quotes: PortalQuote[], deferred = false) {
   const labels: Record<string, string> = { DRAFT: 'Draft quotation', SENT: 'Awaiting response', ACCEPTED: 'Accepted', REJECTED: 'Declined', EXPIRED: 'Expired', CANCELLED: 'Cancelled', CONVERTED: 'Converted to invoice' };
   const issued = quotes.filter(quote => Object.prototype.hasOwnProperty.call(labels, quote.status));
   if (!issued.length) return '';
@@ -149,14 +149,18 @@ function quoteSection(quotes: PortalQuote[]) {
     issued.map(quote => {
       const price = (value: string) => money(value, quote.currency);
       const status = quote.status === 'SENT' && quote.validUntil && Date.parse(quote.validUntil) < Date.now() ? 'Expired' : labels[quote.status];
-      return '<article class="wallet-order"><header><div><p class="eyebrow">Quotation</p><h2>' + escapeHtml(quote.number) +
+      return '<article class="wallet-order quote-card"><header><div><p class="eyebrow">Quotation</p><h2>' + escapeHtml(quote.number) +
         '</h2><p class="wallet-date">Quoted on ' + escapeHtml(quote.issueDate.slice(0, 10)) + '</p></div><span class="badge' +
         (['DRAFT', 'SENT'].includes(quote.status) ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header><dl class="totals">' +
-        detail('Quote total', price(quote.total)) + '</dl><details><summary>View quotation details</summary><dl class="details">' +
-        detail('Valid until', quote.validUntil ? quote.validUntil.slice(0, 10) : null) + '</dl><ul aria-label="Quoted products">' +
-        quote.items.map(item => '<li><div><strong>' + escapeHtml(item.name || item.description) + '</strong><p>' +
-          escapeHtml(item.name ? item.description : '') + '</p><small>Qty ' + escapeHtml(item.quantity) + ' × ' +
-          escapeHtml(price(item.unitPrice)) + '</small></div><strong>' + escapeHtml(price(item.amount)) + '</strong></li>').join('') +
+        detail('Quote total', price(quote.total)) + '</dl><details class="wallet-details quote-details" data-order="quote:' + escapeHtml(quote.number) + '" open><summary><span>View quotation details · ' + quote.items.length + (quote.items.length === 1 ? ' item' : ' items') + '</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' + (quote.validUntil ? '<dl class="details">' + detail('Valid until', quote.validUntil.slice(0, 10)) + '</dl>' : '') + '<ul aria-label="Quoted products" class="quote-products">' + (quote.items.length ? '' : '<li class="quote-empty">No products listed.</li>') + ' ' +
+        quote.items.map(item => {
+          const title = item.name || item.description || 'Product';
+          const image = deferred && item.imageUrl?.startsWith('data:') ? null : imageUrl(item.imageUrl ?? null);
+          const thumb = image ? '<a class="quote-thumb" href="' + escapeHtml(image.startsWith('data:') ? '#' : image) + '"' + (image.startsWith('data:') ? ' aria-hidden="true" tabindex="-1"' : ' target="_blank" rel="noopener noreferrer"') + '><img src="' + escapeHtml(image) + '" alt="' + escapeHtml(title) + '" width="64" height="64" loading="lazy" decoding="async" referrerpolicy="no-referrer"></a>' : '<span class="quote-thumb quote-placeholder" aria-hidden="true">' + (deferred ? '…' : '—') + '</span>';
+          return '<li>' + thumb + '<div class="quote-product-info"><strong>' + escapeHtml(title) + '</strong>' +
+            (item.name && item.description && item.name !== item.description ? '<p>' + escapeHtml(item.description) + '</p>' : '') +
+            '<small>Qty ' + escapeHtml(item.quantity) + ' × ' + escapeHtml(price(item.unitPrice)) + '</small></div><strong class="quote-line-total">' + escapeHtml(price(item.amount)) + '</strong></li>';
+        }).join('') +
         '</ul><dl class="totals">' + detail('Products', price(quote.subtotal)) + detail('Shipping', price(quote.shipping)) +
         (Number(quote.discount) > 0 ? detail('Discount', price(quote.discount)) : '') +
         (Number(quote.taxAmount) > 0 ? detail('Tax', price(quote.taxAmount)) : '') + detail('Total', price(quote.total)) +
@@ -689,6 +693,8 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
 @media(prefers-reduced-transparency:reduce){.wallet-overview>div,.shipments .wallet-order,.wallet-actions a,.wallet-copy{backdrop-filter:none;-webkit-backdrop-filter:none}}
 /* Compact, centered customer order cards and a readable animated timeline. */
 .shipments .wallet-order header{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;padding:3px 0 12px}
+/* Quotation rows always reserve the same three columns, even without a photo. */
+.shipments article.quote-card ul.quote-products{list-style:none;padding:0;margin:0}.shipments article.quote-card ul.quote-products li{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;min-width:0}.quote-card .quote-thumb{width:64px;height:64px;display:grid;place-items:center;overflow:hidden;border-radius:10px;background:#f2f2f4;color:#888;text-decoration:none}.quote-card .quote-thumb img{width:100%;height:100%;object-fit:contain;border-radius:10px}.quote-card .quote-product-info{min-width:0;overflow-wrap:anywhere;text-align:left}.quote-card .quote-product-info strong{display:block;font-size:13px}.quote-card .quote-product-info p,.quote-card .quote-product-info small{display:block;margin:3px 0 0;font-size:11px;line-height:1.35}.quote-card .quote-line-total{white-space:nowrap;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}.shipments article.quote-card ul.quote-products li.quote-empty{display:block;text-align:center;color:#777}.quote-card .quote-details>summary{font-size:13px}.quote-card .quote-details>.totals{margin-top:8px}@media(max-width:380px){.shipments article.quote-card ul.quote-products li{grid-template-columns:50px minmax(0,1fr) auto;gap:7px}.quote-card .quote-thumb{width:50px;height:50px}.quote-card .quote-line-total{font-size:12px}}
 .shipments .wallet-order header>div{width:100%;min-width:0}.shipments .wallet-order header .eyebrow{font-size:11px;overflow-wrap:anywhere}.shipments .wallet-order header h2{font-size:clamp(20px,5vw,26px);letter-spacing:-.025em;line-height:1.2}.shipments .wallet-order header .wallet-date{font-size:12px;margin-top:5px}.shipments .wallet-order header .badge{max-width:100%;text-align:center;white-space:normal}
 .wallet-overview>div{text-align:center}
 .wallet-product-preview{padding:10px 12px;margin:0 0 10px;border:1px solid #e7e7ec;background:#fafafb;border-radius:13px}.wallet-product-caption{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12px}.wallet-product-caption strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#30323b}.wallet-product-caption span{flex:none;color:#696b74;font-size:11px}.wallet-product-thumbs{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap}.wallet-product-thumbs figure{width:clamp(48px,15vw,76px);aspect-ratio:1;margin:0;border:1px solid #e4e5e9;border-radius:11px;overflow:hidden;background:#fff;display:grid;place-items:center}.wallet-product-thumbs img{width:100%;height:100%;border-radius:0;object-fit:contain;background:#fff}.wallet-product-more{display:grid;place-items:center;min-width:34px;height:34px;border-radius:50%;background:#ededf0;font-weight:650;font-size:12px;color:#555863}.wallet-product-loading{font-size:11px;color:#696b74}
@@ -803,7 +809,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     data.shipments = data.shipments.sort((a, b) =>
       dateValue(b.issueDate) - dateValue(a.issueDate) || dateValue(b.createdAt) - dateValue(a.createdAt));
     const inlineImages = data.shipments.some(shipment => shipment.items.some(item => item.imageUrl?.startsWith('data:'))) ||
-      (data.stock ?? []).some(row => row.imageUrl?.startsWith('data:'));
+      (data.stock ?? []).some(row => row.imageUrl?.startsWith('data:')) ||
+      (data.quotes ?? []).some(quote => quote.items.some(item => item.imageUrl?.startsWith('data:')));
     const deferred = !enriched && (hasStaffIntegration(data.sourceCustomer) || inlineImages || data.imagesDeferred === true);
     const live = deferred ? [] : await loadLiveStaffOrders(data.sourceCustomer);
     const history = mergeStaffOrders(data.shipments, data.importedShipments ?? [], live ?? []);
@@ -835,7 +842,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       : null;
     const nav = '<nav aria-label="Shipment layout"><a aria-current="' + (view === 'list') + '" href="' + href('list') +
       '">List</a><a aria-current="' + (view === 'grid') + '" href="' + href('grid') + '">Grid</a></nav>';
-    const quotations = paymentOnly ? '' : quoteSection(data.quotes ?? []);
+    const quotations = paymentOnly ? '' : quoteSection(data.quotes ?? [], deferred);
     const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
       .filter(entry => paymentOnly ? invoiceBalance(entry.shipment)?.paid === (filter === 'paid') : !activeOnly || walletState(entry.shipment).active)
       .map((entry, index) => shipmentCard(entry.shipment, entry.photos, deferred, index, Boolean(data.sourceCustomer))).join('');
