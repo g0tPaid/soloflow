@@ -3,6 +3,8 @@ import { shipmentProgress, shipmentProgressLabel, isCustomerTier, CUSTOMER_TIER_
 import { getServerApiBaseUrl } from '@/lib/server-api-url';
 import { resolveCountry } from '@/lib/countries';
 import { stageArtData } from './stage-art-data';
+import { sanitizePortalInvoice } from '@/lib/print-pdf/portal-invoice-data';
+import { publicInvoiceDownloadUrl } from '@/lib/public-invoice-download-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -250,19 +252,6 @@ function invoiceDownloadEligible(shipment: Shipment) {
   return typeof shipment.number === 'string' && shipment.number.trim().length > 0 && shipment.number.length <= 250;
 }
 
-// Only render embedded images or images hosted by our existing invoice origin.
-// Never allow a public PDF request to trigger arbitrary server-side URL fetching.
-function portalPdfImage(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  if (/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 6000000) return value;
-  if (/^\/uploads\/[\w./%+-]+$/.test(value) && !value.includes('..') && !/%(?:2e|2f|5c)/i.test(value)) return value;
-  try {
-    const u = new URL(value);
-    if (u.origin === 'https://soloflow.practicalthings.store' && /^\/uploads\/[\w./%+-]+$/.test(u.pathname) && !/%(?:2e|2f|5c)/i.test(u.pathname)) return u.href;
-  } catch { /* not an approved image */ }
-  return undefined;
-}
-
 async function invoiceDownload(token: string, number: string) {
   const response = await fetch(getServerApiBaseUrl() + '/dropship-portal/invoice-download', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -270,20 +259,14 @@ async function invoiceDownload(token: string, number: string) {
     signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) return new Response(null, { status: response.status === 404 ? 404 : 503, headers });
-  const { invoice, org } = await response.json() as { invoice: import('@/lib/api').Invoice; org: import('@/lib/api').Organization };
+  const { invoice, org, officialToken } = await response.json() as { invoice: import('@/lib/api').Invoice; org: import('@/lib/api').Organization; officialToken?: string };
   if (!invoice || invoice.number !== number || !org || invoice.organizationId !== org.id) return new Response(null, { status: 404, headers });
-  const branding = org.settings?.branding;
-  if (branding && typeof branding === 'object' && !Array.isArray(branding)) {
-    const safe = { ...branding } as Record<string, unknown>;
-    for (const key of ['invoiceSignature','invoiceOffer1','invoiceOffer2','invoiceOffer3','invoiceOffer4','invoiceBanner']) safe[key] = portalPdfImage(safe[key]);
-    if (org.settings) org.settings.branding = safe as typeof org.settings.branding;
-  }
-  org.logo = portalPdfImage(org.logo) ?? null;
-  invoice.items = (invoice.items ?? []).map(item => ({ ...item, imageUrl: portalPdfImage(item.imageUrl) ?? null, product: undefined }));
+  if (!officialToken || !/^p1_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(officialToken)) return new Response(null, { status: 503, headers });
+  sanitizePortalInvoice(invoice, org);
   const [{ renderToBuffer }, { buildPdfDocument }] = await Promise.all([
     import('@react-pdf/renderer'), import('@/lib/print-pdf/pdf-documents'),
   ]);
-  const pdf = await renderToBuffer(buildPdfDocument({ type: 'invoices', invoice, org }, 'https://soloflow.practicalthings.store'));
+  const pdf = await renderToBuffer(buildPdfDocument({ type: 'invoices', invoice, org }, 'https://soloflow.practicalthings.store', 5, undefined, publicInvoiceDownloadUrl(officialToken)));
   const filename = 'Invoice-' + number.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100) + '.pdf';
   return new Response(new Uint8Array(pdf), { headers: {
     ...headers, 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="' + filename + '"',

@@ -4,6 +4,7 @@ import { hashPortalToken, newPortalLink, tokenForNonce, shortCodeForHash, hashPr
 import { DROPSHIPPING_PARTNER_INVOICE_FIELD, FULFILLMENT_STATUS_VALUES, INTERNATIONAL_TRACKING_STATUS, customerTierFromFields } from '@flowbooks/shared';
 import { mergeImportedShipments, parsePartnerShipments, type ImportedShipment } from './dropship-shipment-import';
 import { PrismaService } from '../prisma/prisma.service';
+import { createPortalInvoiceToken, portalInvoiceClaims, verifyPortalInvoiceToken } from './portal-invoice-token';
 
 function partnerInvoices(organizationId: string, customerId: string, includeInactive = false): Prisma.InvoiceWhereInput {
   return {
@@ -203,13 +204,29 @@ export class DropshipPortalService {
   async invoiceDownload(token: unknown, number: unknown) {
     if (typeof number !== 'string' || !number.trim() || number.length > 250) throw new NotFoundException();
     const tokenHash = await this.resolveTokenHash(token);
+    return this.invoiceDocument(tokenHash, number);
+  }
+
+  async officialInvoice(token: unknown) {
+    const claims = portalInvoiceClaims(token);
+    if (!claims) throw new NotFoundException();
+    const record = await this.prisma.invoice.findFirst({
+      where: { id: claims.id, vendorId: null, customer: { isActive: true } },
+      select: { number: true, customer: { select: { dropshipPortal: { select: { tokenHash: true } } } } },
+    });
+    const tokenHash = record?.customer?.dropshipPortal?.tokenHash;
+    if (!record || !tokenHash || !verifyPortalInvoiceToken(token, tokenHash)) throw new NotFoundException();
+    return this.invoiceDocument(tokenHash, record.number, claims.id);
+  }
+
+  private async invoiceDocument(tokenHash: string, number: string, invoiceId?: string) {
     const portal = await this.prisma.dropshipPortal.findFirst({
       where: { tokenHash, customer: { isActive: true } },
       select: { customer: { select: { id: true, organizationId: true } } },
     });
     if (!portal) throw new NotFoundException();
     const invoice = await this.prisma.invoice.findFirst({
-      where: { number, vendorId: null, customerId: portal.customer.id,
+      where: { number, ...(invoiceId ? { id: invoiceId } : {}), vendorId: null, customerId: portal.customer.id,
         organizationId: portal.customer.organizationId, customer: { isActive: true, dropshipPortal: { tokenHash } } },
       select: {
         id: true, organizationId: true, customerId: true, number: true, status: true,
@@ -217,6 +234,7 @@ export class DropshipPortalService {
         subtotal: true, shipping: true, discount: true, taxAmount: true, taxRate: true, total: true, amountPaid: true,
         shippingMethod: true, shippingTerms: true, shippingFromCountry: true, shippingToCountry: true,
         partnerOrderNumber: true, endRecipientName: true, endRecipientAddress: true, shipmentContact: true,
+        shipmentCarrier: true, shipmentWeightKg: true, internationalTrackingNumber: true,
         customer: { select: { id: true, name: true, taxId: true, address: true, isDropshipper: true, dropshipperNumber: true, dropshipperPrefix: true } },
         items: { orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, description: true, quantity: true, unitPrice: true, amount: true, taxRate: true, imageUrl: true } },
         organization: { select: { id: true, name: true, slug: true, logo: true, settings: { select: { branding: true, currency: true, timezone: true } } } },
@@ -230,11 +248,11 @@ export class DropshipPortalService {
       ? Object.fromEntries(['tagline', 'address', 'phone', 'email', 'website', 'trn', 'invoiceSignature', 'showInvoiceLogo', 'invoiceAccent', 'invoiceOffer1', 'invoiceOffer2', 'invoiceOffer3', 'invoiceOffer4', 'invoiceBanner'].map(key => [key, raw[key]]))
       : {};
     const contact = shipmentContact && typeof shipmentContact === 'object' && !Array.isArray(shipmentContact)
-      ? Object.fromEntries(['addressLine2', 'city', 'region', 'postcode', 'country'].filter(key => typeof shipmentContact[key] === 'string').map(key => [key, shipmentContact[key]]))
+      ? Object.fromEntries(['addressLine2', 'city', 'region', 'postcode', 'country', 'phone'].filter(key => typeof shipmentContact[key] === 'string').map(key => [key, shipmentContact[key]]))
       : null;
     // Do not expose supplier costs, internal notes, or arbitrary custom fields.
     const notes = ['DRAFT', 'CANCELLED', 'VOID'].includes(document.status) ? 'Invoice status: ' + document.status : undefined;
-    return { invoice: { ...document, shipmentContact: contact, notes }, org: { ...organization, settings: settings ? { currency: settings.currency, timezone: settings.timezone, branding } : undefined } };
+    return { officialToken: invoiceId ? undefined : createPortalInvoiceToken(document.id, tokenHash), invoice: { ...document, shipmentContact: contact, notes }, org: { ...organization, settings: settings ? { currency: settings.currency, timezone: settings.timezone, branding } : undefined } };
   }
 
   async qcPhoto(token: unknown, photoId: unknown) {

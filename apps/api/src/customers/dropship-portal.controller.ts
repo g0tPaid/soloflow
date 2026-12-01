@@ -23,6 +23,14 @@ export class DropshipPortalController {
     return this.portals.invoiceDownload(token, number);
   }
 
+  @Post('official-invoice')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Robots-Tag', 'noindex, nofollow')
+  officialInvoice(@Body('token') token: unknown) {
+    return this.portals.officialInvoice(token);
+  }
+
   @Post('qc-photo')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
