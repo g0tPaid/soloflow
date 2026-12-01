@@ -25,6 +25,7 @@ import { CancelOrderButton } from '@/components/invoices/cancel-order-button';
 import { DownloadInvoicePdfButton } from '@/components/invoices/download-invoice-pdf-button';
 import { DropshipPortalControls } from '@/components/customers/dropship-portal-controls';
 import { WarehouseNotificationButton } from '@/components/invoices/warehouse-notification-button';
+import { WarehouseLabelButton } from '@/components/invoices/warehouse-label-button';
 import { ShareInvoiceWhatsAppButton } from '@/components/invoices/share-invoice-whatsapp-button';
 import { RecordPaymentDialog } from '@/components/invoices/record-payment-dialog';
 import { Button } from '@/components/ui/button';
@@ -303,6 +304,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                   {converting ? 'Converting…' : 'Convert to quote'}
                 </Button>
               )}
+              <WarehouseLabelButton key={invoice.id} invoice={invoice} initialOpen={searchParams.get('warehouseLabel')==='1'} />
               <CancelOrderButton invoice={invoice} organizationId={organizationId} />
               {convertError && (
                 <p className="text-sm text-destructive sm:text-right">{convertError}</p>

@@ -673,6 +673,11 @@ export default function InvoicesPage() {
                           version={version}
                         />
                       )}
+                      {invoice.customerId && !invoice.vendorId && invoice.status!=='VOID' && invoice.status!=='CANCELLED' && (
+                        <Button asChild type="button" variant="outline" size="sm" className="flex-1 sm:flex-none">
+                          <Link href={'/invoices/'+encodeURIComponent(invoice.id)+'?warehouseLabel=1'} onClick={e=>e.stopPropagation()}>QR label</Link>
+                        </Button>
+                      )}
                       {invoice.customerId && (
                         <Button
                           type="button"
