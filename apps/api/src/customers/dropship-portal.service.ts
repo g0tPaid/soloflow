@@ -342,7 +342,8 @@ export class DropshipPortalService {
       complete && scope === 'all' ? this.prisma.quote.findMany({
         where: {
           organizationId: customer.organizationId, customerId: customer.id,
-          status: { in: ['SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'CONVERTED'] },
+          // Include saved draft quotations in the complete customer dashboard.
+          status: { in: ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'CONVERTED'] },
           customer: { isActive: true, dropshipPortal: { tokenHash } },
         },
         orderBy: [{ issueDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],

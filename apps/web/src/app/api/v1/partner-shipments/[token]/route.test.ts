@@ -91,18 +91,18 @@ describe('private partner shipment view', () => {
     }
   });
 
-  it('shows issued quotes separately from orders and escapes quote content', async () => {
+  it('shows saved and issued quotes separately from orders and escapes quote content', async () => {
     const quote = { number: 'QUO-123', status: 'SENT', issueDate: '2026-11-29T00:00:00Z', validUntil: null,
       currency: 'USD', subtotal: '10', shipping: '5', discount: '0', taxAmount: '0', total: '15',
       items: [{ name: '<Product>', description: 'Blue', quantity: '2', unitPrice: '5', amount: '10' }] };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
-      partner: 'Buyer', hasMore: false, shipments: [], quotes: [quote, { ...quote, number: 'DRAFT-SECRET', status: 'DRAFT' }],
+      partner: 'Buyer', hasMore: false, shipments: [], quotes: [quote, { ...quote, number: 'QUO-DRAFT', status: 'DRAFT' }],
     })));
     const response = await GET(new Request(path), params);
     const html = await response.text();
     expect(response.status).toBe(200);
-    for (const value of ['Quotations (1)', 'QUO-123', 'Awaiting response', 'Quoted on 2026-11-29', 'USD', '15.00', '&lt;Product&gt;', '0 orders']) expect(html).toContain(value);
-    expect(html).not.toContain('DRAFT-SECRET');
+    for (const value of ['Quotations (2)', 'QUO-123', 'QUO-DRAFT', 'Draft quotation', 'Awaiting response', 'Quoted on 2026-11-29', 'USD', '15.00', '&lt;Product&gt;', '0 orders']) expect(html).toContain(value);
+    expect(html).not.toContain('Awaiting your first order');
     expect(html).not.toContain('<Product>');
   });
 
@@ -214,9 +214,9 @@ describe('private partner shipment view', () => {
   it('renders all orders, actual early stages and inactive status without pagination', async () => {
     const shipments = Array.from({ length: 45 }, (_, index) => ({
       number: 'INV-' + index, partnerOrderNumber: 'ORDER-' + index,
-      status: index === 44 ? 'CANCELLED' : 'SENT', awaiting: true,
+      status: index === 44 ? 'CANCELLED' : index === 0 ? 'PAID' : 'SENT', awaiting: index !== 0,
       fulfillmentStatus: index === 0 ? 'QC_COMPLETED' : null,
-      currency: 'USD', subtotal: '0', shipping: '0', total: '0', discount: '0', taxAmount: '0', items: [],
+      currency: 'USD', subtotal: '25', shipping: '0', total: '25', amountPaid: index === 0 ? '25' : '0', discount: '0', taxAmount: '0', items: [],
     }));
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Partner', hasMore: false, shipments })));
     const response = await GET(new Request(path), params);
