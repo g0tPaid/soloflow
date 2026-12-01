@@ -214,9 +214,9 @@ describe('private partner shipment view', () => {
   it('renders all orders, actual early stages and inactive status without pagination', async () => {
     const shipments = Array.from({ length: 45 }, (_, index) => ({
       number: 'INV-' + index, partnerOrderNumber: 'ORDER-' + index,
-      status: index === 44 ? 'CANCELLED' : 'SENT', awaiting: true,
+      status: index === 44 ? 'CANCELLED' : index === 0 ? 'PAID' : 'SENT', awaiting: index !== 0,
       fulfillmentStatus: index === 0 ? 'QC_COMPLETED' : null,
-      currency: 'USD', subtotal: '0', shipping: '0', total: '0', discount: '0', taxAmount: '0', items: [],
+      currency: 'USD', subtotal: '25', shipping: '0', total: '25', amountPaid: index === 0 ? '25' : '0', discount: '0', taxAmount: '0', items: [],
     }));
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Partner', hasMore: false, shipments })));
     const response = await GET(new Request(path), params);
