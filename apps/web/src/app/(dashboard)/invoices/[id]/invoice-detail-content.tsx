@@ -24,6 +24,7 @@ import {
 import { CancelOrderButton } from '@/components/invoices/cancel-order-button';
 import { DownloadInvoicePdfButton } from '@/components/invoices/download-invoice-pdf-button';
 import { DropshipPortalControls } from '@/components/customers/dropship-portal-controls';
+import { WarehouseNotificationButton } from '@/components/invoices/warehouse-notification-button';
 import { ShareInvoiceWhatsAppButton } from '@/components/invoices/share-invoice-whatsapp-button';
 import { RecordPaymentDialog } from '@/components/invoices/record-payment-dialog';
 import { Button } from '@/components/ui/button';
@@ -381,6 +382,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                   if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync(data);
                   fulfillmentMutation.mutate(data);
                 }}
+                warehouseNotification={<WarehouseNotificationButton invoiceId={invoice.id} organizationId={organizationId} disabled={fulfillmentMutation.isPending} />}
                 onTrackingSave={(tracking) => fulfillmentMutation.mutate(tracking)}
               />
             </CardContent>

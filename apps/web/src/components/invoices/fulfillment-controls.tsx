@@ -47,6 +47,7 @@ type Props = {
   collapseByDefault?: boolean;
   onStatusChange: (status: FulfillmentStatus | null, qcPhotos?: string[]) => void | Promise<unknown>;
   onTrackingSave: (tracking: TrackingSave) => void;
+  warehouseNotification?: React.ReactNode;
 };
 
 function sortedHistory(history: FulfillmentHistoryEntry[] | undefined) {
@@ -126,6 +127,7 @@ export function FulfillmentControls({
   timeZone,
   onStatusChange,
   onTrackingSave,
+  warehouseNotification,
 }: Props) {
   const [expanded, setExpanded] = useState(!collapseByDefault);
   const [qcOpen, setQcOpen] = useState(false);
@@ -236,6 +238,7 @@ export function FulfillmentControls({
             >
               <div className="flex min-w-0 items-center gap-1 font-medium">{stage.state==='completed' ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : stage.state==='in-progress' ? <LoaderCircle className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" aria-hidden/> : <span className="h-3.5 w-3.5 shrink-0 rounded border" aria-hidden />}{index+1}. {stage.label}</div>
               {stage.value==='AWAITING_PAYMENT'?<span className="text-[10px] text-muted-foreground" title="Updates automatically when the invoice is paid">Automatic</span>:<div className="flex shrink-0 gap-1"><Button className="h-8 px-1.5 text-[10px]" size="sm" variant="outline" type="button" aria-label={`${stage.progressLabel} — In progress`} disabled={disabled||saving||stage.state==='in-progress'||(index===1&&invoiceStatus!=='PAID')} onClick={()=>onStatusChange(stage.previous)}>In progress</Button><Button className="h-8 px-1.5 text-[10px]" size="sm" variant="outline" type="button" aria-label={`${stage.completedLabel} — Completed`} disabled={disabled||saving||stage.state==='completed'} onClick={()=>completeStage(stage.value)}>Done</Button></div>}
+              {stage.value === 'WAREHOUSE_RECEIVED' && warehouseNotification ? <div className="col-span-2 mt-1">{warehouseNotification}</div> : null}
             </div>
           ))}
       </div>

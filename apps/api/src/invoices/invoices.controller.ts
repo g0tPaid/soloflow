@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Headers } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Headers, Req, Header } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiHeader, ApiOperation } from '@nestjs/swagger';
 import { InvoicesService } from './invoices.service';
 import { CreateInvoiceDto, CreatePaymentDto, UpdateInvoiceDto } from './dto/invoice.dto';
@@ -51,6 +51,18 @@ export class InvoicesController {
     // JWT and tenant membership guards authorize the issuer first.
     await this.invoicesService.findOne(orgId, id);
     return { token: createPublicInvoiceToken(orgId, id) };
+  }
+
+  @Get(':id/warehouse-notification')
+  @Header('Cache-Control', 'private, no-store')
+  warehouseNotificationStatus(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Req() req: { user: { sub: string } }) {
+    return this.invoicesService.warehouseNotificationStatus(orgId, req.user.sub, id);
+  }
+
+  @Post(':id/warehouse-notification')
+  @Header('Cache-Control', 'private, no-store')
+  notifyWarehouse(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Req() req: { user: { sub: string } }, @Body('consent') consent: unknown, @Body('phone') phone: unknown) {
+    return this.invoicesService.sendWarehouseNotification(orgId, req.user.sub, id, consent, phone);
   }
 
   @Get(':id')

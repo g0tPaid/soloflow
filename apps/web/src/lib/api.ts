@@ -1011,6 +1011,8 @@ export const api = {
       ),
   },
   invoices: {
+    warehouseNotificationStatus: (token: string, organizationId: string, id: string) => apiFetch<{ state: string; phone: string; eligible: boolean; attemptedAt: string | null }>(`/invoices/${encodeURIComponent(id)}/warehouse-notification`, { token, organizationId }),
+    sendWarehouseNotification: (token: string, organizationId: string, id: string, phone: string) => apiFetch<{state: string}>(`/invoices/${encodeURIComponent(id)}/warehouse-notification`, { method: 'POST', token, organizationId, body: JSON.stringify({ consent: true, phone }) }),
     list: (
       token: string,
       organizationId: string,
