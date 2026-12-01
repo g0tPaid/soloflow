@@ -1,7 +1,8 @@
-import { Controller, Get, NotFoundException, Param } from '@nestjs/common';
+import { Body, Controller, Get, Header, NotFoundException, Param, Post } from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { verifyPublicInvoiceToken } from './public-invoice-token';
+import { getKemQuote, createKemCheckout } from './kem-checkout';
 
 /** Expose only invoice fields a recipient needs. Never expose internal costs,
  * vendor data, audit logs, authentication tokens or organization memberships. */
@@ -17,6 +18,14 @@ export class PublicInvoicesController {
     private readonly invoices: InvoicesService,
     private readonly prisma: PrismaService,
   ) {}
+
+  @Get('kem/:token')
+  @Header('Cache-Control','no-store')
+  kemQuote(@Param('token') token:string){return getKemQuote(this.prisma,token);}
+
+  @Post('kem/:token')
+  @Header('Cache-Control','no-store')
+  kemCheckout(@Param('token') token:string,@Body() body:unknown){return createKemCheckout(this.prisma,token,body);}
 
   @Get('download/:token')
   async getForDownload(@Param('token') token: string) {

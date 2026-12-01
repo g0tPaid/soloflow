@@ -1,0 +1,90 @@
+import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { PrismaService } from '../prisma/prisma.service';
+import { verifyPublicInvoiceToken } from './public-invoice-token';
+
+const ACTION='invoice.kem_checkout';
+const API='https://api-business.kemapp.io/v1/payments';
+type Quote={invoiceNumber:string;currency:string;balance:string;amount:string;rate:string};
+type Attempt={state:string;paymentId?:string;amount:string;currency:string;balance:string;reference:string};
+type KemPayment={id:string;status:string;mode:string;amount:string;currency:string;merchant_reference:string;checkout_url:string;checkout_expires_at?:string;confirmation_pending?:boolean};
+export function kemAmount(currency:string,balance:number): {amount:string;rate:string}|null {
+  if(!Number.isFinite(balance)||balance<=0||balance>10000000)return null;
+  const divisor=currency==='AED'?3.6725:currency==='USD'||currency==='USDT'?1:0;
+  if(!divisor)return null;
+  const amount=(Math.round(balance/divisor*1000000)/1000000).toFixed(6);
+  return Number(amount)>0?{amount,rate:currency==='AED'?'1 USDT = 3.6725 AED (merchant fixed rate)':currency==='USD'?'1 USDT = 1 USD (merchant fixed rate)':'USDT invoice'}:null;
+}
+function claimsFor(token:string){
+  const c=verifyPublicInvoiceToken(token);
+  if(!c||c.organizationId!==process.env.KEM_ORGANIZATION_ID)throw new NotFoundException('Payment link unavailable.');
+  if(!process.env.KEM_API_SECRET?.startsWith('sk_live_'))throw new ServiceUnavailableException('Kem checkout is not configured.');
+  return c;
+}
+type Bill={number:string;currency:string;status:string;total:unknown;amountPaid:unknown;customerId:string|null;vendorId:string|null};
+function quoteFor(inv:Bill|null):Quote {
+  if(!inv||!inv.customerId||inv.vendorId||['DRAFT','PAID','VOID','CANCELLED'].includes(inv.status))throw new BadRequestException('This invoice is not payable through Kem.');
+  const balance=Math.round((Number(inv.total)-Number(inv.amountPaid))*100)/100;
+  const currency=inv.currency.toUpperCase();
+  const converted=kemAmount(currency,balance);
+  if(!converted)throw new BadRequestException('Kem is unavailable for this balance or currency. Contact Sourcing Center or use Wise.');
+  return {invoiceNumber:inv.number,currency,balance:balance.toFixed(2),...converted};
+}
+export async function getKemQuote(prisma:PrismaService,token:string){
+  const c=claimsFor(token);
+  return quoteFor(await prisma.invoice.findFirst({where:{id:c.invoiceId,organizationId:c.organizationId}}));
+}
+export function safeKemUrl(value:unknown):string|null {
+  if(typeof value!=='string')return null;
+  try{const u=new URL(value);return u.origin==='https://dashboard.business.kemapp.io'&&!u.username&&!u.password&&/^\/pay\/[a-zA-Z0-9_-]+\/?$/.test(u.pathname)&&!u.hash?u.href:null;}catch{return null;}
+}
+async function kemRequest(method:'GET'|'POST',id?:string,body?:Record<string,unknown>,key?:string):Promise<KemPayment>{
+  let response:Response;
+  try{
+    response=await fetch(API+(id?'/'+encodeURIComponent(id):''),{method,headers:{Authorization:'Bearer '+process.env.KEM_API_SECRET,'Content-Type':'application/json',...(key?{'Idempotency-Key':key}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(10000)});
+  }catch{throw new ServiceUnavailableException('Kem is temporarily unavailable. Contact Sourcing Center before retrying.');}
+  if(!response.ok)throw new ServiceUnavailableException('Kem could not verify or create the payment. Contact Sourcing Center.');
+  const p=await response.json() as KemPayment;
+  if(!p||typeof p.id!=='string'||!/^pay_[a-zA-Z0-9_-]+$/.test(p.id)||p.mode!=='live'||p.currency!=='USDT'||typeof p.amount!=='string')throw new ServiceUnavailableException('Kem returned an unverified payment.');
+  return p;
+}
+function sameQuote(a:Attempt,q:Quote){return a.amount===q.amount&&a.currency===q.currency&&a.balance===q.balance}
+function verifyPayment(p:KemPayment,a:Attempt){if(p.merchant_reference!==a.reference||Number(p.amount)!==Number(a.amount)||(a.paymentId&&p.id!==a.paymentId))throw new ServiceUnavailableException('Payment details could not be verified. Contact Sourcing Center.');}
+function activeUrl(p:KemPayment){
+  const url=safeKemUrl(p.checkout_url);
+  if(p.status!=='pending'||p.confirmation_pending||!url||!p.checkout_expires_at||Date.parse(p.checkout_expires_at)<=Date.now())throw new ConflictException('A payment is already awaiting confirmation or its checkout has closed. Contact Sourcing Center before paying again.');
+  return url;
+}
+export async function createKemCheckout(prisma:PrismaService,token:string,expected:unknown){
+  const c=claimsFor(token);
+  const q=await getKemQuote(prisma,token);
+  if(!expected||typeof expected!=='object'||(expected as Quote).amount!==q.amount||(expected as Quote).balance!==q.balance||(expected as Quote).currency!==q.currency)throw new ConflictException('The balance changed. Reopen the invoice payment link.');
+  const where={organizationId:c.organizationId,entityId:c.invoiceId,entityType:'invoice',action:ACTION};
+  const prior=await prisma.auditLog.findFirst({where,orderBy:{createdAt:'desc'}});
+  if(prior){
+    const a=prior.metadata as unknown as Attempt;
+    if(!a.paymentId)throw new ConflictException('A previous payment request needs merchant review. Please contact Sourcing Center.');
+    const p=await kemRequest('GET',a.paymentId);
+    verifyPayment(p,a);
+    if(!['failed','expired'].includes(p.status)||p.confirmation_pending){
+      if(!sameQuote(a,q))throw new ConflictException('An existing Kem payment has a different balance. Contact Sourcing Center before paying.');
+      if(p.status==='succeeded')throw new ConflictException('Kem has already received this payment. Please wait for Sourcing Center to reconcile it.');
+      return {checkoutUrl:activeUrl(p)};
+    }
+  }
+  const attempt=await prisma.$transaction(async tx=>{
+    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text AS locked',c.organizationId+':kem:'+c.invoiceId);
+    const latest=await tx.auditLog.findFirst({where,orderBy:{createdAt:'desc'}});
+    if((latest?.id??null)!==(prior?.id??null))throw new ConflictException('Another checkout request is in progress. Reopen the payment link.');
+    const current=quoteFor(await tx.invoice.findFirst({where:{id:c.invoiceId,organizationId:c.organizationId}}));
+    if(current.amount!==q.amount||current.balance!==q.balance||current.currency!==q.currency)throw new ConflictException('The balance changed. Reopen the payment link.');
+    const a:Attempt={state:'creating',amount:q.amount,currency:q.currency,balance:q.balance,reference:'soloflow-'+randomUUID()};
+    const log=await tx.auditLog.create({data:{...where,metadata:{...a}}});
+    return {id:log.id,a};
+  });
+  // Durable claim prevents duplicate creation after timeouts. Unknown outcomes require reconciliation.
+  const p=await kemRequest('POST',undefined,{amount:attempt.a.amount,currency:'USDT',merchant_reference:attempt.a.reference,description:('Sourcing Center invoice '+q.invoiceNumber).slice(0,150),metadata:{invoice_id:c.invoiceId,invoice_currency:q.currency,invoice_balance:q.balance}},attempt.a.reference);
+  verifyPayment(p,attempt.a);
+  await prisma.auditLog.update({where:{id:attempt.id},data:{metadata:{...attempt.a,state:p.status,paymentId:p.id}}});
+  return {checkoutUrl:activeUrl(p)};
+}
