@@ -656,7 +656,7 @@ function InvoicePdfBody({
   const footerContacts = [branding.website, branding.phone, branding.email].filter(Boolean);
 
   return (
-    <Page id={isInvoice && version === undefined ? 'invoice-version-1' : undefined} bookmark={isInvoice && version === undefined ? 'Invoice Version 1 (A4)' : undefined} size="A4" style={[styles.page, { fontFamily }, barcodeLayout ? { paddingBottom: 55 } : photoLayout ? { paddingBottom: 48 } : {}]} wrap>
+    <Page id={isInvoice && version === undefined ? 'invoice-version-1' : undefined} bookmark={isInvoice && version === undefined ? 'Invoice Version 1 (A4)' : undefined} size="A4" style={[styles.page, barcodeLayout ? { paddingBottom: 55 } : photoLayout ? { paddingBottom: 48 } : {}]} wrap>
       {documentLabel === "INVOICE" && <Text fixed style={{ position: "absolute", top: 7, right: 22, fontSize: 10, fontWeight: "bold", color: "#166534" }}><Link src="https://wise.com/pay/me/ajmala214" style={{ textDecoration: "underline" }}>Pay with Wise</Link></Text>}
       {barcodeLayout ? (
         <View style={INVOICE_FRAME} fixed>
@@ -699,13 +699,13 @@ function InvoicePdfBody({
         <View style={styles.twoCol}>
           <View style={styles.colHalf}>
             <View style={[styles.billToCard, isInvoice ? { paddingVertical: 6 } : {}, { borderColor: colors.softBorder }, barcodeLayout ? { backgroundColor: colors.softBg, borderWidth: 0, alignItems: 'flex-start', paddingHorizontal: 10 } : {}]}>
-              {!barcodeLayout ? <Text style={[styles.billToInitial, { backgroundColor: colors.accent }, photoLayout ? { width: 22, height: 22, paddingTop: 4, marginBottom: 3 } : {}]}>
+              {!barcodeLayout ? <Text style={[styles.billToInitial, { backgroundColor: colors.accent, fontFamily }, photoLayout ? { width: 22, height: 22, paddingTop: 4, marginBottom: 3 } : {}]}>
                 {(customer?.name ?? 'C').charAt(0).toUpperCase()}
               </Text> : null}
               {barcodeLayout ? (
                 <Text style={{ fontSize: 7, letterSpacing: 1, color: colors.dark, marginBottom: 2 }}>BILL TO</Text>
               ) : null}
-              <Text style={styles.billToName}>{customer?.name}</Text>
+              <Text style={[styles.billToName, { fontFamily }]}>{customer?.name}</Text>
               {isInvoice && (highlightDropshipper || dropshippingPartner || customer?.isDropshipper) && customer?.dropshipperNumber ? (
                 <Text style={styles.billToTrn}>Customer ID: {[customer.dropshipperPrefix, customer.dropshipperNumber].filter(Boolean).join('-')}</Text>
               ) : null}
@@ -714,7 +714,7 @@ function InvoicePdfBody({
               ) : null}
               {!barcodeLayout ? <Text style={[styles.billToThanks, photoLayout ? { marginBottom: 2 } : {}]}>Thank you for being a valued partner</Text> : null}
               {customerAddress.length > 0 ? (
-                <Text style={[styles.muted, { textAlign: 'center', marginBottom: 3 }]}>
+                <Text style={[styles.muted, { textAlign: 'center', marginBottom: 3, fontFamily }]}>
                   {customerAddress.join(' · ')}
                 </Text>
               ) : null}
