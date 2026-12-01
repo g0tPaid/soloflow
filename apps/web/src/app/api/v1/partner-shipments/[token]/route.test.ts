@@ -81,6 +81,16 @@ describe('private partner shipment view', () => {
     expect(paid).toContain('Payment completed');
   });
 
+  it('never advances a new unpaid invoice just because its calculated balance is zero', async () => {
+    const make = (status: string, total: string, amountPaid: string) => ({ number: 'INV-NEW', status, currency: 'USD', total, amountPaid, subtotal: total, shipping: '0', discount: '0', taxAmount: '0', fulfillmentStatus: 'QC_COMPLETED', items: [] });
+    for (const record of [make('DRAFT','0','0'), make('SENT','0','0'), make('DRAFT','25','25'), make('SENT','25','25'), make('PAID','25','0')]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [record] })));
+      const html = await (await GET(new Request(path), params)).text();
+      expect(html).toContain('<span class="badge awaiting">Awaiting payment</span>');
+      expect(html).not.toContain('href="?receipt=INV-NEW"');
+    }
+  });
+
   it('shows issued quotes separately from orders and escapes quote content', async () => {
     const quote = { number: 'QUO-123', status: 'SENT', issueDate: '2026-11-29T00:00:00Z', validUntil: null,
       currency: 'USD', subtotal: '10', shipping: '5', discount: '0', taxAmount: '0', total: '15',
@@ -156,7 +166,7 @@ describe('private partner shipment view', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
       partner: 'Partner', customerCountry: 'UAE', hasMore: false, shipments: [{
         number: 'INV-PAID', status: 'PAID', awaiting: true, fulfillmentStatus: null,
-        currency: 'USD', subtotal: '0', shipping: '0', total: '0', discount: '0', taxAmount: '0', items: [],
+        currency: 'USD', subtotal: '0', amountPaid: '0', shipping: '0', total: '0', discount: '0', taxAmount: '0', items: [],
       }],
     })));
     const html = await (await GET(new Request(path), params)).text();
@@ -308,7 +318,7 @@ describe('private partner shipment view', () => {
     const payload = { partner: 'Partner', hasMore: false,
       sourceCustomer: { id: 'partner', number: '0042', prefix: 'A', sourcingEnabled: true },
       shipments: [{ number: 'INV-FIRST', status: 'PAID', currency: 'USD', subtotal: '10', shipping: '0',
-        total: '10', discount: '0', taxAmount: '0', items: [{ name: 'Chair', imageUrl: inlinePhoto, quantity: '1', unitPrice: '10', amount: '10' }] }] };
+        total: '10', amountPaid: '10', discount: '0', taxAmount: '0', items: [{ name: 'Chair', imageUrl: inlinePhoto, quantity: '1', unitPrice: '10', amount: '10' }] }] };
     const upstream = vi.fn().mockResolvedValueOnce(Response.json(payload))
       .mockResolvedValueOnce(Response.json(payload))
       .mockResolvedValueOnce(Response.json({ shipments: [] }))
@@ -362,7 +372,7 @@ describe('private partner shipment view', () => {
     const upstream = vi.fn().mockResolvedValue(Response.json({
       partner: 'Regular Buyer', hasMore: false, stock: [], importedShipments: [],
       shipments: [{ number: 'INV-REG-1', issueDate: '2026-11-27T00:00:00Z', shippedAt: '2026-11-28T00:00:00Z', shipmentUpdatedAt: '2026-11-29T00:00:00Z', status: 'PAID',
-        fulfillmentStatus: 'SHIPPED_INTERNATIONAL', currency: 'USD', subtotal: '10', shipping: '0',
+        fulfillmentStatus: 'SHIPPED_INTERNATIONAL', currency: 'USD', subtotal: '10', amountPaid: '10', shipping: '0',
         total: '10', discount: '0', taxAmount: '0', items: [] }],
     }));
     vi.stubGlobal('fetch', upstream);

@@ -384,6 +384,8 @@ export class InvoicesService {
             customerId: dto.customerId,
             clientRequestId,
             number,
+            status: InvoiceStatus.DRAFT,
+            amountPaid: 0,
             issueDate: dto.issueDate ? new Date(dto.issueDate) : new Date(),
             dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
             currency: dto.currency || settings?.currency || 'INR',

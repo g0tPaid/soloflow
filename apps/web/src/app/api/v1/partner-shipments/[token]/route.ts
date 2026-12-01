@@ -97,7 +97,18 @@ function invoiceBalance(shipment: Shipment) {
   const total = Number(shipment.total), paid = Number(shipment.amountPaid);
   if (shipment.amountPaid == null || !Number.isFinite(total) || !Number.isFinite(paid) || total < 0 || paid < 0) return null;
   const cents = Math.max(0, Math.round(total * 100) - Math.round(paid * 100));
-  return { cents, paid: cents === 0 };
+  // A zero balance alone is not a payment confirmation (e.g. a new draft).
+  return { cents, paid: shipment.status === 'PAID' && cents === 0 };
+}
+function portalProgress(shipment: Shipment) {
+  const inactive = shipment.status === 'CANCELLED' || shipment.status === 'VOID';
+  const balance = invoiceBalance(shipment);
+  const paid = shipment.status === 'PAID' && (balance?.paid ?? false);
+  const awaitingPayment = !inactive && !paid;
+  const fulfillment = awaitingPayment ? null : shipment.fulfillmentStatus;
+  const invoiceStatus = awaitingPayment ? 'SENT' : shipment.status;
+  return { inactive, awaitingPayment, stages: shipmentProgress(fulfillment, invoiceStatus, shipment.shippingMethod),
+    status: awaitingPayment ? 'Awaiting payment' : shipmentProgressLabel(fulfillment, invoiceStatus, shipment.shippingMethod) };
 }
 function paymentSummary(shipments: Shipment[], selected: string, view: string) {
   const eligible = shipments.filter(isPaymentInvoice);
@@ -222,7 +233,7 @@ function firstOrderCard() {
 }
 
 function paymentReceiptEligible(shipment: Shipment) {
-  return shipment.status === 'PAID' && typeof shipment.number === 'string' && shipment.number.length > 0 &&
+  return invoiceBalance(shipment)?.paid === true && typeof shipment.number === 'string' && shipment.number.length > 0 &&
     Number.isFinite(Number(shipment.total)) && Number(shipment.total) >= 0;
 }
 
@@ -274,9 +285,9 @@ async function invoiceDownload(token: string, number: string) {
 }
 
 function walletState(shipment: Shipment) {
-  const stages = shipmentProgress(shipment.fulfillmentStatus, shipment.status, shipment.shippingMethod);
+  const { stages, awaitingPayment } = portalProgress(shipment);
   const closed = shipment.status === 'CANCELLED' || shipment.status === 'VOID' || stages.every(stage => stage.state === 'completed');
-  const shipped = shipment.status !== 'CANCELLED' && shipment.status !== 'VOID' && (Boolean(shipment.shippedAt) || stages.some(stage => stage.state === 'completed' && ['SHIPPED_INTERNATIONAL', 'CUSTOMER_RECEIVED', 'ORDER_COMPLETED'].includes(stage.value)));
+  const shipped = !awaitingPayment && shipment.status !== 'CANCELLED' && shipment.status !== 'VOID' && (Boolean(shipment.shippedAt) || stages.some(stage => stage.state === 'completed' && ['SHIPPED_INTERNATIONAL', 'CUSTOMER_RECEIVED', 'ORDER_COMPLETED'].includes(stage.value)));
   return { active: !closed, shipped };
 }
 
@@ -316,14 +327,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
       '<b>' + escapeHtml(price(item.amount)) + '</b></li>';
   }).join('');
   const tracking = shipment.internationalTrackingNumber || (shipment.shippingMethod === 'LOCAL' ? shipment.localTrackingNumber : null);
-  const inactive = shipment.status === 'CANCELLED' || shipment.status === 'VOID';
-  // Payment takes precedence in the customer-facing status, even if staff
-  // have already selected a later fulfillment checkpoint. Do not mutate it.
-  const awaitingPayment = !inactive && (balance ? !balance.paid : Boolean(shipment.status && shipment.status !== 'PAID'));
-  const displayFulfillment = awaitingPayment ? null : shipment.fulfillmentStatus;
-  const displayInvoiceStatus = awaitingPayment ? 'SENT' : (!inactive && balance?.paid ? 'PAID' : shipment.status);
-  const status = awaitingPayment ? 'Awaiting payment' : shipmentProgressLabel(displayFulfillment,displayInvoiceStatus,shipment.shippingMethod);
-  const stages = shipmentProgress(displayFulfillment,displayInvoiceStatus,shipment.shippingMethod);
+  const { inactive, awaitingPayment, status, stages } = portalProgress(shipment);
   const completed = stages.filter(stage => stage.state === 'completed').length;
   const allDone = completed === stages.length;
   const currentStage = stages.find(stage => stage.state === 'in-progress') ?? stages.find(stage => stage.state === 'pending') ?? stages[stages.length - 1];
@@ -336,7 +340,7 @@ function shipmentCard(shipment: Shipment, photos: string[], deferInlineImages = 
     '<h2>' + escapeHtml(shipment.partnerOrderNumber ? 'Order ' + shipment.partnerOrderNumber : shipment.number) + '</h2>' +
     (shipment.issueDate ? '<p class="wallet-date">Invoiced on ' + escapeHtml(shipment.issueDate.slice(0, 10)) + '</p>' : '') + '</div>' +
     '<span class="badge' + (awaitingPayment || shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
-    (balance ? '<div class="wallet-invoice-payment '+(balance.paid?'paid':'unpaid')+'"><span>'+(balance.paid?'Paid in full':Number(shipment.amountPaid)>0?'Partially paid':'Unpaid')+'</span><strong>'+escapeHtml(balance.paid?'Paid':price((balance.cents/100).toFixed(2))+' due')+'</strong></div>' : '') +
+    (balance ? '<div class="wallet-invoice-payment '+(balance.paid?'paid':'unpaid')+'"><span>'+(balance.paid?'Paid in full':balance.cents===0?'Awaiting payment confirmation':Number(shipment.amountPaid)>0?'Partially paid':'Awaiting payment')+'</span><strong>'+escapeHtml(balance.paid?'Paid':balance.cents===0?'Not confirmed':price((balance.cents/100).toFixed(2))+' due')+'</strong></div>' : '') +
     productSummary + recipientSummary + timeline +
     '<details class="wallet-details" data-order="' + escapeHtml(shipment.number) + '"' + (index === 0 ? ' open' : '') + '><summary><span>Order details</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
     progress + '<div class="wallet-actions"><a href="#wallet-invoice-' + index + '">View invoice details</a>' + (qcCount ? '<a href="#' + galleryId + '">QC photos (' + qcCount + ')</a>' : '') + '</div><dl class="details" id="wallet-invoice-' + index + '">' + detail('Recipient', shipment.endRecipientName || 'Not provided') +
