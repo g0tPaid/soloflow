@@ -1,0 +1,12 @@
+{
+  "name": "soloflow-whatsapp-api",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "start": "node server.cjs",
+    "check": "node --check server.cjs"
+  }
+}
