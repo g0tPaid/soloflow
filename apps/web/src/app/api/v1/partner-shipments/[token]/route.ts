@@ -349,9 +349,8 @@ function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = fal
     (shipment.issueDate ? '<p class="wallet-date">Invoiced on ' + escapeHtml(shipment.issueDate.slice(0, 10)) + '</p>' : '') + '</div>' +
     '<span class="badge' + (awaitingPayment || shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
     (balance ? '<div class="wallet-invoice-payment '+(balance.paid?'paid':'unpaid')+'"><span>'+(balance.paid?'Paid in full':balance.cents===0?'Awaiting payment confirmation':Number(shipment.amountPaid)>0?'Partially paid':'Awaiting payment')+'</span><strong>'+escapeHtml(balance.paid?'Paid':balance.cents===0?'Not confirmed':price((balance.cents/100).toFixed(2))+' due')+'</strong></div>' : '') +
-    productSummary + recipientSummary + timeline +
-    '<details class="wallet-details" data-order="' + escapeHtml(shipment.number) + '"' + (index === 0 ? ' open' : '') + '><summary><span>Order details</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
-    progress + '<div class="wallet-actions"><a href="#wallet-invoice-' + index + '">View invoice details</a>' + (qcCount ? '<a href="#' + galleryId + '">QC photos (' + qcCount + ')</a>' : '') + '</div><dl class="details" id="wallet-invoice-' + index + '">' + detail('Recipient', shipment.endRecipientName || 'Not provided') +
+    productSummary + recipientSummary +
+    '<details class="wallet-details wallet-invoice-details" data-order="' + escapeHtml('invoice:' + shipment.number) + '"' + (index === 0 ? ' open' : '') + '><summary><span>Invoice details</span><span class="wallet-chevron" aria-hidden="true"></span></summary><dl class="details" id="wallet-invoice-' + index + '">' + detail('Recipient', shipment.endRecipientName || 'Not provided') +
     detail('Delivery address', [shipment.endRecipientAddress, shipment.shipmentContact?.addressLine2,
       [shipment.shipmentContact?.city, shipment.shipmentContact?.region, shipment.shipmentContact?.postcode].filter(Boolean).join(' '),
       shipment.shipmentContact?.country].filter(Boolean).join('\n')) + detail('Destination', shipment.shippingToCountry) +
@@ -361,11 +360,14 @@ function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = fal
     '<dl class="totals">' + detail('Products', price(shipment.subtotal)) + detail('Shipping', price(shipment.shipping)) +
     (Number(shipment.discount) > 0 ? detail('Discount', price(shipment.discount)) : '') +
     (Number(shipment.taxAmount) > 0 ? detail('Tax', price(shipment.taxAmount)) : '') +
-    detail('Total', price(shipment.total)) + (balance ? detail('Amount paid', price(shipment.amountPaid!)) + detail('Outstanding', price((balance.cents/100).toFixed(2))) : '') + '</dl>' + (tracking && !inactive ? '<div class="wallet-tracking">' + trackShipmentButton() + '<button type="button" class="wallet-copy" data-copy="' + escapeHtml(tracking) + '">Copy tracking no.</button></div>' : '') + (qcCount && !shipment.qcApprovalState ? '<div id="' + galleryId + '">' + qcPhotoGallery(shipment.qcPhotos) + '</div>' : '') + shipmentPhotos(photos) + '</details>' +
-    (shipment.qcApprovalState ? '<div id="'+galleryId+'">'+qcApprovalCard(shipment)+'</div>' : '') +
+    detail('Total', price(shipment.total)) + (balance ? detail('Amount paid', price(shipment.amountPaid!)) + detail('Outstanding', price((balance.cents/100).toFixed(2))) : '') + '</dl></details>' +
     (invoiceDownloadEligible(shipment) ? '<div class="wallet-receipt">' +
       (paymentReceiptEligible(shipment) ? '<a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a>' : '') +
-      '<a class="wallet-receipt-button wallet-invoice-button" href="?invoice=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h4M10 12h5m-5 4h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download invoice</span><small>PDF</small></a></div>' : '') + '</article>';
+      '<a class="wallet-receipt-button wallet-invoice-button" href="?invoice=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h4M10 12h5m-5 4h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download invoice</span><small>PDF</small></a></div>' : '') +
+    timeline +
+    '<details class="wallet-details wallet-order-details" data-order="' + escapeHtml(shipment.number) + '"><summary><span>Order details</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
+    progress + (tracking && !inactive ? '<div class="wallet-tracking">' + trackShipmentButton() + '<button type="button" class="wallet-copy" data-copy="' + escapeHtml(tracking) + '">Copy tracking no.</button></div>' : '') + (qcCount && !shipment.qcApprovalState ? '<div id="' + galleryId + '">' + qcPhotoGallery(shipment.qcPhotos) + '</div>' : '') + shipmentPhotos(photos) + '</details>' +
+    (shipment.qcApprovalState ? '<div id="'+galleryId+'">'+qcApprovalCard(shipment)+'</div>' : '') + '</article>';
 }
 
 type Stock = { name: string; sku: string | null; imageUrl: string | null; allocated: string; shipped: string; remaining: string };
