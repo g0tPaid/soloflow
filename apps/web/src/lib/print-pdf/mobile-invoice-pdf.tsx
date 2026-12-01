@@ -29,7 +29,7 @@ const styles = StyleSheet.create({
   footer: { marginTop: 10, alignItems: 'center' },
 });
 
-export function MobileInvoicePdf({ invoice, org, baseUrl, buttonImages, downloadUrl, documentType = 'invoice', repMarkets = false }: { invoice: Invoice; org: Organization; baseUrl: string; buttonImages?: { wise: string; download: string }; downloadUrl?: string; documentType?: 'invoice' | 'quote'; repMarkets?: boolean }) {
+export function MobileInvoicePdf({ invoice, org, baseUrl, buttonImages, downloadUrl, documentType = 'invoice', repMarkets = false }: { invoice: Invoice; org: Organization; baseUrl: string; buttonImages?: { wise: string; download: string; kem?: string }; downloadUrl?: string; documentType?: 'invoice' | 'quote'; repMarkets?: boolean }) {
   const isQuote = documentType === 'quote';
   if (!isQuote && (!downloadUrl || !downloadUrl.startsWith('https://soloflow.practicalthings.store/api/pdf/public-invoice/'))) {
     throw new Error('A secure public Invoice Version 1 download link is required.');
@@ -101,8 +101,8 @@ export function MobileInvoicePdf({ invoice, org, baseUrl, buttonImages, download
         {!isQuote && !repMarkets && invoice.organizationId === 'cmrem7stc0002o30ltqmas7oh' && ['USD','AED','USDT'].includes(invoice.currency.toUpperCase()) && !['DRAFT','PAID','CANCELLED','VOID'].includes(invoice.status) && invoiceBalanceDue(invoice)>0 && downloadUrl && /^https:\/\/soloflow\.practicalthings\.store\/api\/pdf\/public-invoice\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+$/.test(downloadUrl) ? (
           <Link src={downloadUrl + '/kem'} style={{ width: 174, height: 30, textDecoration: 'none' }}>
             <View style={[styles.action, { width: 174, height: 30, borderColor: '#171717', backgroundColor: '#171717' }]}>
-              <Text style={{fontFamily:'Helvetica-Bold',fontSize:16,color:'#ffffff',letterSpacing:-0.8}}>kem</Text>
-              <Text style={{fontSize:9,fontWeight:'bold',color:'#ffffff'}}>Pay with Kem</Text>
+              {buttonImages?.kem ? <Image src={buttonImages.kem} style={{width:44,height:17,objectFit:'contain'}} /> : <Text style={{fontFamily:'Helvetica-Bold',fontSize:15,color:'#ffffff',letterSpacing:-0.6}}>kem</Text>}
+              <Text style={{fontSize:10,fontWeight:'bold',color:'#ffffff',marginLeft:4}}>Pay with Kem</Text>
             </View>
           </Link>
         ) : null}

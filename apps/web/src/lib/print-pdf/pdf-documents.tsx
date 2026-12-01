@@ -1318,7 +1318,7 @@ function ExpensePdfBody({ expense, baseUrl }: { expense: ExpenseDetail; baseUrl:
   );
 }
 
-export function buildPdfDocument(document: LoadedPrintDocument, baseUrl: string, version?: InvoicePdfVersion, buttonImages?: { wise: string; download: string }, downloadUrl?: string) {
+export function buildPdfDocument(document: LoadedPrintDocument, baseUrl: string, version?: InvoicePdfVersion, buttonImages?: { wise: string; download: string; kem?: string }, downloadUrl?: string) {
   switch (document.type) {
     case 'invoices':
       return (

@@ -13,6 +13,7 @@ import { widenV5Button } from '@/lib/print-pdf/widen-v5-buttons';
 import { recolorV6Button } from '@/lib/print-pdf/v6-button-art';
 import { apiFetch } from '@/lib/api';
 import { publicInvoiceDownloadUrl } from '@/lib/public-invoice-download-url';
+import { loadKemLogo } from '@/lib/print-pdf/kem-logo';
 
 function resolveBaseUrl(request: Request) {
   const configured = process.env.NEXTAUTH_URL?.replace(/\/$/, '');
@@ -87,9 +88,10 @@ export async function generatePrintPdf(
       }).png().toBuffer();
       return `data:image/png;base64,${cropped.toString('base64')}`;
     };
-    const [wise, download] = await Promise.all([
+    const [wise, download, kem] = await Promise.all([
       asset('Pay with Wise Button.png', 'wise'),
       asset('Sourcing Center Download Invoice Button.png', 'download'),
+      version === 5 && document.invoice.organizationId === 'cmrem7stc0002o30ltqmas7oh' ? loadKemLogo() : Promise.resolve(''),
     ]);
     const { token } = await apiFetch<{ token: string }>(
       `/invoices/${encodeURIComponent(id)}/public-download-token`,
@@ -97,7 +99,7 @@ export async function generatePrintPdf(
     );
     const downloadUrl = publicInvoiceDownloadUrl(token);
     return renderToBuffer(buildPdfDocument(
-      document, baseUrl, version, { wise, download }, downloadUrl,
+      document, baseUrl, version, { wise, download, kem }, downloadUrl,
     ));
   }
   if (usesBrandedInvoiceLayout(version) && document.type === 'invoices') {
