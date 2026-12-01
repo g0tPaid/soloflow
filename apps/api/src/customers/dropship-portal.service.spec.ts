@@ -11,7 +11,7 @@ describe('DropshipPortalService', () => {
     organizationMember: { findUnique: jest.fn() },
     customer: { updateMany: jest.fn(), findFirst: jest.fn() },
     dropshipPortal: { upsert: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), deleteMany: jest.fn() },
-    invoice: { findMany: jest.fn(), findFirst: jest.fn() },
+    invoice: { findMany: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
     quote: { findMany: jest.fn() },
     invoiceItem: { groupBy: jest.fn() },
     dropshipStock: { findMany: jest.fn() },
@@ -45,6 +45,17 @@ describe('DropshipPortalService', () => {
     expect(prisma.customer.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId: 'org', id: 'partner', isActive: true },
     }));
+  });
+
+  it('accepts only the current QC revision for the token owner', async () => {
+    const revision = '12345678-1234-4123-8123-123456789abc';
+    prisma.dropshipPortal.findFirst.mockResolvedValue({customer:{id:'buyer',organizationId:'org'}});
+    prisma.invoice.updateMany.mockResolvedValue({count:1});
+    await expect(service.decideQc(token,'INV-1',revision,'APPROVED','')).resolves.toEqual({state:'APPROVED'});
+    expect(prisma.invoice.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({organizationId:'org',customerId:'buyer',vendorId:null,number:'INV-1',qcApprovalState:'PENDING',qcApprovalRevision:revision,customer:{isActive:true,dropshipPortal:{tokenHash}}})}));
+    prisma.invoice.updateMany.mockResolvedValue({count:0});
+    await expect(service.decideQc(token,'INV-1',revision,'ISSUE','Wrong colour')).rejects.toThrow('no longer active');
+    await expect(service.decideQc(token,'INV-1',revision,'ISSUE','')).rejects.toThrow('Describe the issue');
   });
 
   it('never loads shipment records for invalid, unknown, or revoked links', async () => {
