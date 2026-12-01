@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { renderToBuffer } from '@react-pdf/renderer';
 import type { Invoice, Organization } from '@/lib/api';
 import { buildPdfDocument } from '@/lib/print-pdf/pdf-documents';
+import { loadMobileInvoiceButtons } from '@/lib/print-pdf/mobile-invoice-buttons';
+import { invoiceUnicodeFont } from '@/lib/print-pdf/invoice-unicode-font';
 
 const PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -102,6 +104,28 @@ describe('buildPdfDocument', () => {
     expect((raw.match(/\/Type \/Page\b/g) ?? []).length).toBe(1);
     expect(raw).toContain('soloflow.practicalthings.store');
     expect(raw).not.toContain('localhost');
+  });
+
+  it('renders Cyrillic billing names and both payment/download actions in Mobile Invoice PDFs', async () => {
+    const unicodeInvoice = { ...invoice, customer: { ...invoice.customer!, name: 'Милица Шиповац' } };
+    const customerUrl = 'https://soloflow.practicalthings.store/api/pdf/public-invoice/valid_token.sig';
+    expect(invoiceUnicodeFont(unicodeInvoice.customer.name)).toBe('InvoiceNotoSans');
+    expect(invoiceUnicodeFont('Ada')).toBe('Helvetica');
+    const artwork = await loadMobileInvoiceButtons();
+    expect(artwork.wise).toMatch(/^data:image\/png;base64,/);
+    expect(artwork.download).toMatch(/^data:image\/png;base64,/);
+    for (const buttons of [artwork, { wise: '', download: '' }]) {
+      const buffer = await renderToBuffer(buildPdfDocument({ type: 'invoices', invoice: unicodeInvoice, org }, 'https://soloflow.practicalthings.store', 5, buttons, customerUrl));
+      expect(buffer.subarray(0, 5).toString()).toBe('%PDF-');
+      const raw = buffer.toString('latin1');
+      expect(raw).toContain('NotoSans');
+      expect(raw).toContain('/ToUnicode');
+      expect(raw).toContain('https://wise.com/pay/me/ajmala214');
+      expect(raw).toContain(customerUrl);
+      expect((raw.match(/\/Type \/Page\b/g) ?? []).length).toBe(1);
+    }
+    const official = await renderToBuffer(buildPdfDocument({ type: 'invoices', invoice: unicodeInvoice, org }, 'https://soloflow.practicalthings.store'));
+    expect(official.toString('latin1')).toContain('NotoSans');
   });
 
   it('renders the shared invoice layout to a PDF from local data', async () => {

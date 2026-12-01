@@ -6,6 +6,7 @@ import { InvoiceTrackingQr } from './invoice-v2-pdf';
 import { getMobileInvoiceData } from './mobile-invoice-data';
 import { SourcingBrand } from './sourcing-brand';
 import { sevenColorMark } from './sourcing-brand-mark';
+import { invoiceUnicodeFont } from './invoice-unicode-font';
 
 const RECEIPT_WIDTH = (80 / 25.4) * 72;
 const styles = StyleSheet.create({
@@ -33,9 +34,10 @@ export function MobileInvoicePdf({ invoice, org, baseUrl, buttonImages, download
     throw new Error('A secure public Invoice Version 1 download link is required.');
   }
   const data = getMobileInvoiceData(invoice, org, repMarkets);
+  const fontFamily = invoiceUnicodeFont(invoice.customer?.name, ...data.customerAddress, data.shipTo?.name, ...(data.shipTo?.address ?? []), ...data.items.flatMap(item => [item.title, item.description]));
 
   return (
-    <Page size={{ width: RECEIPT_WIDTH }} style={styles.page} wrap={false}>
+    <Page size={{ width: RECEIPT_WIDTH }} style={[styles.page, { fontFamily }]} wrap={false}>
       <View style={styles.center}>
         {repMarkets ? <Text style={{ fontFamily: 'Times-Bold', fontSize: 20, letterSpacing: -0.6, color: '#DC2626' }}>www.rep.markets</Text> : <SourcingBrand wordmarkOnly />}
         {data.organizationName ? <Text style={styles.brand}>{data.organizationName}</Text> : null}
@@ -93,7 +95,7 @@ export function MobileInvoicePdf({ invoice, org, baseUrl, buttonImages, download
       <View style={styles.balance}><Text>{isQuote ? 'QUOTED TOTAL' : 'TOTAL DUE'}</Text><Text>{data.balance}</Text></View>
       <View style={{ marginTop: 7, paddingTop: 0, alignItems: 'center', gap: 5 }} wrap={false}>
         <Link src="https://wise.com/pay/me/ajmala214" style={{ width: 174, height: 30, textDecoration: 'none', borderWidth: 0, backgroundColor: 'transparent' }}>
-          <Image src={buttonImages?.wise ?? `${baseUrl}/Pay%20with%20Wise%20Button.png`} style={{ width: 174, height: 30, objectFit: 'contain', borderWidth: 0 }} />
+          {buttonImages?.wise ? <Image src={buttonImages.wise} style={{ width: 174, height: 30, objectFit: 'contain', borderWidth: 0 }} /> : <View style={[styles.action, { width: 174, height: 30, borderColor: '#9fe870', backgroundColor: '#9fe870' }]}><Text style={{ fontWeight: 'bold', fontSize: 10, color: '#163300' }}>Pay with Wise</Text></View>}
         </Link>
         {isQuote ? (
           <Link src={downloadUrl ?? baseUrl} style={{ width: 174, height: 30, textDecoration: 'none' }}>
@@ -103,7 +105,7 @@ export function MobileInvoicePdf({ invoice, org, baseUrl, buttonImages, download
           </Link>
         ) : (
           <Link src={downloadUrl!} style={{ width: 174, height: 30, textDecoration: 'none', borderWidth: 0, backgroundColor: 'transparent' }}>
-            <Image src={buttonImages?.download ?? `${baseUrl}/Sourcing%20Center%20Download%20Invoice%20Button.png`} style={{ width: 174, height: 30, objectFit: 'contain', borderWidth: 0 }} />
+            {buttonImages?.download ? <Image src={buttonImages.download} style={{ width: 174, height: 30, objectFit: 'contain', borderWidth: 0 }} /> : <View style={[styles.action, { width: 174, height: 30, borderColor: '#e4001b', backgroundColor: '#e4001b' }]}><Text style={{ fontWeight: 'bold', fontSize: 10, color: '#ffffff' }}>Download Official Invoice</Text></View>}
           </Link>
         )}
       </View>
