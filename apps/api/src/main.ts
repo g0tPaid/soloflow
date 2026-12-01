@@ -6,6 +6,8 @@ import { json, urlencoded, type NextFunction, type Request, type Response } from
 import { AppModule } from './app.module';
 import { registerWhatsAppWebhook } from './whatsapp-webhook';
 import { registerWhatsAppOnboarding } from './whatsapp-onboarding';
+import { PrismaService } from './prisma/prisma.service';
+import { recoverConfirmedWarehouseNotification } from './invoices/warehouse-notification';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
@@ -61,6 +63,7 @@ async function bootstrap() {
   await app.listen(port, '0.0.0.0');
   console.log(`SoloFlow API running on port ${port}`);
   console.log(`Swagger docs at /api/docs`);
+  await recoverConfirmedWarehouseNotification(app.get(PrismaService));
   if (process.env.NODE_ENV === 'production' && process.env.LOCAL_SINGLE_USER === 'true') {
     console.warn(
       'LOCAL_SINGLE_USER=true is ignored in production. Remove it on Railway so staff use email/password.',

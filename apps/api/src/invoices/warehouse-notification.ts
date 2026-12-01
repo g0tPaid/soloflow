@@ -35,6 +35,10 @@ export async function sendWarehouseNotification(prisma: PrismaService, organizat
     if (!member) return {state:'not_authorized'};
   } else await authorize(prisma, organizationId, userId);
   if (!automatic && (consent !== true || typeof expectedPhone !== 'string')) throw new BadRequestException('Confirm the customer phone and consent to receive this WhatsApp update.');
+  return deliverWarehouseNotification(prisma,organizationId,userId,id,consent,expectedPhone,automatic);
+}
+
+async function deliverWarehouseNotification(prisma: PrismaService, organizationId: string, userId: string|null, id: string, consent: unknown, expectedPhone: unknown, automatic: boolean, recovery?: {requestId:string; number:string; customerName:string}) {
   const url = process.env.WHATSAPP_WELCOME_API_URL;
   const key = process.env.WHATSAPP_WELCOME_API_KEY;
   if (!url || !key) throw new ServiceUnavailableException('WhatsApp gateway is not configured.');
@@ -46,18 +50,30 @@ export async function sendWarehouseNotification(prisma: PrismaService, organizat
     const c = invoice.customer;
     const phone = phoneNumber(c?.phone);
     if (!c?.isActive || !c.dropshipPortal || !/^\+[1-9]\d{6,14}$/.test(phone) || (consent===true && phone !== phoneNumber(expectedPhone))) throw new BadRequestException('Verify the active customer, current phone and private link before sending.');
+    if (recovery) {
+      if (invoice.number!==recovery.number || c.name.trim()!==recovery.customerName || fulfillmentRank(invoice.fulfillmentStatus)>fulfillmentRank('QC_COMPLETED')) throw new BadRequestException('Recovery invoice no longer matches the authorized arrival.');
+      const matches=await tx.$queryRaw<{id:string}[]>`SELECT id FROM customers WHERE "organizationId" = ${organizationId} AND "isActive" AND regexp_replace(coalesce(phone,''),'[^0-9]','','g') IN (${phone.slice(1)},${'00'+phone.slice(1)}) LIMIT 2`;
+      if(matches.length!==1||matches[0].id!==c.id)throw new BadRequestException('Recovery recipient is ambiguous.');
+      const done=await tx.auditLog.findFirst({where:{organizationId,entityType:'invoice',entityId:id,action:'invoice.whatsapp_warehouse_recovery',metadata:{path:['requestId'],equals:recovery.requestId}}});
+      if(done)return {skip:true as const};
+      await tx.auditLog.create({data:{organizationId,action:'invoice.whatsapp_warehouse_recovery',entityType:'invoice',entityId:id,metadata:{requestId:recovery.requestId,source:'operator_confirmed_consent'}}});
+    }
     const optIn = await tx.auditLog.findFirst({where:{organizationId,entityType:'customer',entityId:c.id,action:consentAction},orderBy:{createdAt:'desc'}});
     const priorConsent = optIn?.metadata as {phoneDigest?:string;granted?:boolean}|undefined;
     if (consent===true && priorConsent?.phoneDigest!==phoneDigest(phone) || consent===true && priorConsent?.granted!==true) {
-      await tx.auditLog.create({data:{organizationId,userId,action:consentAction,entityType:'customer',entityId:c.id,metadata:{phoneDigest:phoneDigest(phone),granted:true}}});
+      await tx.auditLog.create({data:{organizationId,userId,action:consentAction,entityType:'customer',entityId:c.id,metadata:{phoneDigest:phoneDigest(phone),granted:true,...(recovery?{source:'operator_confirmed_consent'}:{})}}});
     } else if (automatic && (priorConsent?.phoneDigest!==phoneDigest(phone)||priorConsent?.granted!==true)) return null;
     const previous = await tx.auditLog.findFirst({ where: { organizationId, entityType: 'invoice', entityId: id, action }, orderBy: { createdAt: 'desc' } });
     const previousStatus = statusOf(previous).state;
-    if (previous && !['rejected','template_not_ready'].includes(previousStatus)) throw new BadRequestException('A notification was already accepted or attempted. Check WhatsApp before taking further action.');
+    if (previous && !['rejected','template_not_ready'].includes(previousStatus)) {
+      if(recovery||automatic)return {skip:true as const};
+      throw new BadRequestException('A notification was already accepted or attempted. Check WhatsApp before taking further action.');
+    }
     const log = await tx.auditLog.create({ data: { organizationId, userId, action, entityType: 'invoice', entityId: id, metadata: { state: 'pending' } } });
     return { logId: log.id, to: phone.slice(1), name: c.name.replace(/\s+/g,' ').trim().slice(0,150) || 'Customer', number: invoice.number.replace(/\s+/g,' ').trim().slice(0,150), code: shortCodeForHash(c.dropshipPortal.tokenHash) };
   });
   if (!claimed) return {state:'consent_required'};
+  if ('skip' in claimed && claimed.skip) return {state:'already_attempted'};
   let state = 'unknown';
   let messageId: string | undefined;
   try {
@@ -69,4 +85,22 @@ export async function sendWarehouseNotification(prisma: PrismaService, organizat
   } catch { /* Ambiguous delivery: do not retry. */ }
   await prisma.auditLog.update({ where: { id: claimed.logId }, data: { metadata: { state, ...(messageId ? { messageId } : {}) } } });
   return { state };
+}
+
+/** Scoped, one-time operator-authorized recovery for an already reached warehouse invoice.
+ * No bulk consent backfill; do not send if identity, stage, or payment changed.
+ * The request marker and send claim are committed together before contacting Meta.
+ */
+export async function recoverConfirmedWarehouseNotification(prisma: PrismaService) {
+  const raw=process.env.WHATSAPP_WAREHOUSE_CONFIRMED_RECOVERY;
+  const organizationId=process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID;
+  if(!raw||!organizationId)return;
+  try {
+    const request=JSON.parse(raw) as {requestId:string;number:string;customerName:string};
+    if(!/^[a-zA-Z0-9_-]{8,80}$/.test(request.requestId)||typeof request.number!=='string'||!request.number.trim()||typeof request.customerName!=='string'||!request.customerName.trim())throw new Error('Invalid recovery setting');
+    const invoice=await prisma.invoice.findFirst({where:{organizationId,number:request.number,vendorId:null,customer:{isActive:true,name:request.customerName}},select:{id:true,customer:{select:{phone:true}}}});
+    if(!invoice) { console.warn('Warehouse confirmed recovery: exact invoice/customer not found');return; }
+    const result=await deliverWarehouseNotification(prisma,organizationId,null,invoice.id,true,phoneNumber(invoice.customer?.phone),true,request);
+    console.log('Warehouse confirmed recovery: '+result.state);
+  }catch{console.warn('Warehouse confirmed recovery: not sent; verify eligible invoice and recipient');}
 }

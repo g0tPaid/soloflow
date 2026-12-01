@@ -18,6 +18,7 @@ export function WarehouseNotificationButton({ invoiceId, organizationId, disable
   const eligible = !!status.data?.eligible && !disabled && !send.isPending && !status.isFetching && !locked;
   return <div className="space-y-1.5">
     <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 rounded-full border-emerald-300 bg-emerald-50 px-3 text-[11px] text-emerald-800 hover:bg-emerald-100" disabled={!eligible} onClick={()=>{setConfirmPhone(v=>v?'':status.data?.phone||'');setConsent(false)}}><MessageCircle className="h-3.5 w-3.5"/>{state==='accepted'?'Notification accepted':send.isPending?'Sending…':kind==='qc'?'Request QC approval via WhatsApp':'Notify via WhatsApp'}</Button>
+    {kind==='warehouse'&&state==='not_sent'&&status.data?.eligible?<p className="text-[10px] text-muted-foreground">Automatic for consented customers. If not sent, confirm consent here once.</p>:null}
     {status.isError?<p className="text-[10px] text-muted-foreground">Notification unavailable. Administrator access and online connection required.</p>:null}
     {!status.isError && !status.data?.eligible && !locked?<p className="text-[10px] text-muted-foreground">{kind==='qc'?'Available after QC photos and customer approval are requested.':'Available after confirmed payment, warehouse arrival and valid customer phone/private link.'}</p>:null}
     {state==='template_not_ready'?<p role="alert" className="text-[11px] text-amber-700">{kind==='qc'?'QC approval':'Warehouse'} message template needs Meta approval. No message was sent.</p>:null}
