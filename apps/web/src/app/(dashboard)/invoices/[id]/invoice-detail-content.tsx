@@ -377,8 +377,11 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                 }
                 history={invoice.fulfillmentEvents}
                 timeZone={timeZone}
-                onStatusChange={(fulfillmentStatus, qcPhotos) => {
-                  const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}) };
+                qcApprovalState={invoice.qcApprovalState}
+                qcApprovalReason={invoice.qcApprovalReason}
+                qcApprovalDecidedAt={invoice.qcApprovalDecidedAt}
+                onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval) => {
+                  const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}) };
                   if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync(data);
                   fulfillmentMutation.mutate(data);
                 }}

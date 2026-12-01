@@ -275,6 +275,9 @@ export interface InvoiceFulfillmentEvent {
 }
 
 export interface Invoice {
+  qcApprovalState?: 'PENDING' | 'APPROVED' | 'ISSUE' | null;
+  qcApprovalReason?: string | null;
+  qcApprovalDecidedAt?: string | null;
   partnerOrderNumber?: string | null;
   endRecipientName?: string | null;
   endRecipientAddress?: string | null;

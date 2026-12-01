@@ -45,7 +45,10 @@ type Props = {
   error?: string;
   layout?: 'full' | 'compact';
   collapseByDefault?: boolean;
-  onStatusChange: (status: FulfillmentStatus | null, qcPhotos?: string[]) => void | Promise<unknown>;
+  qcApprovalState?: 'PENDING' | 'APPROVED' | 'ISSUE' | null;
+  qcApprovalReason?: string | null;
+  qcApprovalDecidedAt?: string | null;
+  onStatusChange: (status: FulfillmentStatus | null, qcPhotos?: string[], requireQcApproval?: boolean) => void | Promise<unknown>;
   onTrackingSave: (tracking: TrackingSave) => void;
   warehouseNotification?: React.ReactNode;
 };
@@ -128,15 +131,17 @@ export function FulfillmentControls({
   onStatusChange,
   onTrackingSave,
   warehouseNotification,
+  qcApprovalState, qcApprovalReason, qcApprovalDecidedAt,
 }: Props) {
   const [expanded, setExpanded] = useState(!collapseByDefault);
   const [qcOpen, setQcOpen] = useState(false);
+  const [requireApproval,setRequireApproval] = useState(false);
   const [qcFiles, setQcFiles] = useState<File[]>([]);
   const [qcBusy, setQcBusy] = useState(false);
   const [qcError, setQcError] = useState('');
   function completeStage(value: FulfillmentStatus | null) {
     if (value !== 'QC_COMPLETED') { void onStatusChange(value); return; }
-    setQcFiles([]); setQcError(''); setQcOpen(true);
+    setQcFiles([]); setQcError(''); setRequireApproval(Boolean(qcApprovalState)); setQcOpen(true);
   }
   async function saveQc(withPhotos: boolean) {
     setQcBusy(true); setQcError('');
@@ -148,8 +153,8 @@ export function FulfillmentControls({
           if (photo.length > 550_000) throw new Error('A photo is too large after compression. Choose a smaller image.');
           photos.push(photo);
         }
-        await onStatusChange('QC_COMPLETED', photos);
-      } else { await onStatusChange('QC_COMPLETED'); }
+        await onStatusChange('QC_COMPLETED', photos, requireApproval);
+      } else { await onStatusChange('QC_COMPLETED', undefined, requireApproval); }
       setQcOpen(false); setQcFiles([]);
     } catch (e) { setQcError(e instanceof Error ? e.message : 'Could not save QC. Try again.'); }
     finally { setQcBusy(false); }
@@ -206,8 +211,10 @@ export function FulfillmentControls({
         {lastUpdate && (!collapseByDefault||detailsVisible) ? <p className="mt-1 text-xs text-muted-foreground">Last shipment update: {formatFulfillmentHistoryTimestamp(lastUpdate.createdAt, timeZone)}</p> : null}
       </div>
 
+      {qcApprovalState && <div className="rounded-xl border p-3 space-y-1 text-xs"><strong>{qcApprovalState==='APPROVED'?'Customer QC approved':qcApprovalState==='ISSUE'?'QC issue reported — shipment on hold':'Awaiting customer QC approval — shipment on hold'}</strong>{qcApprovalReason&&<p className="whitespace-pre-wrap break-words">{qcApprovalReason}</p>}{qcApprovalDecidedAt&&<p className="text-muted-foreground">{formatFulfillmentHistoryTimestamp(qcApprovalDecidedAt,timeZone)}</p>}{status==='QC_COMPLETED'&&<Button type="button" size="sm" variant="outline" disabled={disabled||saving} onClick={()=>completeStage('QC_COMPLETED')}>Request new approval</Button>}</div>}
       {qcOpen && <section role="dialog" aria-label="Complete QC" className="space-y-3 rounded-xl border border-primary/30 bg-background p-3 shadow-md">
         <div><p className="text-sm font-semibold">QC completed</p><p className="text-xs text-muted-foreground">Upload up to 25 QC photos for this invoice, or complete QC without photos. Uploading replaces previous QC photos for this invoice.</p></div>
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={requireApproval} disabled={Boolean(qcApprovalState)||invoiceStatus!=='PAID'||qcBusy||saving} onChange={e=>setRequireApproval(e.target.checked)}/> Require customer approval before shipment</label>
         <Label htmlFor={idPrefix+'-qc-photos'}>QC photos ({qcFiles.length}/25)</Label>
         <Input id={idPrefix+'-qc-photos'} type="file" accept="image/*" multiple disabled={qcBusy||saving} onChange={event=>{
           const chosen=Array.from(event.target.files??[]); event.target.value='';
@@ -218,7 +225,7 @@ export function FulfillmentControls({
         {qcError&&<p role="alert" className="text-xs text-destructive">{qcError}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" disabled={!qcFiles.length||qcBusy||saving} onClick={()=>void saveQc(true)}>{qcBusy?'Saving…':'Upload & complete QC'}</Button>
-          <Button type="button" size="sm" variant="outline" disabled={qcBusy||saving} onClick={()=>void saveQc(false)}>Complete without photos</Button>
+          <Button type="button" size="sm" variant="outline" disabled={qcBusy||saving} onClick={()=>void saveQc(false)}>{requireApproval?'Request with existing photos':'Complete without photos'}</Button>
           <Button type="button" size="sm" variant="ghost" disabled={qcBusy||saving} onClick={()=>setQcOpen(false)}>Cancel</Button>
         </div>
       </section>}
@@ -237,7 +244,7 @@ export function FulfillmentControls({
               )}
             >
               <div className="flex min-w-0 items-center gap-1 font-medium">{stage.state==='completed' ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : stage.state==='in-progress' ? <LoaderCircle className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" aria-hidden/> : <span className="h-3.5 w-3.5 shrink-0 rounded border" aria-hidden />}{index+1}. {stage.label}</div>
-              {stage.value==='AWAITING_PAYMENT'?<span className="text-[10px] text-muted-foreground" title="Updates automatically when the invoice is paid">Automatic</span>:<div className="flex shrink-0 gap-1"><Button className="h-8 px-1.5 text-[10px]" size="sm" variant="outline" type="button" aria-label={`${stage.progressLabel} — In progress`} disabled={disabled||saving||stage.state==='in-progress'||(index===1&&invoiceStatus!=='PAID')} onClick={()=>onStatusChange(stage.previous)}>In progress</Button><Button className="h-8 px-1.5 text-[10px]" size="sm" variant="outline" type="button" aria-label={`${stage.completedLabel} — Completed`} disabled={disabled||saving||stage.state==='completed'} onClick={()=>completeStage(stage.value)}>Done</Button></div>}
+              {stage.value==='AWAITING_PAYMENT'?<span className="text-[10px] text-muted-foreground" title="Updates automatically when the invoice is paid">Automatic</span>:<div className="flex shrink-0 gap-1"><Button className="h-8 px-1.5 text-[10px]" size="sm" variant="outline" type="button" aria-label={`${stage.progressLabel} — In progress`} disabled={disabled||saving||stage.state==='in-progress'||(index===1&&invoiceStatus!=='PAID')} onClick={()=>onStatusChange(stage.previous)}>In progress</Button><Button className="h-8 px-1.5 text-[10px]" size="sm" variant="outline" type="button" aria-label={`${stage.completedLabel} — Completed`} disabled={disabled||saving||stage.state==='completed'||(Boolean(qcApprovalState)&&qcApprovalState!=='APPROVED'&&['SHIPPED_TO_CHINA_CENTER','SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED'].includes(stage.value))} onClick={()=>completeStage(stage.value)}>Done</Button></div>}
               {stage.value === 'WAREHOUSE_RECEIVED' && warehouseNotification ? <div className="col-span-2 mt-1">{warehouseNotification}</div> : null}
             </div>
           ))}
