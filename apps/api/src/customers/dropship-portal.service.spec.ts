@@ -100,6 +100,26 @@ describe('DropshipPortalService', () => {
     expect(prisma.quote.findMany.mock.calls[0][0].select).not.toHaveProperty('notes');
   });
 
+  it('returns quote item photos, scoped catalog fallback, and defers photos for light requests', async () => {
+    prisma.dropshipPortal.findFirst.mockResolvedValue({ customer: { id: 'buyer', organizationId: 'org', name: 'Buyer', isDropshipper: false } });
+    prisma.invoice.findMany.mockResolvedValue([]);
+    prisma.quote.findMany.mockResolvedValue([{ number: 'QUO-1', items: [
+      { name: 'First', imageUrl: '/uploads/quote.jpg', product: { organizationId: 'org', imageUrl: '/uploads/catalog.jpg' } },
+      { name: 'Second', imageUrl: null, product: { organizationId: 'org', imageUrl: '/uploads/catalog.jpg' } },
+      { name: 'Third', imageUrl: null, product: { organizationId: 'other', imageUrl: '/uploads/private.jpg' } },
+    ] }]);
+    const full = await service.shipments(token, 0, 'all', true);
+    expect(full.quotes?.[0].items).toEqual([
+      { name: 'First', imageUrl: '/uploads/quote.jpg' },
+      { name: 'Second', imageUrl: '/uploads/catalog.jpg' },
+      { name: 'Third', imageUrl: null },
+    ]);
+    const light = await service.shipments(token, 0, 'all', true, true);
+    expect(light.imagesDeferred).toBe(true);
+    expect(light.quotes?.[0].items.map(item => item.imageUrl)).toEqual([null, null, null]);
+    expect(prisma.quote.findMany.mock.calls[1][0].select.items.select.imageUrl).toBe(false);
+  });
+
   it('resolves a 128-bit short code to the same full digest and rejects collisions and revocation', async () => {
     const shortCode = Buffer.from(tokenHash.slice(0, 32), 'hex').toString('base64url');
     prisma.dropshipPortal.findMany.mockResolvedValue([{ tokenHash }]);
