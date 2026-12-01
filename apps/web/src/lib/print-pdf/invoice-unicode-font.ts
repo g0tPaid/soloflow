@@ -1,5 +1,4 @@
 import { Font } from '@react-pdf/renderer';
-import path from 'node:path';
 
 const family = 'InvoiceNotoSans';
 let registered = false;
@@ -11,9 +10,13 @@ let registered = false;
 export function invoiceUnicodeFont(...values: (string | null | undefined)[]): string {
   if (!values.some(value => value && /[\u0100-\u024f\u0370-\u052f\u1e00-\u1eff]/u.test(value))) return 'Helvetica';
   if (!registered) {
+    // Shared by server and browser PDF renderers: do not import Node-only modules.
+    const directory = typeof window === 'undefined'
+      ? process.cwd() + '/public/fonts/'
+      : new URL('/fonts/', window.location.origin).href;
     Font.register({ family, fonts: [
-      { src: path.join(process.cwd(), 'public', 'fonts', 'NotoSans-Regular.ttf'), fontWeight: 400 },
-      { src: path.join(process.cwd(), 'public', 'fonts', 'NotoSans-Bold.ttf'), fontWeight: 700 },
+      { src: directory + 'NotoSans-Regular.ttf', fontWeight: 400 },
+      { src: directory + 'NotoSans-Bold.ttf', fontWeight: 700 },
     ] });
     registered = true;
   }
