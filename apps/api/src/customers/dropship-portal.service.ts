@@ -360,7 +360,7 @@ export class DropshipPortalService {
     const sourcingEnabled = Boolean(anchor);
     const stockByProduct = new Map(stock.map((row) => [row.id, row]));
     return {
-      ...(light ? { imagesDeferred: invoices.some(invoice => invoice.items.length > 0) || quotes.some(quote => quote.items.length > 0) || stock.length > 0 } : {}),
+      ...(light ? { imagesDeferred: invoices.some(invoice => invoice.items.length > 0) || quotes.length > 0 || stock.length > 0 } : {}),
       partner: customer.name,
       customerTier: customerTierFromFields(customer.customFields),
       customerCountry: customer.address && typeof customer.address === 'object' && !Array.isArray(customer.address) && typeof customer.address.country === 'string' ? customer.address.country.trim() || null : null,
