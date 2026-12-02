@@ -243,7 +243,9 @@ describe('private partner shipment view', () => {
     expect(html).toContain('background-image:url(\'data:image/webp;base64,UklGR');
     expect(html).not.toContain("url('/icons/order-progress-3d.webp')");
     expect(html).toContain('<div class="hero-art"><span class="stage-art" data-stage="LOCAL_ORDERING_COMPLETED"');
-    expect(html).toContain('class="in-progress" aria-current="step"');
+    expect(html).toContain('class="stage-hero" aria-current="step"');
+    expect(html).toContain('class="wallet-stage-status"');
+    expect(html.match(/data-stage="LOCAL_ORDERING_COMPLETED"/g)).toHaveLength(1);
     for (const stage of ['AWAITING_PAYMENT', 'LOCAL_ORDERING_COMPLETED', 'WAREHOUSE_RECEIVED', 'QC_COMPLETED', 'SHIPPED_TO_CHINA_CENTER', 'SHIPPED_INTERNATIONAL', 'CUSTOMER_RECEIVED', 'ORDER_COMPLETED']) {
       expect(html).toContain('class="stage-art" data-stage="' + stage + '"');
     }
