@@ -210,6 +210,57 @@ export class InvoicesService {
 
 
 
+  /** Explicit correction: preserve payment rows and audit the change, never refund funds. */
+  async markAsUnpaid(organizationId: string, id: string, expectedPaid: unknown) {
+    if (typeof expectedPaid !== 'number' || !Number.isFinite(expectedPaid) || expectedPaid < 0) {
+      throw new BadRequestException('Confirm the current paid amount before marking unpaid.');
+    }
+    const result = await this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.invoice.findFirst({
+        where: { id, organizationId, customerId: { not: null }, vendorId: null },
+        include: invoiceDetailInclude,
+      });
+      if (!invoice) throw new NotFoundException('Invoice not found');
+      if (invoice.status === InvoiceStatus.VOID || invoice.status === InvoiceStatus.CANCELLED) {
+        throw new BadRequestException('A cancelled or void invoice cannot be marked unpaid.');
+      }
+      const paid = this.ledgerPaid(invoice);
+      if (Math.abs(paid - expectedPaid) > 0.005) {
+        throw new BadRequestException('The recorded payments changed. Refresh the invoice and try again.');
+      }
+      if (invoice.status !== InvoiceStatus.PAID && invoice.status !== InvoiceStatus.PARTIAL && paid <= 0.005) {
+        return { invoice, previousStatus: invoice.status };
+      }
+      const active = invoice.payments.filter(payment => !payment.voidedAt);
+      const corrected = await tx.invoice.update({
+        where: { id },
+        data: { amountPaid: 0, status: InvoiceStatus.SENT },
+        include: invoiceDetailInclude,
+      });
+      await tx.payment.updateMany({
+        where: { invoiceId: id, organizationId, voidedAt: null },
+        data: { voidedAt: new Date() },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId, action: 'invoice.marked_unpaid', entityType: 'invoice', entityId: id,
+          metadata: {
+            previousStatus: invoice.status, nextStatus: InvoiceStatus.SENT,
+            previousAmountPaid: paid, nextAmountPaid: 0,
+            voidedPaymentIds: active.map(payment => payment.id),
+          },
+        },
+      });
+      return { invoice: await tx.invoice.findFirstOrThrow({
+        where: { id: corrected.id, organizationId }, include: invoiceDetailInclude,
+      }), previousStatus: invoice.status };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (result.previousStatus !== result.invoice.status) {
+      await this.syncSaleStock(organizationId, result.previousStatus, result.invoice);
+    }
+    return result.invoice;
+  }
+
   async markAsSent(organizationId: string, id: string) {
     // Atomic, tenant-scoped transition; never overwrite paid or cancelled invoices.
     const result = await this.prisma.invoice.updateMany({

@@ -23,12 +23,14 @@ describe('InvoicesService payments', () => {
   const prisma = {
     invoice: {
       findFirst: jest.fn(),
+      findFirstOrThrow: jest.fn(),
       update: jest.fn(),
     },
     payment: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
       deleteMany: jest.fn(),
     },
     auditLog: { create: jest.fn() },
@@ -159,6 +161,41 @@ describe('InvoicesService payments', () => {
     prisma.invoice.findFirst.mockResolvedValue(null);
     await expect(service.voidPayment('org_other', 'inv_1', 'pay_1')).rejects.toThrow('Invoice not found');
     expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('explicitly marks an invoice unpaid while retaining voided payment rows and auditing the correction', async () => {
+    prisma.invoice.findFirstOrThrow.mockResolvedValue({
+      ...invoice, status: 'SENT', amountPaid: 0,
+      payments: invoice.payments.map(payment => ({ ...payment, voidedAt: new Date() })),
+    });
+    prisma.payment.updateMany.mockResolvedValue({count: 2});
+    const result = await service.markAsUnpaid('org_1', 'inv_1', 60);
+    expect(result.status).toBe('SENT');
+    expect(result.amountPaid).toBe(0);
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: {invoiceId:'inv_1', organizationId:'org_1', voidedAt:null},
+      data: {voidedAt:expect.any(Date)},
+    });
+    expect(prisma.payment.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({action:'invoice.marked_unpaid', metadata:expect.objectContaining({
+        previousAmountPaid:60, nextAmountPaid:0, voidedPaymentIds:['pay_1','pay_2'],
+      })}),
+    }));
+  });
+
+  it('rejects a stale paid amount before changing any payment', async () => {
+    await expect(service.markAsUnpaid('org_1', 'inv_1', 40)).rejects.toThrow('recorded payments changed');
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect(prisma.invoice.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects cancelled invoices and invoices outside the organization', async () => {
+    prisma.invoice.findFirst.mockResolvedValueOnce({...invoice,status:'CANCELLED'});
+    await expect(service.markAsUnpaid('org_1','inv_1',60)).rejects.toThrow('cancelled or void');
+    prisma.invoice.findFirst.mockResolvedValueOnce(null);
+    await expect(service.markAsUnpaid('org_other','inv_1',60)).rejects.toThrow('Invoice not found');
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
 
   it('refuses to clear every payment by changing Paid back to Sent', async () => {

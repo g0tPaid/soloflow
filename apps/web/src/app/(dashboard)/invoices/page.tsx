@@ -246,6 +246,21 @@ export default function InvoicesPage() {
     },
   });
 
+  const unpaidMutation = useMutation({
+    mutationFn: (invoice: Invoice) =>
+      api.invoices.markAsUnpaid(session!.accessToken!, organizationId!, invoice.id, invoiceAmountPaid(invoice)),
+    onSuccess: async (invoice) => {
+      await Promise.all([
+        refreshInvoiceQueries(),
+        queryClient.invalidateQueries({ queryKey: ['invoice', invoice.id, organizationId] }),
+        queryClient.invalidateQueries({ queryKey: ['customer-activity', organizationId] }),
+        queryClient.invalidateQueries({ queryKey: ['reports-vat', organizationId] }),
+        queryClient.invalidateQueries({ queryKey: ['inventory', organizationId] }),
+        queryClient.invalidateQueries({ queryKey: ['inventory-summary', organizationId] }),
+      ]);
+    },
+  });
+
   const fulfillmentMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateInvoiceInput }) =>
       api.invoices.update(session!.accessToken!, organizationId!, id, data),
@@ -298,6 +313,16 @@ export default function InvoicesPage() {
     event.stopPropagation();
     if (statusMutation.isPending) return;
     statusMutation.mutate({ id, status });
+  }
+
+  function markUnpaid(invoice: Invoice, event: React.MouseEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!session?.accessToken || !organizationId || unpaidMutation.isPending || statusMutation.isPending) return;
+    const amount = formatCurrency(invoiceAmountPaid(invoice), invoice.currency);
+    if (!window.confirm(`Mark invoice ${invoice.number} as unpaid? This will void all recorded payments (${amount}) while preserving their history. This is for correcting mistaken payment records only; it does not refund money.`)) return;
+    statusMutation.reset();
+    unpaidMutation.mutate(invoice);
   }
 
   async function deleteInvoice(invoice: Invoice, event: React.MouseEvent) {
@@ -401,6 +426,12 @@ export default function InvoicesPage() {
         </Card>
       )}
 
+      {(unpaidMutation.isError || statusMutation.isError) && (
+        <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {(unpaidMutation.error ?? statusMutation.error) instanceof Error
+            ? (unpaidMutation.error ?? statusMutation.error)!.message : 'Could not update invoice payment status.'}
+        </p>
+      )}
       {deleteError ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{deleteError}</p> : null}
 
       {error && (
@@ -707,14 +738,14 @@ export default function InvoicesPage() {
                           Mark as paid
                         </button>
                       )}
-                      {(isPaid || isPartial) && (
+                      {!invoice.vendorId && !!invoice.customerId && (invoice.status === 'PAID' || isPartial || invoiceAmountPaid(invoice) > 0.005) && invoice.status !== 'CANCELLED' && invoice.status !== 'VOID' && (
                         <button
                           type="button"
-                          onClick={(e) => markStatus(invoice.id, 'SENT', e)}
-                          disabled={statusMutation.isPending}
+                          onClick={(e) => markUnpaid(invoice, e)}
+                          disabled={statusMutation.isPending || unpaidMutation.isPending}
                           className="flex-1 rounded-full border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-100 sm:flex-none sm:py-1"
                         >
-                          Mark as unpaid
+                          {unpaidMutation.isPending && unpaidMutation.variables?.id === invoice.id ? 'Updating…' : 'Mark as unpaid'}
                         </button>
                       )}
                       {isReceiptEligible(invoice) && organizationId && (

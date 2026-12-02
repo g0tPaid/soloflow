@@ -1092,6 +1092,10 @@ export const api = {
         token,
         organizationId,
       }),
+    markAsUnpaid: (token: string, organizationId: string, id: string, expectedPaid: number) =>
+      apiFetch<Invoice>(`/invoices/${encodeURIComponent(id)}/mark-unpaid`, {
+        method: 'POST', token, organizationId, body: JSON.stringify({ expectedPaid }),
+      }),
     markAsSent: (token: string, organizationId: string, id: string) =>
       apiFetch<{ status: 'SENT' }>(`/invoices/${encodeURIComponent(id)}/mark-sent`, {
         method: 'POST', token, organizationId,
