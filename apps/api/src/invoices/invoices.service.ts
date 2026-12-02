@@ -271,7 +271,25 @@ export class InvoicesService {
         skip,
         take,
         orderBy,
-        select: withEvents ? invoiceListSelectWithEvents : invoiceListSelect,
+        select: {
+          ...(withEvents ? invoiceListSelectWithEvents : invoiceListSelect),
+          // The customer detail screen needs shipment and line-item information.
+          // Keep the general invoice list lightweight.
+          ...(typeof where.customerId === 'string' ? {
+            partnerOrderNumber: true,
+            endRecipientName: true,
+            endRecipientAddress: true,
+            shipmentContact: true,
+            items: {
+              orderBy: { sortOrder: 'asc' as const },
+              select: {
+                id: true, name: true, description: true, imageUrl: true,
+                quantity: true, unitPrice: true, amount: true, taxRate: true,
+                product: { select: { imageUrl: true } },
+              },
+            },
+          } as const : {}),
+        },
       });
 
     return this.withSchemaRepair(
