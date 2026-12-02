@@ -515,7 +515,7 @@ export class InvoicesService {
             customerId: dto.customerId,
             clientRequestId,
             number,
-            status: InvoiceStatus.DRAFT,
+            status: InvoiceStatus.SENT,
             amountPaid: 0,
             issueDate: dto.issueDate ? new Date(dto.issueDate) : new Date(),
             dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
