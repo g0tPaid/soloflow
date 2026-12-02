@@ -76,6 +76,10 @@ describe('FulfillmentControls', () => {
       />,
     );
     expect(screen.getByText(/Last shipment update:/)).toHaveTextContent(/23 Sept? 2026|23 Sep 2026/);
+    expect(screen.getByText('Goods received at our warehouse')).toBeInTheDocument();
+    expect(screen.getByText('Product inspection and QC photos')).toBeInTheDocument();
+    expect(screen.getByText(/Last recorded: completed/)).toHaveTextContent(/23 Sept? 2026|23 Sep 2026/);
+    expect(screen.getByText(/Last recorded: cleared/)).toBeInTheDocument();
     fireEvent.click(screen.getByText(/Shipment update history/));
     expect(screen.getByText(/4\. QC completed turned on/)).toHaveTextContent(/UTC/);
     expect(screen.getByText(/2\. Local ordering completed turned off/)).toBeInTheDocument();
