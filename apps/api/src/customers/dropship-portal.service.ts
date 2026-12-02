@@ -362,6 +362,7 @@ export class DropshipPortalService {
     return {
       ...(light ? { imagesDeferred: invoices.some(invoice => invoice.items.length > 0) || quotes.length > 0 || stock.length > 0 } : {}),
       partner: customer.name,
+      portalPaymentsEnabled: customer.organizationId === 'cmrem7stc0002o30ltqmas7oh',
       customerTier: customerTierFromFields(customer.customFields),
       customerCountry: customer.address && typeof customer.address === 'object' && !Array.isArray(customer.address) && typeof customer.address.country === 'string' ? customer.address.country.trim() || null : null,
       sourceCustomer: customer.isDropshipper ? { id: customer.id, number: customer.dropshipperNumber, prefix: customer.dropshipperPrefix, sourcingEnabled } : undefined,
