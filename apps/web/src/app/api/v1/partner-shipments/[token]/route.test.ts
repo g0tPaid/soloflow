@@ -108,8 +108,8 @@ describe('private partner shipment view', () => {
       expect(card).toContain('data-order="invoice:' + number + '"');
       expect(card).toContain('data-order="' + number + '"');
       expect(card.indexOf('<span>Invoice details</span>')).toBeLessThan(card.indexOf('<dl class="totals">'));
-      expect(card.indexOf('href="?invoice=' + number + '"')).toBeLessThan(card.indexOf('aria-label="Order tracking timeline"'));
-      expect(card.indexOf('aria-label="Order tracking timeline"')).toBeLessThan(card.indexOf('<span>Order details</span>'));
+      expect(card.indexOf('href="?invoice=' + number + '"')).toBeLessThan(card.indexOf('<span>Order details</span>'));
+      expect(card).not.toContain('aria-label="Order tracking timeline"');
       expect(card.indexOf('<span>Order details</span>')).toBeLessThan(card.indexOf('aria-label="Order progress"'));
     }
   });
@@ -235,9 +235,9 @@ describe('private partner shipment view', () => {
     expect(html).toContain('aria-label="United Arab Emirates" title="United Arab Emirates">🇦🇪');
     expect(html).toContain('class="ios-check"');
     expect(html).toContain('Local ordering in progress');
-    expect(html).toContain('Stage 2 of 8');
-    expect(html).toContain('aria-valuemax="8" aria-valuenow="1" aria-valuetext="1 of 8 stages completed"');
-    expect(html).toMatch(/class="wallet-node completed[^>]*>[\s\S]*?class="wallet-node in-progress[^>]*>[\s\S]*?class="wallet-node pending[^>]*>/);
+    expect(html).not.toContain('Stage 2 of 8');
+    expect(html).not.toContain('aria-label="Order tracking timeline"');
+    expect(html).not.toContain('class="wallet-node completed');
     expect(html).not.toContain('class="progress-percent"');
     expect(html).toContain('CURRENT STAGE');
     expect(html).toContain('background-image:url(\'data:image/webp;base64,UklGR');

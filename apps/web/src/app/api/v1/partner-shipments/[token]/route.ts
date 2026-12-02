@@ -202,35 +202,6 @@ function vipArrival() {
     '<use href="#vip-post" x="145" y="45"/><use href="#vip-post" x="120" y="66"/><use href="#vip-post" x="91" y="86"/><use href="#vip-post" x="255" y="45"/><use href="#vip-post" x="280" y="66"/><use href="#vip-post" x="309" y="86"/><g transform="translate(8 15) scale(.9)"><use href="#vip-photographer"/></g><g transform="translate(391 7) scale(-.96 .96)"><use href="#vip-photographer"/></g><g transform="translate(361 35) scale(-.68 .68)"><use href="#vip-photographer"/></g><g class="vip-sparkles"><use class="vip-sparkle" href="#vip-flash" x="80" y="29"/><use class="vip-sparkle" href="#vip-flash" x="313" y="18"/><use class="vip-sparkle" href="#vip-flash" x="303" y="39" transform="translate(75 10) scale(.75)"/></g><g transform="translate(73 35)"><use class="vip-camera-flash vip-camera-left" href="#vip-camera-burst"/></g><g transform="translate(322 28)"><use class="vip-camera-flash vip-camera-right" href="#vip-camera-burst"/></g><g transform="translate(312 50) scale(.75)"><use class="vip-camera-flash vip-camera-small" href="#vip-camera-burst"/></g><g class="vip-gold-glints"><use href="#vip-flash" transform="translate(145 19) scale(.38)"/><use href="#vip-flash" transform="translate(280 40) scale(.38)"/><use href="#vip-flash" transform="translate(91 60) scale(.32)"/></g></svg></div>';
 }
 
-function walletTimeline(stages: ReturnType<typeof shipmentProgress>) {
-  const completed = stages.filter(stage => stage.state === 'completed').length;
-  const lastCompleted = stages.map(stage => stage.state).lastIndexOf('completed');
-  const active = stages.findIndex(stage => stage.state === 'in-progress');
-  const highlight = active >= 0 ? active : lastCompleted;
-  const labels: Record<string, string> = {
-    AWAITING_PAYMENT: 'Payment',
-    LOCAL_ORDERING_COMPLETED: 'Local ordering',
-    WAREHOUSE_RECEIVED: 'Warehouse arrival',
-    QC_COMPLETED: 'QC',
-    SHIPPED_TO_CHINA_CENTER: 'China shipment',
-    SHIPPED_INTERNATIONAL: 'Shipped',
-    CUSTOMER_RECEIVED: 'Reception',
-    ORDER_COMPLETED: 'Completed',
-  };
-  // Short, meaningful labels on narrow cards; full stage labels remain available to assistive technology.
-  const compactLabels: Record<string, string> = {
-    AWAITING_PAYMENT: 'Pay', LOCAL_ORDERING_COMPLETED: 'Order',
-    WAREHOUSE_RECEIVED: 'Arrival', QC_COMPLETED: 'QC',
-    SHIPPED_TO_CHINA_CENTER: 'China', SHIPPED_INTERNATIONAL: 'Ship',
-    CUSTOMER_RECEIVED: 'Receive', ORDER_COMPLETED: 'Done',
-  };
-  const check = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 8 2.8 2.8L12 5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const current = stages[active] ?? stages[lastCompleted] ?? stages[0];
-  return '<section class="wallet-timeline" aria-label="Order tracking timeline"><div class="wallet-timeline-scroll"><ol class="wallet-timeline-steps" style="--stage-count:' + stages.length + '" aria-label="Shipment milestones">' +
-    stages.map((stage, i) => '<li class="wallet-node ' + stage.state + (i === highlight ? ' highlighted' : '') + (i > 0 && stages[i-1].state === 'completed' && stage.state === 'completed' ? ' connected' : '') + '"' + (i === active ? ' aria-current="step"' : '') + ' style="--node-index:' + i + '" title="' + escapeHtml(stage.label) + '" aria-label="' + escapeHtml(stage.label) + '"><span class="wallet-dot" aria-hidden="true">' + (stage.state === 'completed' ? check : '') + '</span><span class="wallet-node-label">' + escapeHtml(labels[stage.value] ?? stage.label) + '</span><span class="wallet-node-compact" aria-hidden="true">' + escapeHtml(compactLabels[stage.value] ?? stage.label) + '</span></li>').join('') +
-    '</ol></div><p class="wallet-stage-caption" role="progressbar" aria-label="Order completion" aria-valuemin="0" aria-valuemax="' + stages.length + '" aria-valuenow="' + completed + '" aria-valuetext="' + completed + ' of ' + stages.length + ' stages completed"><span>' + (active >= 0 ? 'Stage ' + (active + 1) + ' of ' + stages.length : completed + ' of ' + stages.length + ' completed') + (current ? ' · ' + escapeHtml(current.label) : '') + '</span></p></section>';
-}
-
 function firstOrderCard() {
   // No invoice or shipping method yet: preview the full journey, with every stage pending.
   const stages = shipmentProgress();
@@ -392,7 +363,6 @@ function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = fal
   const progress = inactive ? '' : '<section class="progress-panel" aria-label="Order progress"><div class="stage-hero'+(allDone?' all-done':'')+'"><div class="hero-art">'+stageIllustration(currentStage.value)+'</div><div class="hero-copy"><span class="hero-kicker">'+(allDone?'ORDER COMPLETE':'CURRENT STAGE')+'</span><strong>'+escapeHtml(currentStage.label)+'</strong></div></div><ol class="shipment-progress" aria-label="Order progress">'+stages.map(stage=>'<li class="'+stage.state+'"'+(stage.state==='in-progress'?' aria-current="step"':'')+'><span class="stage-visual" aria-hidden="true">'+stageIllustration(stage.value)+'</span><span class="stage-label">'+escapeHtml(stage.label)+'</span><span class="progress-icon" aria-hidden="true">'+(stage.state==='completed'?checkmark:'')+'</span></li>').join('')+'</ol></section>';
   const galleryId = 'wallet-qc-' + index;
   const qcCount = (shipment.qcPhotos ?? []).filter(photo => /^[a-z0-9]{20,40}$/.test(photo.id)).length;
-  const timeline = inactive ? '' : walletTimeline(stages);
   return '<article class="wallet-order"><header><div><p class="eyebrow">Invoice ' + escapeHtml(shipment.number) + '</p>' +
     '<h2>' + escapeHtml(shipment.partnerOrderNumber ? 'Order ' + shipment.partnerOrderNumber : shipment.number) + '</h2>' +
     (shipment.issueDate ? '<p class="wallet-date">Invoiced on ' + escapeHtml(shipment.issueDate.slice(0, 10)) + '</p>' : '') + '</div>' +
@@ -413,7 +383,6 @@ function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = fal
     (invoiceDownloadEligible(shipment) ? '<div class="wallet-receipt">' +
       (paymentReceiptEligible(shipment) ? '<a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a>' : '') +
       '<a class="wallet-receipt-button wallet-invoice-button" href="?invoice=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h4M10 12h5m-5 4h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download invoice</span><small>PDF</small></a>' + portalPaymentButtons(shipment, paymentsEnabled) + '</div>' : '') +
-    timeline +
     '<details class="wallet-details wallet-order-details" data-order="' + escapeHtml(shipment.number) + '"><summary><span>Order details</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
     progress + (tracking && !inactive ? '<div class="wallet-tracking">' + trackShipmentButton() + '<button type="button" class="wallet-copy" data-copy="' + escapeHtml(tracking) + '">Copy tracking no.</button></div>' : '') + (qcCount && !shipment.qcApprovalState ? '<div id="' + galleryId + '">' + qcPhotoGallery(shipment.qcPhotos) + '</div>' : '') + shipmentPhotos(photos) + '</details>' +
     (shipment.qcApprovalState ? '<div id="'+galleryId+'">'+qcApprovalCard(shipment)+'</div>' : '') + '</article>';
