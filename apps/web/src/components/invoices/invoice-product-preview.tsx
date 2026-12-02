@@ -5,15 +5,18 @@ import { ImageIcon } from 'lucide-react';
 import type { Invoice } from '@/lib/api';
 import { resolveImageSrc } from '@/lib/organization-branding';
 import { formatCurrency } from '@/lib/utils';
+import { isDropshippingPartnerInvoice } from '@flowbooks/shared';
 
 export function InvoiceProductPreview({ invoice, href }: { invoice: Invoice; href: string }) {
   const items = invoice.productPreview ?? invoice.items ?? [];
-  if (!items.length) return null;
+  const dropship = Boolean(invoice.customer?.isDropshipper || isDropshippingPartnerInvoice(invoice) || invoice.partnerOrderNumber);
+  if (!items.length && !dropship) return null;
   const count = Math.max(items.length, invoice.productCount ?? items.length);
   const shown = items.slice(0, 2);
   const price = (value: string | number) => formatCurrency(Number(value), invoice.currency);
   return (
-    <section aria-label={'Products for ' + invoice.number} className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/20 px-2 py-1.5">
+    <div className="space-y-1">
+    {items.length > 0 && <section aria-label={'Products for ' + invoice.number} className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/20 px-2 py-1.5">
       <span className="shrink-0 text-[10px] font-medium text-muted-foreground">Products ({count})</span>
       <div className="grid min-w-0 flex-1 gap-1.5 sm:grid-cols-2">
         {shown.map(item => {
@@ -42,6 +45,18 @@ export function InvoiceProductPreview({ invoice, href }: { invoice: Invoice; hre
         })}
       </div>
       {count > shown.length && <Link href={href} className="shrink-0 text-[11px] font-medium text-primary hover:underline">+{count - shown.length} more</Link>}
-    </section>
+    </section>}
+    {dropship && (
+      <section aria-label={'Dropshipping order for ' + invoice.number} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-md border bg-muted/20 px-2 py-1 text-[11px]">
+        <span className="font-semibold text-muted-foreground">Dropshipping order</span>
+        <span><span className="text-muted-foreground">Dropshipper: </span><strong>{invoice.customer?.name || 'Not entered'}</strong>{invoice.customer?.dropshipperNumber && <span className="text-muted-foreground"> · {[invoice.customer.dropshipperPrefix, invoice.customer.dropshipperNumber].filter(Boolean).join('-')}</span>}</span>
+        <span><span className="text-muted-foreground">Order no.: </span><strong>{invoice.partnerOrderNumber || 'Not entered'}</strong></span>
+        {invoice.customer?.phone && <span className="break-all"><span className="text-muted-foreground">Contact: </span>{invoice.customer.phone}</span>}
+        {invoice.customer?.email && <span className="break-all">{invoice.customer.email}</span>}
+        <span><span className="text-muted-foreground">End customer: </span>{invoice.endRecipientName || 'Not entered'}</span>
+        {invoice.endRecipientAddress && <span className="min-w-0 break-words"><span className="text-muted-foreground">Ship to: </span>{invoice.endRecipientAddress}</span>}
+      </section>
+    )}
+    </div>
   );
 }
