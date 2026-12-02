@@ -17,7 +17,7 @@ describe('private partner shipment view', () => {
     expect(html).toContain('href="?invoice=INV-DUE"');
     expect(html).toContain('href="?payWise=INV-DUE"');
     expect(html).toContain('href="?payKem=INV-DUE"');
-    expect(html).toContain('class="wallet-wise-art" role="img" aria-label="Pay with Wise"');
+    expect(html).toContain('class="wallet-wise-art" role="img" aria-label="Wise"');
     expect(html).toContain('class="wallet-kem-art"');
     expect(html).not.toContain('/api/pdf/kem-logo');
     expect(html).not.toContain('Pay%20with%20Wise%20Button.png');
