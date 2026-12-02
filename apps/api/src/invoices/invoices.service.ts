@@ -76,7 +76,7 @@ const invoiceListSelect = {
   customFields: true,
   createdAt: true,
   updatedAt: true,
-  customer: { select: { id: true, name: true, phone: true } },
+  customer: { select: { id: true, name: true, phone: true, email: true, isDropshipper: true, dropshipperNumber: true, dropshipperPrefix: true } },
 } satisfies Prisma.InvoiceSelect;
 
 const invoiceListSelectWithEvents = {
@@ -325,7 +325,8 @@ export class InvoicesService {
         select: {
           ...(withEvents ? invoiceListSelectWithEvents : invoiceListSelect),
           // The customer detail screen needs shipment and line-item information.
-          // Keep the general invoice list lightweight.
+          // The general invoice list gets only a bounded product preview.
+          _count: { select: { items: true } },
           ...(typeof where.customerId === 'string' ? {
             partnerOrderNumber: true,
             endRecipientName: true,
@@ -339,14 +340,38 @@ export class InvoicesService {
                 product: { select: { imageUrl: true } },
               },
             },
-          } as const : {}),
+          } as const : {
+            partnerOrderNumber: true,
+            endRecipientName: true,
+            endRecipientAddress: true,
+            shipmentContact: true,
+            // A bounded preview is separate from complete invoice items, so it
+            // cannot overwrite a full invoice in the offline cache.
+            items: {
+              take: 2,
+              orderBy: { sortOrder: 'asc' as const },
+              select: {
+                id: true, name: true, description: true, imageUrl: true,
+                quantity: true, unitPrice: true, amount: true, taxRate: true,
+                product: { select: { imageUrl: true } },
+              },
+            },
+          } as const),
         },
       });
 
     return this.withSchemaRepair(
       () => query(true),
       () => query(false),
-    );
+    ).then(rows => rows.map(row => {
+      const { items, _count, ...invoice } = row;
+      if (typeof where.customerId === 'string') return { ...invoice, items };
+      return {
+        ...invoice,
+        productPreview: items ?? [],
+        productCount: _count?.items ?? items?.length ?? 0,
+      };
+    }));
   }
 
   private readInvoice(organizationId: string, id: string) {
