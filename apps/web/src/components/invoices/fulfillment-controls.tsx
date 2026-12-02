@@ -257,12 +257,12 @@ export function FulfillmentControls({
         </div>
       </section>}
       {detailsVisible&&<>
-      <div className="grid gap-1 lg:grid-cols-2" role="group" aria-label="Fulfillment status">
+      <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label="Fulfillment status">
         {stages.map((stage, index) => (
             <div
               key={stage.value}
               className={cn(
-                'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-lg border px-2 py-1 text-[11px] leading-tight',
+                'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 gap-y-0.5 rounded-lg border px-1.5 py-1 text-[11px] leading-tight sm:grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_auto]',
                 stage.state==='in-progress'
                   ? 'border-rose-200 bg-gradient-to-br from-rose-50 to-rose-100 text-rose-800'
                   : stage.state==='completed'
@@ -270,9 +270,9 @@ export function FulfillmentControls({
                     : 'border-input bg-background text-muted-foreground',
               )}
             >
-              <div className="min-w-0"><div className="flex min-w-0 items-center gap-1 font-medium">{stage.state==='completed' ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : stage.state==='in-progress' ? <LoaderCircle className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" aria-hidden/> : <span className="h-3.5 w-3.5 shrink-0 rounded border" aria-hidden />}{index+1}. {stage.label}</div><p className="ml-[18px] text-[10px] leading-tight opacity-80">{stageDetails[stage.value]}</p>{stageUpdates.has(stage.value) ? <p className="ml-[18px] text-[10px] leading-tight opacity-80">Last recorded: {stageUpdates.get(stage.value)!.action === 'ON' ? 'completed' : 'cleared'} · {formatFulfillmentHistoryTimestamp(stageUpdates.get(stage.value)!.createdAt, timeZone)}</p> : null}</div>
-              {stage.value==='AWAITING_PAYMENT'?<span className="text-[10px] text-muted-foreground" title="Updates automatically when the invoice is paid">Automatic</span>:<div className="flex shrink-0 gap-1"><Button className="h-7 rounded-md px-1.5 text-[10px] sm:h-6" size="sm" variant="outline" type="button" aria-label={`${stage.progressLabel} — In progress`} disabled={disabled||saving||stage.state==='in-progress'||(index===1&&invoiceStatus!=='PAID')} onClick={()=>onStatusChange(stage.previous)}>In progress</Button><Button className="h-7 rounded-md px-1.5 text-[10px] sm:h-6" size="sm" variant="outline" type="button" aria-label={`${stage.completedLabel} — Completed`} disabled={disabled||saving||stage.state==='completed'||(Boolean(qcApprovalState)&&qcApprovalState!=='APPROVED'&&['SHIPPED_TO_CHINA_CENTER','SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED'].includes(stage.value))} onClick={()=>completeStage(stage.value)}>Done</Button></div>}
-              {stage.value === 'WAREHOUSE_RECEIVED' && warehouseNotification ? <div className="col-span-2 mt-1">{warehouseNotification}</div> : null}
+              <div className="min-w-0"><div className="flex min-w-0 items-center gap-1 font-medium">{stage.state==='completed' ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : stage.state==='in-progress' ? <LoaderCircle className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" aria-hidden/> : <span className="h-3.5 w-3.5 shrink-0 rounded border" aria-hidden />}{index+1}. {stage.label}</div><details className="ml-[18px] text-[10px] leading-tight opacity-90"><summary className="w-fit cursor-pointer text-[10px]" aria-label={`Details for ${stage.label}`}>Details</summary><p className="mt-0.5">{stageDetails[stage.value]}</p>{stageUpdates.has(stage.value) ? <p className="mt-0.5">Last recorded: {stageUpdates.get(stage.value)!.action === 'ON' ? 'completed' : 'cleared'} · {formatFulfillmentHistoryTimestamp(stageUpdates.get(stage.value)!.createdAt, timeZone)}</p> : <p className="mt-0.5">No recorded stage update.</p>}</details></div>
+              {stage.value==='AWAITING_PAYMENT'?<span className="text-[10px] text-muted-foreground" title="Updates automatically when the invoice is paid">Automatic</span>:<div className="flex shrink-0 flex-wrap gap-1 sm:justify-end"><Button className="h-7 rounded-md px-1.5 text-[10px] sm:h-6" size="sm" variant="outline" type="button" aria-label={`${stage.progressLabel} — In progress`} disabled={disabled||saving||stage.state==='in-progress'||(index===1&&invoiceStatus!=='PAID')} onClick={()=>onStatusChange(stage.previous)}>In progress</Button><Button className="h-7 rounded-md px-1.5 text-[10px] sm:h-6" size="sm" variant="outline" type="button" aria-label={`${stage.completedLabel} — Completed`} disabled={disabled||saving||stage.state==='completed'||(Boolean(qcApprovalState)&&qcApprovalState!=='APPROVED'&&['SHIPPED_TO_CHINA_CENTER','SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED'].includes(stage.value))} onClick={()=>completeStage(stage.value)}>Done</Button></div>}
+              {stage.value === 'WAREHOUSE_RECEIVED' && warehouseNotification ? <div className="col-span-full mt-1">{warehouseNotification}</div> : null}
             </div>
           ))}
       </div>
