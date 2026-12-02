@@ -328,6 +328,9 @@ export interface Invoice {
   customer?: Customer | null;
   vendor?: Vendor | null;
   items?: InvoiceItem[];
+  /** Bounded list-card preview; never treat as the full invoice line-item collection. */
+  productPreview?: (Omit<InvoiceItem, 'product'> & { product?: Pick<Product, 'imageUrl'> | null })[];
+  productCount?: number;
   payments?: InvoicePayment[];
 }
 
