@@ -15,6 +15,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { customerDropshipperId } from '@/lib/dropshipper-id';
 import type { Customer, Invoice, QuoteStatus } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
+import { isDropshippingPartnerInvoice } from '@flowbooks/shared';
+import { getMobileInvoiceData } from '@/lib/print-pdf/mobile-invoice-data';
+import { resolveImageSrc } from '@/lib/organization-branding';
 
 function formatAddress(address?: Customer['address'] | null): string {
   if (!address) return '';
@@ -66,6 +69,40 @@ type BalanceGroup = {
   balanceDue: number;
   invoiceCount: number;
 };
+
+function CustomerInvoiceOrderSummary({ invoice, customer }: { invoice: Invoice; customer: Customer }) {
+  if (!customer.isDropshipper && !isDropshippingPartnerInvoice(invoice)) return null;
+  const data = getMobileInvoiceData({ ...invoice, customer });
+  const order = data.dropshipOrder;
+  return (
+    <section aria-label={`Order details for ${invoice.number}`} className="mx-3 mb-3 overflow-hidden rounded-lg border bg-muted/30 text-sm">
+      <div className="space-y-1 px-3 py-2">
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Dropshipping order</p>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <span className="min-w-0 break-words"><span className="text-muted-foreground">Ship to: </span><strong>{order?.name || 'Not entered'}</strong></span>
+          <span className="break-all text-xs text-muted-foreground">Order: <span className="font-medium text-foreground">{order?.orderNumber || 'Not entered'}</span></span>
+        </div>
+        {!!order?.address.length && <p className="whitespace-pre-line break-words text-xs text-muted-foreground">{order.address.join('\n')}</p>}
+      </div>
+      <div className="divide-y border-t bg-background/60">
+        {data.items.length ? data.items.map(item => (
+          <div key={item.id} className="flex items-start gap-2 px-3 py-2">
+            {item.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={resolveImageSrc(item.image)} alt="" loading="lazy" decoding="async" className="h-12 w-12 shrink-0 rounded-md border object-cover" onError={event => { event.currentTarget.style.visibility = 'hidden'; }} />
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-xs font-medium">{item.title}</p>
+              {item.description && <p className="whitespace-pre-line break-words text-xs text-muted-foreground">{item.description}</p>}
+              <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{item.quantity}</p>
+            </div>
+            <p className="shrink-0 text-xs font-semibold tabular-nums">{item.amount}</p>
+          </div>
+        )) : <p className="px-3 py-2 text-xs text-muted-foreground">No product details available.</p>}
+      </div>
+    </section>
+  );
+}
 
 function ShipmentStatusControls({ invoice, organizationId }: { invoice: Invoice; organizationId: string }) {
   const { data: session } = useSession();
@@ -306,6 +343,7 @@ export function CustomerView({
                       </span>
                     </span>
                   </Link>
+                  <CustomerInvoiceOrderSummary invoice={invoice} customer={customer} />
                   {cancelButton('invoice', invoice)}
                   {portalOrganizationId && invoice.status !== 'CANCELLED' && invoice.status !== 'VOID' ? (
                     <ShipmentStatusControls invoice={invoice} organizationId={portalOrganizationId} />
