@@ -1,0 +1,19 @@
+name: Retrieve official payment artwork
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/retrieve-payment-artwork.yml'
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Retrieve official KEM artwork
+        run: |
+          curl --fail --location --max-redirs 3 --retry 2 --max-time 25 --user-agent 'Mozilla/5.0' 'https://kemapp.io/_next/image?q=75&url=%2Flanding%2Fkem-logo-white.png&w=256' -o /tmp/kem-logo
+          file /tmp/kem-logo
+          test "$(wc -c </tmp/kem-logo)" -lt 30000
+          python -c "import base64; print('KEM_ARTWORK='+base64.b64encode(open('/tmp/kem-logo','rb').read()).decode())"
