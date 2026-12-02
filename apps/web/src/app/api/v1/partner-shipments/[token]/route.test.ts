@@ -25,6 +25,10 @@ describe('private partner shipment view', () => {
       expect(html).not.toContain('href="?payWise='+n+'"');
       expect(html).not.toContain('href="?payKem='+n+'"');
     }
+    const draft = html.match(/<article class="wallet-order">[\s\S]*?href="\?invoice=INV-DRAFT"[\s\S]*?<\/article>/)?.[0] ?? '';
+    expect(draft).toContain('Payment will be available once your invoice is issued.');
+    expect(draft).toContain('wallet-wise-button wallet-payment-disabled');
+    expect(draft).toContain('wallet-kem-button wallet-payment-disabled');
     payload.portalPaymentsEnabled=false;
     const other=await (await GET(new Request(path),params)).text();
     expect(other).not.toContain('href="?payWise=');
