@@ -9,6 +9,48 @@ const params = { params: Promise.resolve({ token }) };
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('private partner shipment view', () => {
+  it('shows branded payment actions beside download only for eligible outstanding invoices', async () => {
+    const invoice = (number: string, status: string, currency = 'USD') => ({number,status,currency,total:'25',amountPaid:status==='PAID'?'25':'0',subtotal:'25',shipping:'0',discount:'0',taxAmount:'0',items:[]});
+    const payload = {partner:'Buyer',hasMore:false,portalPaymentsEnabled:true,shipments:[invoice('INV-DUE','SENT'),invoice('INV-PAID','PAID'),invoice('INV-DRAFT','DRAFT'),invoice('INV-CNY','SENT','CNY')]};
+    vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json(payload)));
+    const html=await (await GET(new Request(path),params)).text();
+    expect(html).toContain('href="?invoice=INV-DUE"');
+    expect(html).toContain('href="?payWise=INV-DUE"');
+    expect(html).toContain('href="?payKem=INV-DUE"');
+    expect(html).toContain('/api/pdf/kem-logo');
+    expect(html).toContain('Pay%20with%20Wise%20Button.png');
+    expect(html).toContain('href="?payWise=INV-CNY"');
+    expect(html).not.toContain('href="?payKem=INV-CNY"');
+    for(const n of ['INV-PAID','INV-DRAFT']) {
+      expect(html).not.toContain('href="?payWise='+n+'"');
+      expect(html).not.toContain('href="?payKem='+n+'"');
+    }
+    payload.portalPaymentsEnabled=false;
+    const other=await (await GET(new Request(path),params)).text();
+    expect(other).not.toContain('href="?payWise=');
+    expect(other).not.toContain('href="?payKem=');
+  });
+  it('checks customer-scoped invoice data before redirecting to Wise or KEM', async () => {
+    const org={id:'cmrem7stc0002o30ltqmas7oh'};
+    const invoice={number:'INV-DUE',organizationId:org.id,status:'SENT',currency:'EUR',total:'25',amountPaid:'5'};
+    const officialToken='p1_abc.'+'a'.repeat(43);
+    const upstream=vi.fn().mockImplementation(async()=>Response.json({invoice,org,officialToken}));
+    vi.stubGlobal('fetch',upstream);
+    const wise=await GET(new Request(path+'?payWise=INV-DUE'),params);
+    expect(wise.status).toBe(303);
+    expect(wise.headers.get('location')).toBe('https://wise.com/pay/me/ajmala214');
+    const kem=await GET(new Request(path+'?payKem=INV-DUE'),params);
+    expect(kem.status).toBe(303);
+    expect(kem.headers.get('location')).toBe('https://soloflow.practicalthings.store/api/pdf/public-invoice/'+officialToken+'/kem');
+    expect(JSON.parse(upstream.mock.calls[0][1].body)).toEqual({token,number:'INV-DUE'});
+    invoice.status='PAID';
+    expect((await GET(new Request(path+'?payKem=INV-DUE'),params)).status).toBe(404);
+    invoice.status='SENT';
+    invoice.organizationId='other-merchant';
+    org.id='other-merchant';
+    expect((await GET(new Request(path+'?payWise=INV-DUE'),params)).status).toBe(404);
+  });
+
   it('filters paid and unpaid invoices and totals only outstanding amounts by currency', async () => {
     const invoice = (number: string, status: string, total: string, amountPaid: string, currency = 'USD') => ({
       number, status, currency, total, amountPaid, subtotal: total, shipping: '0', discount: '0', taxAmount: '0', items: [],
