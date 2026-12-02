@@ -7,7 +7,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { use, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileInput, Pencil, Banknote, Send } from 'lucide-react';
+import { FileInput, Pencil, Banknote, Send, Printer } from 'lucide-react';
 import { api } from '@/lib/api';
 import { loadCustomers, loadProducts } from '@/lib/offline/catalog';
 import { offlineQueryOptions } from '@/lib/offline/network';
@@ -334,6 +334,12 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                 </Button>
               )}
               <WarehouseLabelButton key={invoice.id} invoice={invoice} initialOpen={searchParams.get('warehouseLabel')==='1'} />
+              <Button asChild type="button" variant="outline" className="w-full gap-2">
+                <a href={`/print/invoices/${encodeURIComponent(id)}?version=1&autoprint=1&org=${encodeURIComponent(organizationId)}`} target="_blank" rel="noopener noreferrer">
+                  <Printer className="h-4 w-4" />
+                  Print Invoice
+                </a>
+              </Button>
               <CancelOrderButton invoice={invoice} organizationId={organizationId} />
               {convertError && (
                 <p className="text-sm text-destructive sm:text-right">{convertError}</p>

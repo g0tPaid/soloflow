@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useEffect, useMemo } from 'react';
+import { use, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
@@ -26,6 +26,8 @@ export function InvoicePrintPageContent({ params }: { params: Promise<{ id: stri
   const orgFromUrl = searchParams.get('org');
   const sharePhone = searchParams.get('phone');
   const embed = searchParams.get('embed') === '1';
+  const autoPrint = searchParams.get('autoprint') === '1' && searchParams.get('version') === '1';
+  const printedInvoice = useRef<string | null>(null);
   const receiptVersion = invoicePdfVersion(searchParams.get('version'));
   const repMarkets = receiptVersion === 8;
   const mobileInvoice = receiptVersion === 5 || repMarkets;
@@ -44,15 +46,16 @@ export function InvoicePrintPageContent({ params }: { params: Promise<{ id: stri
   const callbackUrl = useMemo(() => {
     const query = new URLSearchParams();
     if (orgFromUrl) query.set('org', orgFromUrl);
+    if (autoPrint) { query.set('version', '1'); query.set('autoprint', '1'); }
     if (previewV7) query.set('version', '7');
     else if (mobileInvoice || modernInvoice) query.set('version', String(receiptVersion));
     return `/print/invoices/${id}${query.size ? `?${query}` : ''}`;
-  }, [id, orgFromUrl, mobileInvoice, modernInvoice, previewV7, receiptVersion]);
+  }, [id, orgFromUrl, mobileInvoice, modernInvoice, previewV7, receiptVersion, autoPrint]);
 
   const canFetch =
     sessionStatus === 'authenticated' && !!session?.accessToken && !!organizationId;
 
-  const { data: orgDetail } = useQuery({
+  const { data: orgDetail, isFetching: isFetchingOrg } = useQuery({
     queryKey: ['organization', organizationId],
     queryFn: () => api.organizations.get(session!.accessToken!, organizationId!),
     enabled: canFetch,
@@ -115,6 +118,31 @@ export function InvoicePrintPageContent({ params }: { params: Promise<{ id: stri
       ...(orgForCache ? collectOrganizationImageUrls(orgForCache) : []),
     ]).catch(() => undefined);
   }, [invoice, orgDetail, organization]);
+
+  // Only the explicit Invoice 1 shortcut opens the system print dialog.
+  useEffect(() => {
+    if (!autoPrint || !canFetch || !invoice || isError || isFetchingOrg || (!isReady && !orgFromUrl)) return;
+    if (printedInvoice.current === id) return;
+    let cancelled = false;
+    const printOnce = () => {
+      if (cancelled || printedInvoice.current === id) return;
+      printedInvoice.current = id;
+      window.print();
+    };
+    const images = Array.from(document.querySelectorAll<HTMLImageElement>('.invoice-print img'));
+    const timeout = window.setTimeout(printOnce, 12000);
+    void Promise.allSettled([
+      document.fonts.ready,
+      ...images.map((image) => image.decode()),
+    ]).then(() => {
+      window.clearTimeout(timeout);
+      printOnce();
+    });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, [autoPrint, canFetch, invoice, id, isError, isFetchingOrg, isReady, orgFromUrl, orgDetail, organization]);
 
   if (sessionStatus === 'loading' || (!isReady && !orgFromUrl)) {
     return <p className="p-8 text-center text-sm text-gray-500">Preparing invoice…</p>;
@@ -191,6 +219,14 @@ export function InvoicePrintPageContent({ params }: { params: Promise<{ id: stri
           emailBody={whatsappMessage}
         />
       ))}
+
+      {autoPrint && (
+        <div className="no-print mx-auto max-w-[820px] px-4 py-2 text-center">
+          <button type="button" onClick={() => window.print()} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800">
+            Print Invoice
+          </button>
+        </div>
+      )}
 
       {previewV7 ? <InvoiceV7View invoice={invoice} organization={org} /> : modernInvoice ? <InvoiceV6View invoice={invoice} organization={org} /> : mobileInvoice ? <MobileInvoiceView invoice={invoice} organization={org} repMarkets={repMarkets} downloadUrl={mobileDownloadUrl} /> : <InvoicePrintView invoice={invoice} org={org} />}
 
