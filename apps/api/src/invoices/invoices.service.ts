@@ -76,7 +76,7 @@ const invoiceListSelect = {
   customFields: true,
   createdAt: true,
   updatedAt: true,
-  customer: { select: { id: true, name: true, phone: true } },
+  customer: { select: { id: true, name: true, phone: true, email: true, isDropshipper: true, dropshipperNumber: true, dropshipperPrefix: true } },
 } satisfies Prisma.InvoiceSelect;
 
 const invoiceListSelectWithEvents = {
@@ -340,6 +340,10 @@ export class InvoicesService {
               },
             },
           } as const : {
+            partnerOrderNumber: true,
+            endRecipientName: true,
+            endRecipientAddress: true,
+            shipmentContact: true,
             // A bounded preview is separate from complete invoice items, so it
             // cannot overwrite a full invoice in the offline cache.
             items: {
