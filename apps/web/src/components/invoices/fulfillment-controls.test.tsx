@@ -76,7 +76,10 @@ describe('FulfillmentControls', () => {
       />,
     );
     expect(screen.getByText(/Last shipment update:/)).toHaveTextContent(/23 Sept? 2026|23 Sep 2026/);
-    expect(screen.getByText('Goods received at our warehouse')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Fulfillment status' })).toHaveClass('xl:grid-cols-4');
+    const description = screen.getByText('Goods received at our warehouse');
+    expect(description.closest('details')).not.toHaveAttribute('open');
+    expect(description).toBeInTheDocument();
     expect(screen.getByText('Product inspection and QC photos')).toBeInTheDocument();
     expect(screen.getByText(/Last recorded: completed/)).toHaveTextContent(/23 Sept? 2026|23 Sep 2026/);
     expect(screen.getByText(/Last recorded: cleared/)).toBeInTheDocument();
