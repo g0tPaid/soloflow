@@ -43,7 +43,7 @@ export function buildPendingInvoice(input: {
     organizationId,
     customerId: data.customerId,
     number: showServerNumber ? data.number!.trim() : PROVISIONAL_INVOICE_NUMBER,
-    status: 'DRAFT',
+    status: 'SENT',
     issueDate: data.issueDate ? new Date(data.issueDate).toISOString() : now,
     dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : null,
     currency: data.currency || 'AED',
