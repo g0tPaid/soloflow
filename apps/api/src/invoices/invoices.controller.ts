@@ -88,6 +88,12 @@ export class InvoicesController {
     return this.invoicesService.deleteInvoice(orgId, id);
   }
 
+  @Post(':id/mark-unpaid')
+  @ApiOperation({ summary: 'Correct mistaken invoice payments without deleting payment history' })
+  markAsUnpaid(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Body('expectedPaid') expectedPaid: unknown) {
+    return this.invoicesService.markAsUnpaid(orgId, id, expectedPaid);
+  }
+
   @Post(':id/mark-sent')
   @ApiOperation({ summary: 'Mark an unpaid draft customer invoice as sent without sending a message or recording payment' })
   markAsSent(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string) {
