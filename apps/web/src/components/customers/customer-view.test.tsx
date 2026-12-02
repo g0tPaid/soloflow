@@ -23,6 +23,33 @@ const invoice = {
 } as Invoice;
 
 describe('CustomerView', () => {
+  it('shows the dropshipping recipient, order and multiple priced products in the invoice list', () => {
+    const order = {
+      ...invoice,
+      partnerOrderNumber: 'SHOP-2001',
+      endRecipientName: 'Example Recipient',
+      endRecipientAddress: '42 Example Street',
+      subtotal: 120, discount: 0, shipping: 0, taxAmount: 0,
+      items: [
+        { id: 'item1', name: 'Running shoes', description: 'Blue / EU 42', quantity: 2, unitPrice: 45, amount: 90, taxRate: 0, imageUrl: '/example-shoes.png' },
+        { id: 'item2', name: 'T-shirt', description: 'Black / M', quantity: 1, unitPrice: 30, amount: 30, taxRate: 0 },
+      ],
+    } as Invoice;
+    render(<CustomerView customer={{...customer, isDropshipper: true}} invoices={[order]} />);
+    const summary = screen.getByRole('region', {name: 'Order details for INV-1042'});
+    expect(summary).toHaveTextContent('Example Recipient');
+    expect(summary).toHaveTextContent('SHOP-2001');
+    expect(summary).toHaveTextContent('42 Example Street');
+    expect(summary).toHaveTextContent('Running shoes');
+    expect(summary).toHaveTextContent('Blue / EU 42');
+    expect(summary).toHaveTextContent('2 ×');
+    expect(summary).toHaveTextContent('45');
+    expect(summary).toHaveTextContent('90');
+    expect(summary).toHaveTextContent('T-shirt');
+    expect(summary.querySelector('img')).toHaveAttribute('loading', 'lazy');
+    expect(screen.getByRole('link', {name:'INV-1042'})).toBeInTheDocument();
+  });
+
   it('shows separate cancel actions and preserves converted quotes and cancelled invoices', () => {
     const cancel = vi.fn();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
