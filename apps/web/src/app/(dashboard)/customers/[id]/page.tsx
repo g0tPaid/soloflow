@@ -28,8 +28,27 @@ export default function CustomerViewPage() {
 
   const invoicesQuery = useQuery({
     queryKey: ['invoices', organizationId, 'customer', id],
-    queryFn: () =>
-      api.invoices.list(token!, organizationId!, { customerId: id, limit: 20 }),
+    queryFn: async () => {
+      // The API caps page size at 100, so fetch every page for this customer.
+      const limit = 100;
+      let page = 1;
+      const seen = new Set<string>();
+      const all: Awaited<ReturnType<typeof api.invoices.list>>['data'] = [];
+      let first: Awaited<ReturnType<typeof api.invoices.list>> | undefined;
+      for (;;) {
+        const res = await api.invoices.list(token!, organizationId!, { customerId: id, limit, page });
+        first ??= res;
+        for (const inv of res.data) {
+          if (!seen.has(inv.id)) {
+            seen.add(inv.id);
+            all.push(inv);
+          }
+        }
+        if (page >= res.pagination.totalPages || res.data.length === 0) break;
+        page += 1;
+      }
+      return { data: all, pagination: { ...first!.pagination, page: 1, limit: all.length, total: all.length, totalPages: 1 } };
+    },
     enabled: canFetch,
   });
 

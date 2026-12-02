@@ -352,9 +352,11 @@ export function CustomerView({
               ))}
             </ul>
           ) : null}
-          {shownTotal > invoices.length ? (
+          {invoices.length > 0 ? (
             <p className="mt-3 text-xs text-muted-foreground">
-              Showing the latest {invoices.length} of {shownTotal} invoices.
+              {shownTotal > invoices.length
+                ? `Showing ${invoices.length} of ${shownTotal} invoices.`
+                : `Showing all ${invoices.length} ${invoices.length === 1 ? 'invoice' : 'invoices'}.`}
             </p>
           ) : null}
         </CardContent>
