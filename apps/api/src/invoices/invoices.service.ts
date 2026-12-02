@@ -326,6 +326,7 @@ export class InvoicesService {
           ...(withEvents ? invoiceListSelectWithEvents : invoiceListSelect),
           // The customer detail screen needs shipment and line-item information.
           // The general invoice list gets only a bounded product preview.
+          _count: { select: { items: true } },
           ...(typeof where.customerId === 'string' ? {
             partnerOrderNumber: true,
             endRecipientName: true,
@@ -355,7 +356,6 @@ export class InvoicesService {
                 product: { select: { imageUrl: true } },
               },
             },
-            _count: { select: { items: true } },
           } as const),
         },
       });
@@ -363,8 +363,9 @@ export class InvoicesService {
     return this.withSchemaRepair(
       () => query(true),
       () => query(false),
-    ).then(rows => typeof where.customerId === 'string' ? rows : rows.map(row => {
+    ).then(rows => rows.map(row => {
       const { items, _count, ...invoice } = row;
+      if (typeof where.customerId === 'string') return { ...invoice, items };
       return {
         ...invoice,
         productPreview: items ?? [],
