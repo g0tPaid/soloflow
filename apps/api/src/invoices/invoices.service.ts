@@ -325,7 +325,7 @@ export class InvoicesService {
         select: {
           ...(withEvents ? invoiceListSelectWithEvents : invoiceListSelect),
           // The customer detail screen needs shipment and line-item information.
-          // Keep the general invoice list lightweight.
+          // The general invoice list gets only a bounded product preview.
           ...(typeof where.customerId === 'string' ? {
             partnerOrderNumber: true,
             endRecipientName: true,
@@ -339,14 +339,34 @@ export class InvoicesService {
                 product: { select: { imageUrl: true } },
               },
             },
-          } as const : {}),
+          } as const : {
+            // A bounded preview is separate from complete invoice items, so it
+            // cannot overwrite a full invoice in the offline cache.
+            items: {
+              take: 2,
+              orderBy: { sortOrder: 'asc' as const },
+              select: {
+                id: true, name: true, description: true, imageUrl: true,
+                quantity: true, unitPrice: true, amount: true, taxRate: true,
+                product: { select: { imageUrl: true } },
+              },
+            },
+            _count: { select: { items: true } },
+          } as const),
         },
       });
 
     return this.withSchemaRepair(
       () => query(true),
       () => query(false),
-    );
+    ).then(rows => typeof where.customerId === 'string' ? rows : rows.map(row => {
+      const { items, _count, ...invoice } = row;
+      return {
+        ...invoice,
+        productPreview: items ?? [],
+        productCount: _count?.items ?? items?.length ?? 0,
+      };
+    }));
   }
 
   private readInvoice(organizationId: string, id: string) {
