@@ -56,6 +56,16 @@ type Props = {
   qcNotification?: React.ReactNode;
 };
 
+const stageDetails: Record<string, string> = {
+  AWAITING_PAYMENT: 'Invoice payment confirmation',
+  LOCAL_ORDERING_COMPLETED: 'Supplier order placed and confirmed',
+  WAREHOUSE_RECEIVED: 'Goods received at our warehouse',
+  QC_COMPLETED: 'Product inspection and QC photos',
+  SHIPPED_TO_CHINA_CENTER: 'Sent to the domestic shipping center',
+  SHIPPED_INTERNATIONAL: 'Dispatched to destination country',
+  CUSTOMER_RECEIVED: 'Delivery confirmed by customer',
+  ORDER_COMPLETED: 'All order requirements completed',
+};
 function sortedHistory(history: FulfillmentHistoryEntry[] | undefined) {
   return [...(history ?? [])].sort((a, b) => {
     const time = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
@@ -184,7 +194,10 @@ export function FulfillmentControls({
   const localEditable = canEditLocalTracking(status);
   const internationalEditable = canEditInternationalTracking(status);
   const stages = shipmentProgress(status,invoiceStatus,shippingMethod);
-  const lastUpdate = sortedHistory(history)[0];
+  const events = sortedHistory(history);
+  const lastUpdate = events[0];
+  const stageUpdates = new Map<string, FulfillmentHistoryEntry>();
+  for (const event of events) if (!stageUpdates.has(event.status)) stageUpdates.set(event.status, event);
   const showLocal =
     layout === 'full' || localEditable || Boolean(normalizeTrackingNumber(localTrackingNumber));
   const showInternational =
@@ -244,12 +257,12 @@ export function FulfillmentControls({
         </div>
       </section>}
       {detailsVisible&&<>
-      <div className={cn('grid gap-1',(layout==='full'||collapseByDefault)&&'lg:grid-cols-2')} role="group" aria-label="Fulfillment status">
+      <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label="Fulfillment status">
         {stages.map((stage, index) => (
             <div
               key={stage.value}
               className={cn(
-                'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 rounded-xl border px-2 py-1 text-[11px] leading-tight shadow-sm',
+                'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 gap-y-0.5 rounded-lg border px-1.5 py-1 text-[11px] leading-tight sm:grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_auto]',
                 stage.state==='in-progress'
                   ? 'border-rose-200 bg-gradient-to-br from-rose-50 to-rose-100 text-rose-800'
                   : stage.state==='completed'
@@ -257,9 +270,9 @@ export function FulfillmentControls({
                     : 'border-input bg-background text-muted-foreground',
               )}
             >
-              <div className="flex min-w-0 items-center gap-1 font-medium">{stage.state==='completed' ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : stage.state==='in-progress' ? <LoaderCircle className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" aria-hidden/> : <span className="h-3.5 w-3.5 shrink-0 rounded border" aria-hidden />}{index+1}. {stage.label}</div>
-              {stage.value==='AWAITING_PAYMENT'?<span className="text-[10px] text-muted-foreground" title="Updates automatically when the invoice is paid">Automatic</span>:<div className="flex shrink-0 gap-1"><Button className="h-8 px-1.5 text-[10px]" size="sm" variant="outline" type="button" aria-label={`${stage.progressLabel} — In progress`} disabled={disabled||saving||stage.state==='in-progress'||(index===1&&invoiceStatus!=='PAID')} onClick={()=>onStatusChange(stage.previous)}>In progress</Button><Button className="h-8 px-1.5 text-[10px]" size="sm" variant="outline" type="button" aria-label={`${stage.completedLabel} — Completed`} disabled={disabled||saving||stage.state==='completed'||(Boolean(qcApprovalState)&&qcApprovalState!=='APPROVED'&&['SHIPPED_TO_CHINA_CENTER','SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED'].includes(stage.value))} onClick={()=>completeStage(stage.value)}>Done</Button></div>}
-              {stage.value === 'WAREHOUSE_RECEIVED' && warehouseNotification ? <div className="col-span-2 mt-1">{warehouseNotification}</div> : null}
+              <div className="min-w-0"><div className="flex min-w-0 items-center gap-1 font-medium">{stage.state==='completed' ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : stage.state==='in-progress' ? <LoaderCircle className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" aria-hidden/> : <span className="h-3.5 w-3.5 shrink-0 rounded border" aria-hidden />}{index+1}. {stage.label}</div><details className="ml-[18px] text-[10px] leading-tight opacity-90"><summary className="w-fit cursor-pointer text-[10px]" aria-label={`Details for ${stage.label}`}>Details</summary><p className="mt-0.5">{stageDetails[stage.value]}</p>{stageUpdates.has(stage.value) ? <p className="mt-0.5">Last recorded: {stageUpdates.get(stage.value)!.action === 'ON' ? 'completed' : 'cleared'} · {formatFulfillmentHistoryTimestamp(stageUpdates.get(stage.value)!.createdAt, timeZone)}</p> : <p className="mt-0.5">No recorded stage update.</p>}</details></div>
+              {stage.value==='AWAITING_PAYMENT'?<span className="text-[10px] text-muted-foreground" title="Updates automatically when the invoice is paid">Automatic</span>:<div className="flex shrink-0 flex-wrap gap-1 sm:justify-end"><Button className="h-7 rounded-md px-1.5 text-[10px] sm:h-6" size="sm" variant="outline" type="button" aria-label={`${stage.progressLabel} — In progress`} disabled={disabled||saving||stage.state==='in-progress'||(index===1&&invoiceStatus!=='PAID')} onClick={()=>onStatusChange(stage.previous)}>In progress</Button><Button className="h-7 rounded-md px-1.5 text-[10px] sm:h-6" size="sm" variant="outline" type="button" aria-label={`${stage.completedLabel} — Completed`} disabled={disabled||saving||stage.state==='completed'||(Boolean(qcApprovalState)&&qcApprovalState!=='APPROVED'&&['SHIPPED_TO_CHINA_CENTER','SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED'].includes(stage.value))} onClick={()=>completeStage(stage.value)}>Done</Button></div>}
+              {stage.value === 'WAREHOUSE_RECEIVED' && warehouseNotification ? <div className="col-span-full mt-1">{warehouseNotification}</div> : null}
             </div>
           ))}
       </div>
