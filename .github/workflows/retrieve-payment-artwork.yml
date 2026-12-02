@@ -11,6 +11,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
+      - uses: actions/checkout@v4
+      - name: Prepare existing Wise artwork
+        run: |
+          python -m pip install --quiet Pillow
+          python -c "from PIL import Image; import base64,io; im=Image.open('apps/web/public/Pay with Wise Button.png').convert('RGBA'); im.thumbnail((320,80)); out=io.BytesIO(); im.save(out,format='PNG',optimize=True); print('WISE_ARTWORK='+base64.b64encode(out.getvalue()).decode())"
       - name: Retrieve official KEM artwork
         run: |
           curl --fail --location --max-redirs 3 --retry 2 --max-time 25 --user-agent 'Mozilla/5.0' 'https://kemapp.io/_next/image?q=75&url=%2Flanding%2Fkem-logo-white.png&w=256' -o /tmp/kem-logo
