@@ -19,6 +19,16 @@ describe('InvoiceProductPreview', () => {
     expect(screen.getByText(/2 ×/)).toHaveTextContent(/10/);
     expect(screen.getByRole('link', { name: '+1 more' })).toHaveAttribute('href', '/invoices/1');
   });
+  it('shows dropshipping identity and order details even without product images', () => {
+    const invoice = { number:'INV-3', currency:'EUR', customer:{id:'c1',name:'Partner',isDropshipper:true,dropshipperNumber:'0042',dropshipperPrefix:'A',phone:'+1234567890'}, partnerOrderNumber:'SHOP-123',endRecipientName:'Recipient',endRecipientAddress:'Example address' } as Invoice;
+    render(<InvoiceProductPreview invoice={invoice} href="/invoices/3" />);
+    const details=screen.getByRole('region',{name:'Dropshipping order for INV-3'});
+    expect(details).toHaveTextContent('Partner');
+    expect(details).toHaveTextContent('A-0042');
+    expect(details).toHaveTextContent('SHOP-123');
+    expect(details).toHaveTextContent('Recipient');
+    expect(details).toHaveTextContent('Example address');
+  });
   it('does not render an empty strip', () => {
     const { container } = render(<InvoiceProductPreview invoice={{number:'INV-2',currency:'USD'} as Invoice} href="/invoices/2" />);
     expect(container).toBeEmptyDOMElement();
