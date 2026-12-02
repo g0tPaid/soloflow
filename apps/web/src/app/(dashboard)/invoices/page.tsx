@@ -20,6 +20,7 @@ import { resolveInvoicePdfFile } from '@/lib/offline/resolve-invoice-pdf';
 import { downloadPdfToDevice } from '@/lib/save-pdf-to-device';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { InvoiceProductPreview } from '@/components/invoices/invoice-product-preview';
 import { InvoiceStatusBadge } from '@/components/invoices/invoice-status-badge';
 import {
   FulfillmentControls,
@@ -778,6 +779,7 @@ export default function InvoicesPage() {
                     ) : null}
                   </div>
                   </div>
+                  <InvoiceProductPreview invoice={invoice} href={invoiceOpenHref(invoice.id)} />
                   {!unsynced && (
                   <FulfillmentControls
                     idPrefix={invoice.id}
