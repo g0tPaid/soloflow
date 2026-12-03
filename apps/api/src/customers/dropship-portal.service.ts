@@ -203,6 +203,38 @@ export class DropshipPortalService {
     return { name: customer.name, address };
   }
 
+  // The private link authorizes only the active customer it belongs to.
+  async profile(token: unknown, operation: unknown, input: unknown) {
+    const tokenHash = await this.resolveTokenHash(token);
+    const where = { isActive: true, dropshipPortal: { tokenHash } };
+    const customer = await this.prisma.customer.findFirst({
+      where, select: { id: true, name: true, address: true },
+    });
+    if (!customer) throw new NotFoundException();
+    const keys = ['line1', 'line2', 'city', 'state', 'postalCode', 'country'] as const;
+    const existing = customer.address && typeof customer.address === 'object' && !Array.isArray(customer.address)
+      ? customer.address : {};
+    const publicAddress = Object.fromEntries(keys.map(key => [key, typeof existing[key] === 'string' ? existing[key] : '']));
+    if (operation === 'read') return { name: customer.name, address: publicAddress };
+    if (operation !== 'save' || !input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Invalid address');
+    const raw = input as Record<string, unknown>;
+    if (Object.keys(raw).some(key => !keys.some(allowed => allowed === key))) throw new BadRequestException('Invalid address field');
+    const address: Record<string, string> = {};
+    for (const key of keys) {
+      const value = raw[key];
+      if (typeof value !== 'string' || value.length > 250 || /[\x00-\x1f\x7f]/.test(value)) throw new BadRequestException('Invalid address field');
+      address[key] = value.trim();
+    }
+    if (!address.line1 || !address.country) throw new BadRequestException('Address and country are required');
+    // Recheck the active link at write time; do not update invoices or recipients.
+    const saved = await this.prisma.customer.updateMany({
+      where: { ...where, id: customer.id },
+      data: { address: { ...existing, ...address } as Prisma.InputJsonObject },
+    });
+    if (saved.count !== 1) throw new NotFoundException();
+    return { name: customer.name, address };
+  }
+
   async telegram(token: unknown, operation: unknown) {
     return telegramPortal(this.prisma, await this.resolveTokenHash(token), operation);
   }
