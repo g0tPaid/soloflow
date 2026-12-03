@@ -24,6 +24,7 @@ import {
 import { CancelOrderButton } from '@/components/invoices/cancel-order-button';
 import { DownloadInvoicePdfButton } from '@/components/invoices/download-invoice-pdf-button';
 import { DropshipPortalControls } from '@/components/customers/dropship-portal-controls';
+import { TelegramNotificationButton } from '@/components/invoices/telegram-notification-button';
 import { WarehouseNotificationButton } from '@/components/invoices/warehouse-notification-button';
 import { WarehouseLabelButton } from '@/components/invoices/warehouse-label-button';
 import { ShareInvoiceWhatsAppButton } from '@/components/invoices/share-invoice-whatsapp-button';
@@ -361,6 +362,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
         </div>
       </div>
 
+      {invoice?.customerId && !invoice.vendorId && organizationId && <TelegramNotificationButton invoiceId={invoice.id} organizationId={organizationId} />}
       {invoice?.customerId && !invoice.vendorId && organizationId && (
         <DropshipPortalControls
           key={organizationId + ':' + invoice.customerId}
