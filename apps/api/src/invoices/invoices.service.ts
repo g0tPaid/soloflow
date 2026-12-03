@@ -840,7 +840,7 @@ export class InvoicesService {
     const notifyTelegram = async () => {
       if(crossedWarehouse) await notifyTelegramInvoice(this.prisma,organizationId,id,'warehouse');
       if(dto.fulfillmentStatus==='QC_COMPLETED'&&(existing.fulfillmentStatus!=='QC_COMPLETED'||dto.qcPhotos!==undefined||dto.requireQcApproval===true)) await notifyTelegramInvoice(this.prisma,organizationId,id,'qc');
-      if(dto.fulfillmentStatus!==undefined&&['SHIPPED_TO_CHINA_CENTER','SHIPPED_INTERNATIONAL'].includes(dto.fulfillmentStatus)&&existing.fulfillmentStatus!==dto.fulfillmentStatus) await notifyTelegramInvoice(this.prisma,organizationId,id,dto.fulfillmentStatus==='SHIPPED_TO_CHINA_CENTER'?'shipped_local':'shipped_international');
+      if((dto.fulfillmentStatus==='SHIPPED_TO_CHINA_CENTER'||dto.fulfillmentStatus==='SHIPPED_INTERNATIONAL')&&existing.fulfillmentStatus!==dto.fulfillmentStatus) await notifyTelegramInvoice(this.prisma,organizationId,id,dto.fulfillmentStatus==='SHIPPED_TO_CHINA_CENTER'?'shipped_local':'shipped_international');
     };
     const notifyWarehouse = async () => {
       if (!userId || !crossedWarehouse || dto.skipWarehouseNotification === true || process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID !== organizationId) return;
