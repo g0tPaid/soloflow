@@ -1,3 +1,4 @@
+import { telegramPortal } from '../telegram-notifications';
 import { BadRequestException, Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@flowbooks/database';
 import { hashPortalToken, newPortalLink, tokenForNonce, shortCodeForHash, hashPrefixForShortCode } from './dropship-portal-token';
@@ -168,6 +169,10 @@ export class DropshipPortalService {
       tokenHash = matches[0].tokenHash;
     }
     return tokenHash;
+  }
+
+  async telegram(token: unknown, operation: unknown) {
+    return telegramPortal(this.prisma, await this.resolveTokenHash(token), operation);
   }
 
   async paidReceipt(token: unknown, number: unknown) {
