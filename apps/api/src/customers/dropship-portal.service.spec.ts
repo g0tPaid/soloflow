@@ -47,6 +47,27 @@ describe('DropshipPortalService', () => {
     }));
   });
 
+  it('reads only the private-link owner name and address, including empty addresses', async () => {
+    prisma.dropshipPortal.findFirst.mockResolvedValue({customer:{id:'buyer',organizationId:'org',name:'Buyer',address:{country:'UAE',internal:'hidden'}}});
+    await expect(service.profile(token,'read')).resolves.toEqual({name:'Buyer',address:{line1:'',line2:'',city:'',state:'',postalCode:'',country:'UAE'}});
+    expect(prisma.customer.updateMany).not.toHaveBeenCalled();
+    expect(prisma.dropshipPortal.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{tokenHash,customer:{isActive:true}}}));
+  });
+
+  it('updates only the token owner billing address and rejects invalid or revoked updates', async () => {
+    const address = {line1:'  123 Street  ',line2:'',city:'Dubai',state:'',postalCode:'',country:'UAE'};
+    prisma.dropshipPortal.findFirst.mockResolvedValue({customer:{id:'buyer',organizationId:'org',name:'Buyer',address:{}}});
+    prisma.customer.updateMany.mockResolvedValue({count:1});
+    await expect(service.profile(token,'save',address)).resolves.toEqual({name:'Buyer',address:{...address,line1:'123 Street'}});
+    expect(prisma.customer.updateMany).toHaveBeenCalledWith({where:{id:'buyer',organizationId:'org',isActive:true,dropshipPortal:{tokenHash}},data:{address:{...address,line1:'123 Street'}}});
+    await expect(service.profile(token,'save',{...address,customerId:'other'})).rejects.toThrow('Invalid address field');
+    await expect(service.profile(token,'save',{...address,line1:''})).rejects.toThrow('required');
+    prisma.customer.updateMany.mockResolvedValue({count:0});
+    await expect(service.profile(token,'save',address)).rejects.toBeInstanceOf(NotFoundException);
+    prisma.dropshipPortal.findFirst.mockResolvedValue(null);
+    await expect(service.profile(token,'read')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('accepts only the current QC revision for the token owner', async () => {
     const revision = '12345678-1234-4123-8123-123456789abc';
     prisma.dropshipPortal.findFirst.mockResolvedValue({customer:{id:'buyer',organizationId:'org'}});
