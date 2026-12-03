@@ -172,11 +172,11 @@ export class DropshipPortalService {
   }
 
   async profile(token: unknown, operation: unknown, input?: unknown) {
-    if (operation !== 'read' && operation !== 'save') throw new BadRequestException('Invalid profile operation');
+    if (operation !== 'read' && operation !== 'save' && operation !== 'save-contact') throw new BadRequestException('Invalid profile operation');
     const tokenHash = await this.resolveTokenHash(token);
     const portal = await this.prisma.dropshipPortal.findFirst({
       where: { tokenHash, customer: { isActive: true } },
-      select: { customer: { select: { id: true, organizationId: true, name: true, address: true } } },
+      select: { customer: { select: { id: true, organizationId: true, name: true, phone: true, alternatePhone: true, address: true } } },
     });
     if (!portal) throw new NotFoundException();
     const customer = portal.customer;
@@ -184,6 +184,23 @@ export class DropshipPortalService {
     const existing = customer.address && typeof customer.address === 'object' && !Array.isArray(customer.address) ? customer.address : {};
     const address: Record<string, string> = {};
     for (const key of keys) address[key] = typeof existing[key] === 'string' ? existing[key] as string : '';
+    const contact = { name: customer.name, phone: customer.phone ?? null, alternatePhone: customer.alternatePhone ?? null };
+    if (operation === 'save-contact') {
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Invalid contact details');
+      const fields = input as Record<string, unknown>;
+      if (Object.keys(fields).some(key => key !== 'name' && key !== 'alternatePhone')) throw new BadRequestException('Invalid contact field');
+      if (typeof fields.name !== 'string' || !fields.name.trim() || fields.name.length > 150 || /[\u0000-\u001f\u007f]/.test(fields.name)) throw new BadRequestException('Enter a valid customer name');
+      if (typeof fields.alternatePhone !== 'string' || fields.alternatePhone.length > 40 || /[\u0000-\u001f\u007f]/.test(fields.alternatePhone)) throw new BadRequestException('Invalid additional phone');
+      const name = fields.name.trim();
+      const alternatePhone = fields.alternatePhone.replace(/[ ()-]/g, '') || null;
+      if (alternatePhone && !/^\+[1-9]\d{6,14}$/.test(alternatePhone)) throw new BadRequestException('Use the international country code for the additional phone');
+      const saved = await this.prisma.customer.updateMany({
+        where: { id: customer.id, organizationId: customer.organizationId, isActive: true, dropshipPortal: { tokenHash } },
+        data: { name, alternatePhone },
+      });
+      if (saved.count !== 1) throw new NotFoundException();
+      return { ...contact, name, alternatePhone, address };
+    }
     if (operation === 'save') {
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Invalid address');
       const fields = input as Record<string, unknown>;
@@ -200,7 +217,7 @@ export class DropshipPortalService {
       });
       if (saved.count !== 1) throw new NotFoundException();
     }
-    return { name: customer.name, address };
+    return { ...contact, address };
   }
 
   async telegram(token: unknown, operation: unknown) {

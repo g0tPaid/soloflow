@@ -36,6 +36,7 @@ function contactRows(customer: Customer): Array<[string, string]> {
     ['Customer tier', tier ? CUSTOMER_TIER_LABELS[tier] : null],
     ['Email', customer.email],
     ['Phone', customer.phone],
+    ['Additional phone', customer.alternatePhone],
     ['TRN', customer.taxId],
     ['Currency', customer.currency],
     ['Address', address],

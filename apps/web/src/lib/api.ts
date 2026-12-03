@@ -163,6 +163,7 @@ export interface WorkspaceSearchResponse {
 }
 
 export interface Customer {
+  alternatePhone?: string | null;
   customFields?: Record<string, unknown> | null;
   isDropshipper?: boolean;
   dropshipperNumber?: string | null;

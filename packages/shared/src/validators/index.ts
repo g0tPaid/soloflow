@@ -178,6 +178,7 @@ export const createCustomerSchema = z.object({
   name: z.string().min(1, 'Name is required'),
   email: z.string().email().optional().nullable(),
   phone: z.string().optional().nullable(),
+  alternatePhone: z.string().optional().nullable(),
   currency: z.enum(currencyCodes).default('INR'),
   address: z
     .object({

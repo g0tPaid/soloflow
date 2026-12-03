@@ -348,6 +348,7 @@ model Customer {
   name           String
   email          String?
   phone          String?
+  alternatePhone String?
   currency       String   @default("INR")
   address        Json     @default("{}")
   taxId          String?

@@ -36,6 +36,9 @@ const customerFormSchema = createCustomerSchema.extend({
     .optional()
     .nullable()
     .transform((value) => (value?.trim() ? value.trim() : null)),
+  alternatePhone: z.string().optional().nullable()
+    .transform(value => value?.replace(/[ ()-]/g, '') || null)
+    .refine(value => !value || /^\+[1-9]\d{6,14}$/.test(value), { message: 'Enter a phone number with + country code.' }),
   taxId: z
     .string()
     .optional()
@@ -202,6 +205,7 @@ export function CustomerForm({
       dropshipperPrefix: customer?.dropshipperPrefix ?? '',
       email: customer?.email ?? '',
       phone: customer?.phone ?? '',
+      alternatePhone: customer?.alternatePhone ?? '',
       currency: customer?.currency ?? businessCurrency,
       taxId: customer?.taxId ?? '',
       notes: customer?.notes ?? '',
@@ -304,6 +308,11 @@ export function CustomerForm({
               <Label htmlFor={idPrefix + 'phone'}>Phone</Label>
               <Input id={idPrefix + 'phone'} placeholder="+91 98765 43210" {...register('phone')} />
               {errors.phone && <p className="text-sm text-destructive">{errors.phone.message}</p>}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={idPrefix + 'alternatePhone'}>Additional phone (optional)</Label>
+              <Input id={idPrefix + 'alternatePhone'} type="tel" placeholder="+971 50 123 4567" {...register('alternatePhone')} />
+              {errors.alternatePhone && <p className="text-sm text-destructive">{errors.alternatePhone.message}</p>}
             </div>
             {!isEdit && <div className="rounded-md border border-[#25D366]/40 bg-[#25D366]/5 p-3 text-sm sm:col-span-2">
               <strong>Automatic WhatsApp welcome</strong>

@@ -49,7 +49,7 @@ describe('DropshipPortalService', () => {
 
   it('reads only the private-link owner name and address, including empty addresses', async () => {
     prisma.dropshipPortal.findFirst.mockResolvedValue({customer:{id:'buyer',organizationId:'org',name:'Buyer',address:{country:'UAE',internal:'hidden'}}});
-    await expect(service.profile(token,'read')).resolves.toEqual({name:'Buyer',address:{line1:'',line2:'',city:'',state:'',postalCode:'',country:'UAE'}});
+    await expect(service.profile(token,'read')).resolves.toEqual({name:'Buyer',phone:null,alternatePhone:null,address:{line1:'',line2:'',city:'',state:'',postalCode:'',country:'UAE'}});
     expect(prisma.customer.updateMany).not.toHaveBeenCalled();
     expect(prisma.dropshipPortal.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{tokenHash,customer:{isActive:true}}}));
   });
@@ -58,7 +58,7 @@ describe('DropshipPortalService', () => {
     const address = {line1:'  123 Street  ',line2:'',city:'Dubai',state:'',postalCode:'',country:'UAE'};
     prisma.dropshipPortal.findFirst.mockResolvedValue({customer:{id:'buyer',organizationId:'org',name:'Buyer',address:{}}});
     prisma.customer.updateMany.mockResolvedValue({count:1});
-    await expect(service.profile(token,'save',address)).resolves.toEqual({name:'Buyer',address:{...address,line1:'123 Street'}});
+    await expect(service.profile(token,'save',address)).resolves.toEqual({name:'Buyer',phone:null,alternatePhone:null,address:{...address,line1:'123 Street'}});
     expect(prisma.customer.updateMany).toHaveBeenCalledWith({where:{id:'buyer',organizationId:'org',isActive:true,dropshipPortal:{tokenHash}},data:{address:{...address,line1:'123 Street'}}});
     await expect(service.profile(token,'save',{...address,customerId:'other'})).rejects.toThrow('Invalid address field');
     await expect(service.profile(token,'save',{...address,line1:''})).rejects.toThrow('required');
@@ -66,6 +66,17 @@ describe('DropshipPortalService', () => {
     await expect(service.profile(token,'save',address)).rejects.toBeInstanceOf(NotFoundException);
     prisma.dropshipPortal.findFirst.mockResolvedValue(null);
     await expect(service.profile(token,'read')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('updates only the private-link owner contact without requiring an address or changing primary phone', async () => {
+    prisma.dropshipPortal.findFirst.mockResolvedValue({customer:{id:'buyer',organizationId:'org',name:'Buyer',phone:'+971500000001',alternatePhone:null,address:{}}});
+    prisma.customer.updateMany.mockResolvedValue({count:1});
+    await expect(service.profile(token,'save-contact',{name:' New Buyer ',alternatePhone:'+971 50 000 0002'})).resolves.toMatchObject({name:'New Buyer',phone:'+971500000001',alternatePhone:'+971500000002'});
+    expect(prisma.customer.updateMany).toHaveBeenCalledWith({where:{id:'buyer',organizationId:'org',isActive:true,dropshipPortal:{tokenHash}},data:{name:'New Buyer',alternatePhone:'+971500000002'}});
+    await expect(service.profile(token,'save-contact',{name:'Buyer',alternatePhone:'123'})).rejects.toThrow('international country code');
+    await expect(service.profile(token,'save-contact',{name:'Buyer',alternatePhone:'',phone:'other'})).rejects.toThrow('Invalid contact field');
+    await expect(service.profile(token,'save-contact',{name:' ',alternatePhone:''})).rejects.toThrow('valid customer name');
+    await expect(service.profile(token,'save-contact',{name:'Buyer',alternatePhone:''})).resolves.toMatchObject({alternatePhone:null});
   });
 
   it('accepts only the current QC revision for the token owner', async () => {

@@ -39,6 +39,11 @@ export class CreateCustomerDto {
   @IsString()
   phone?: string;
 
+  @ApiProperty({ required: false, nullable: true })
+  @IsOptional()
+  @Matches(/^\+[1-9]\d{6,14}$/, { message: 'Enter an additional phone with international country code' })
+  alternatePhone?: string | null;
+
   @ApiProperty({ required: false, example: 'INR' })
   @IsOptional()
   @IsString()
