@@ -43,4 +43,20 @@ describe('Telegram private portal integration',()=>{
     expect(global.fetch).not.toHaveBeenCalled();
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
+
+  it('sends the invoice and both payment buttons to the linked private chat and records acceptance',async()=>{
+    const portalHash='a'.repeat(64),metadata={active:true,chatId:'123456789',portalHash};
+    const inv={number:'INV-123',status:'SENT',total:25,amountPaid:0,currency:'USD',customer:{id:'c1',isActive:true,dropshipPortal:{tokenHash:portalHash}},qcPhotos:[]};
+    const tx={$queryRawUnsafe:jest.fn(),invoice:{findFirst:jest.fn().mockResolvedValue(inv)},auditLog:{findFirst:jest.fn().mockResolvedValueOnce({id:'binding',metadata}).mockResolvedValueOnce(null),create:jest.fn().mockResolvedValue({id:'delivery'})}};
+    const auditLog={findUnique:jest.fn().mockResolvedValue({metadata}),update:jest.fn()};
+    const prisma={$transaction:jest.fn(fn=>fn(tx)),auditLog,invoice:{findFirst:jest.fn().mockResolvedValue(inv)}} as unknown as PrismaService;
+    (global.fetch as jest.Mock).mockResolvedValue({ok:true,json:async()=>({ok:true,result:{message_id:7}})});
+    await notifyTelegramInvoice(prisma,'org1','invoice1','invoice');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const body=JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(body.chat_id).toBe('123456789');
+    expect(body.text).toContain('INV-123');
+    expect(body.reply_markup.inline_keyboard[1].map((b:{text:string})=>b.text)).toEqual(['Pay with Wise','Pay with KEM']);
+    expect(auditLog.update).toHaveBeenCalledWith(expect.objectContaining({where:{id:'delivery'},data:{metadata:expect.objectContaining({state:'accepted'})}}));
+  });
 });
