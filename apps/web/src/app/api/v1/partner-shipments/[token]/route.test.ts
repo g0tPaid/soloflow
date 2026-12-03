@@ -265,6 +265,15 @@ describe('private partner shipment view', () => {
     expect(html).toContain(tier[0]+tier.slice(1).toLowerCase()+' Tier Customer');
   });
 
+  it('shows the Dropshipping Partner badge only for actual dropship customers, including without a customer number', async () => {
+    for (const sourceCustomer of [undefined, { id: 'partner', number: null, prefix: null, sourcingEnabled: false }]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', sourceCustomer, hasMore: false, shipments: [] })));
+      const html = await (await GET(new Request(path), params)).text();
+      expect(html.includes('>Dropshipping Partner</span>')).toBe(Boolean(sourceCustomer));
+      expect(html).toContain('Silver Tier Customer');
+    }
+  });
+
   it('defaults an unassigned customer to Silver and renders the decorative VIP arrival', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'New Customer', hasMore: false, shipments: [] })));
     const html = await (await GET(new Request(path), params)).text();
