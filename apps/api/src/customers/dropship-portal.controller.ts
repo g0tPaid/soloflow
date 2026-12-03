@@ -15,6 +15,14 @@ export class DropshipPortalController {
     return this.portals.profile(token, operation, address);
   }
 
+  @Post('profile')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Robots-Tag', 'noindex, nofollow')
+  profile(@Body('token') token: unknown, @Body('operation') operation: unknown, @Body('address') address: unknown) {
+    return this.portals.profile(token, operation, address);
+  }
+
   @Post('telegram')
   @HttpCode(200)
   @Header('Cache-Control','private, no-store')
