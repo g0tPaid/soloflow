@@ -27,6 +27,7 @@ import { normalizePagination } from '../common/pagination';
 import { salesInvoiceWhere } from './sales-invoice-where';
 import { warehouseNotificationStatus, sendWarehouseNotification } from './warehouse-notification';
 import { qcNotificationStatus, sendQcNotification } from './qc-notification';
+import { sendInvoicePaymentNotification } from './invoice-payment-notification';
 
 const fulfillmentEventsInclude = {
   orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
@@ -508,7 +509,7 @@ export class InvoicesService {
 
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const created = await this.prisma.$transaction(async (tx) => {
         const invoice = await tx.invoice.create({
           data: {
             organizationId,
@@ -583,6 +584,13 @@ export class InvoicesService {
 
       return invoice;
       });
+      if (dto.whatsappInvoiceConsentPhone) {
+        try {
+          const result = await sendInvoicePaymentNotification(this.prisma, organizationId, created.id, dto.whatsappInvoiceConsentPhone);
+          console.log('Invoice WhatsApp payment notification: ' + result.state);
+        } catch { console.warn('Invoice saved; WhatsApp payment notification not confirmed.'); }
+      }
+      return created;
     } catch (error) {
       if (clientRequestId) {
         const replay = await this.findByClientRequestId(organizationId, clientRequestId);
