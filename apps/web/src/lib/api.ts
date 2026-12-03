@@ -1017,6 +1017,8 @@ export const api = {
       ),
   },
   invoices: {
+    telegramNotificationStatus:(token:string,organizationId:string,id:string)=>apiFetch<{state:string;eligible:boolean;errorCode?:number}>(`/invoices/${encodeURIComponent(id)}/telegram-notification`,{token,organizationId}),
+    sendTelegramNotification:(token:string,organizationId:string,id:string)=>apiFetch<{state:string;eligible:boolean;errorCode?:number}>(`/invoices/${encodeURIComponent(id)}/telegram-notification`,{token,organizationId,method:'POST',body:JSON.stringify({})}),
     qcNotificationStatus: (token: string, organizationId: string, id: string) => apiFetch<{state:string;phone:string;eligible:boolean;attemptedAt:string|null}>(`/invoices/${encodeURIComponent(id)}/qc-notification`,{token,organizationId}),
     sendQcNotification: (token:string,organizationId:string,id:string,phone:string) => apiFetch<{state:string}>(`/invoices/${encodeURIComponent(id)}/qc-notification`,{method:'POST',token,organizationId,body:JSON.stringify({consent:true,phone})}),
     warehouseNotificationStatus: (token: string, organizationId: string, id: string) => apiFetch<{ state: string; phone: string; eligible: boolean; attemptedAt: string | null }>(`/invoices/${encodeURIComponent(id)}/warehouse-notification`, { token, organizationId }),
