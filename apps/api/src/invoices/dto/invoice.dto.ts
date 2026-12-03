@@ -68,6 +68,11 @@ class ShipmentContactDto {
 
 export class CreateInvoiceDto {
   @IsOptional()
+  @IsString()
+  @Matches(/^\+[1-9]\d{6,14}$/)
+  whatsappInvoiceConsentPhone?: string;
+
+  @IsOptional()
   @ValidateNested()
   @Type(() => ShipmentContactDto)
   shipmentContact?: ShipmentContactDto;
