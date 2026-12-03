@@ -7,6 +7,9 @@ on:
       - 'apps/api/src/main.ts'
       - 'apps/api/src/customers/dropship-portal*'
       - 'apps/api/src/invoices/**'
+      - 'apps/web/src/components/invoices/telegram-notification-button.tsx'
+      - 'apps/web/src/app/(dashboard)/invoices/**'
+      - 'apps/web/src/lib/api.ts'
       - '.github/workflows/telegram-notification-checks.yml'
 permissions:
   contents: read
@@ -26,3 +29,5 @@ jobs:
       - run: pnpm --filter @flowbooks/shared build
       - run: pnpm --filter @flowbooks/api exec jest --runInBand telegram-notifications.spec.ts invoices-default-status.spec.ts dropship-portal.service.spec.ts
       - run: pnpm --filter @flowbooks/api lint
+
+      - run: pnpm --filter @flowbooks/web exec tsc --noEmit
