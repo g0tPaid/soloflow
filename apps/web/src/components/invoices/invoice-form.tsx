@@ -642,6 +642,7 @@ function InvoiceFormEditor(
   }
 
   function selectCustomer(customer: Customer | undefined, id: string) {
+    createForm.setValue('whatsappInvoiceConsentPhone', undefined);
     createForm.setValue('customerId', id, { shouldDirty: true, shouldValidate: true });
     createForm.setValue('dropshippingPartner', isDropshipperInvoicePath(invoicePath) || customer?.isDropshipper === true);
     for (const field of ['partnerOrderNumber', 'endRecipientName', 'endRecipientAddress', 'shipmentCarrier'] as const) {
@@ -672,6 +673,9 @@ function InvoiceFormEditor(
     }
   }
 
+  const invoiceRecipient = selectableCustomers.find(customer => customer.id === createForm.watch('customerId'));
+  const invoicePhone = (invoiceRecipient?.phone ?? '').replace(/[\s()-]/g, '');
+  const invoicePaymentNotification = props.draftIdentity?.organizationId === 'cmrem7stc0002o30ltqmas7oh' && /^\+[1-9]\d{6,14}$/.test(invoicePhone);
   return (
     <>
     <form
@@ -750,6 +754,12 @@ function InvoiceFormEditor(
               <p className="text-sm text-destructive">
                 {createForm.formState.errors.customerId.message}
               </p>
+            )}
+            {invoicePaymentNotification && (
+              <label className="flex items-start gap-2 rounded-lg border p-3 text-sm">
+                <input type="checkbox" className="mt-1" checked={createForm.watch('whatsappInvoiceConsentPhone') === invoicePhone} onChange={event => createForm.setValue('whatsappInvoiceConsentPhone', event.target.checked ? invoicePhone : undefined)} />
+                <span>Send WhatsApp invoice payment notification to {invoicePhone}<span className="block text-xs text-muted-foreground">Confirm the customer has agreed to receive invoice and payment updates. Includes Wise and KEM buttons.</span></span>
+              </label>
             )}
             {props.catalogTruncated ? (
               <p className="text-xs text-muted-foreground">
