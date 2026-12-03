@@ -1,3 +1,4 @@
+import { notifyTelegramInvoice } from '../telegram-notifications';
 import { randomUUID } from 'node:crypto';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 
@@ -508,7 +509,7 @@ export class InvoicesService {
 
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const created = await this.prisma.$transaction(async (tx) => {
         const invoice = await tx.invoice.create({
           data: {
             organizationId,
@@ -583,6 +584,8 @@ export class InvoicesService {
 
       return invoice;
       });
+      await notifyTelegramInvoice(this.prisma,organizationId,created.id,'invoice');
+      return created;
     } catch (error) {
       if (clientRequestId) {
         const replay = await this.findByClientRequestId(organizationId, clientRequestId);
@@ -834,6 +837,11 @@ export class InvoicesService {
 
 
     const crossedWarehouse = dto.fulfillmentStatus !== undefined && fulfillmentRank(existing.fulfillmentStatus) < fulfillmentRank('WAREHOUSE_RECEIVED') && fulfillmentRank(dto.fulfillmentStatus) >= fulfillmentRank('WAREHOUSE_RECEIVED') && fulfillmentRank(dto.fulfillmentStatus) <= fulfillmentRank('QC_COMPLETED');
+    const notifyTelegram = async () => {
+      if(crossedWarehouse) await notifyTelegramInvoice(this.prisma,organizationId,id,'warehouse');
+      if(dto.fulfillmentStatus==='QC_COMPLETED'&&(existing.fulfillmentStatus!=='QC_COMPLETED'||dto.qcPhotos!==undefined||dto.requireQcApproval===true)) await notifyTelegramInvoice(this.prisma,organizationId,id,'qc');
+      if(dto.fulfillmentStatus!==undefined&&['SHIPPED_TO_CHINA_CENTER','SHIPPED_INTERNATIONAL'].includes(dto.fulfillmentStatus)&&existing.fulfillmentStatus!==dto.fulfillmentStatus) await notifyTelegramInvoice(this.prisma,organizationId,id,'shipped');
+    };
     const notifyWarehouse = async () => {
       if (!userId || !crossedWarehouse || dto.skipWarehouseNotification === true || process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID !== organizationId) return;
       try { const result = await sendWarehouseNotification(this.prisma,organizationId,userId,id,Boolean(dto.warehouseConsentPhone),dto.warehouseConsentPhone,true); console.log('Warehouse auto notification: '+result.state); }
@@ -848,6 +856,7 @@ export class InvoicesService {
       if (remaining > 0.005) {
         const paidInvoice = await this.recordPayment(organizationId, id, { amount: remaining, method: 'CASH' });
         await notifyWarehouse();
+        await notifyTelegram();
         return paidInvoice;
       }
       const updated = await this.prisma.invoice.update({
@@ -857,6 +866,7 @@ export class InvoicesService {
       });
       await this.syncSaleStock(organizationId, existing.status, updated);
       await notifyWarehouse();
+        await notifyTelegram();
       return updated;
     }
 
@@ -871,6 +881,7 @@ export class InvoicesService {
     }
 
     await notifyWarehouse();
+        await notifyTelegram();
     return updated;
   }
 
@@ -1002,6 +1013,7 @@ export class InvoicesService {
       await this.syncSaleStock(organizationId, previousStatus, updated);
     }
 
+    if(updated.status===InvoiceStatus.PAID&&invoice.status!==InvoiceStatus.PAID) await notifyTelegramInvoice(this.prisma,organizationId,id,'paid');
     return updated;
   }
 
