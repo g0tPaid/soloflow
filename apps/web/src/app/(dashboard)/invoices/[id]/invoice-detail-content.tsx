@@ -341,6 +341,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                   Print Invoice
                 </a>
               </Button>
+              {invoice.customerId && !invoice.vendorId && <TelegramNotificationButton invoiceId={invoice.id} organizationId={organizationId} />}
               <CancelOrderButton invoice={invoice} organizationId={organizationId} />
               {convertError && (
                 <p className="text-sm text-destructive sm:text-right">{convertError}</p>
@@ -362,7 +363,6 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
         </div>
       </div>
 
-      {invoice?.customerId && !invoice.vendorId && organizationId && <TelegramNotificationButton invoiceId={invoice.id} organizationId={organizationId} />}
       {invoice?.customerId && !invoice.vendorId && organizationId && (
         <DropshipPortalControls
           key={organizationId + ':' + invoice.customerId}
