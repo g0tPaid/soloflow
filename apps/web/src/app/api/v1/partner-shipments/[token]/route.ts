@@ -329,7 +329,9 @@ function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = fal
   const deliveryAddress = [shipment.endRecipientAddress, shipment.shipmentContact?.addressLine2,
     [shipment.shipmentContact?.city, shipment.shipmentContact?.region, shipment.shipmentContact?.postcode].filter(Boolean).join(' '),
     shipment.shipmentContact?.country || shipment.shippingToCountry].filter(Boolean).join('\n');
-  const recipientSummary = isDropshipper ? '<div class="wallet-recipient" aria-label="End customer delivery details"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="10" r="2.6" stroke="currentColor" stroke-width="1.7"/></svg><div><span class="wallet-recipient-label">End customer</span><strong>' + escapeHtml(shipment.endRecipientName?.trim() || 'Not provided') + '</strong><p>' + escapeHtml(deliveryAddress.trim() || 'Delivery address not provided') + '</p></div></div>' : '';
+  // A destination country alone is not an end-customer address. Never show an empty dropship recipient card.
+  const hasEndRecipient = Boolean(shipment.endRecipientName?.trim() || shipment.endRecipientAddress?.trim() || shipment.shipmentContact?.addressLine2?.trim());
+  const recipientSummary = isDropshipper && hasEndRecipient ? '<div class="wallet-recipient" aria-label="End customer delivery details"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="10" r="2.6" stroke="currentColor" stroke-width="1.7"/></svg><div><span class="wallet-recipient-label">End customer</span><strong>' + escapeHtml(shipment.endRecipientName?.trim() || 'Not provided') + '</strong><p>' + escapeHtml(deliveryAddress.trim() || 'Delivery address not provided') + '</p></div></div>' : '';
   const balance = invoiceBalance(shipment);
   const currency = shipment.currency;
   const price = (amount: string) => money(amount, currency);
@@ -383,9 +385,9 @@ function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = fal
     (invoiceDownloadEligible(shipment) ? '<div class="wallet-receipt">' +
       (paymentReceiptEligible(shipment) ? '<a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a>' : '') +
       '<a class="wallet-receipt-button wallet-invoice-button" href="?invoice=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h4M10 12h5m-5 4h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download invoice</span><small>PDF</small></a>' + portalPaymentButtons(shipment, paymentsEnabled) + '</div>' : '') +
-    '<details class="wallet-details wallet-order-details" data-order="' + escapeHtml(shipment.number) + '"><summary><span>Order details</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
-    progress + (tracking && !inactive ? '<div class="wallet-tracking">' + trackShipmentButton() + '<button type="button" class="wallet-copy" data-copy="' + escapeHtml(tracking) + '">Copy tracking no.</button></div>' : '') + (qcCount && !shipment.qcApprovalState ? '<div id="' + galleryId + '">' + qcPhotoGallery(shipment.qcPhotos) + '</div>' : '') + shipmentPhotos(photos) + '</details>' +
-    (shipment.qcApprovalState ? '<div id="'+galleryId+'">'+qcApprovalCard(shipment)+'</div>' : '') + '</article>';
+    '<details class="wallet-details wallet-order-details" data-order="' + escapeHtml(shipment.number) + '" open><summary><span>Order details</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
+    (shipment.qcApprovalState ? '<div id="'+galleryId+'">'+qcApprovalCard(shipment)+'</div>' : qcCount ? '<div id="' + galleryId + '">' + qcPhotoGallery(shipment.qcPhotos) + '</div>' : '') +
+    progress + (tracking && !inactive ? '<div class="wallet-tracking">' + trackShipmentButton() + '<button type="button" class="wallet-copy" data-copy="' + escapeHtml(tracking) + '">Copy tracking no.</button></div>' : '') + shipmentPhotos(photos) + '</details></article>';
 }
 
 type Stock = { name: string; sku: string | null; imageUrl: string | null; allocated: string; shipped: string; remaining: string };
@@ -521,7 +523,7 @@ function qcApprovalCard(shipment: Shipment) {
 function qcPhotoGallery(photos: Shipment['qcPhotos']) {
   const valid = (photos ?? []).filter(photo => /^[a-z0-9]{20,40}$/.test(photo.id));
   if (!valid.length) return '';
-  return '<section class="qc-gallery" aria-label="QC photos"><h3>QC photos (' + valid.length + ')</h3><div class="shipment-photos">' +
+  return '<section class="qc-gallery" aria-label="QC photos"><h3>QC photos (' + valid.length + ')</h3><p class="qc-swipe-hint">Swipe or scroll to view all photos · tap to enlarge</p><div class="shipment-photos qc-photo-row" tabindex="0" role="region" aria-label="Swipeable QC photos">' +
     valid.map((photo, index) => {
       const url = '?qcPhoto=' + encodeURIComponent(photo.id);
       return '<a href="' + url + '" target="_blank" rel="noreferrer"><img src="' + url + '" alt="QC photo ' + (index+1) +
@@ -539,6 +541,8 @@ function shipmentPhotos(paths: string[]) {
 }
 
 const styles = `
+.qc-gallery .qc-swipe-hint{font-size:11px;margin:2px 0 7px;color:#6b6470}.qc-gallery .shipment-photos.qc-photo-row{display:flex;flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;overscroll-behavior-inline:contain;scrollbar-width:thin;gap:9px;padding:3px 2px 9px;margin:0;max-width:100%}.qc-gallery .qc-photo-row a{display:block;flex:0 0 clamp(100px,28vw,156px);aspect-ratio:1;min-width:0;overflow:hidden;border:1px solid #e1dfe5;border-radius:12px;scroll-snap-align:start;background:#f5f5f7}.qc-gallery .qc-photo-row img{display:block;width:100%;height:100%;object-fit:cover;border-radius:11px}.qc-gallery .qc-photo-row:focus-visible,.qc-gallery .qc-photo-row a:focus-visible{outline:2px solid #ab2441;outline-offset:-2px}
+
 .vip-welcome .dropship-partner-line{order:1;width:100%;display:flex;justify-content:center;margin:3px 0 1px}.dropship-partner-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid #c6d9f5;border-radius:999px;background:linear-gradient(135deg,#f1f7ff,#dceaff);color:#28568b;font-size:11px;line-height:1.2;font-weight:750;letter-spacing:.15px;box-shadow:0 2px 8px #244d7910}.dropship-partner-badge svg{width:15px;height:15px;flex:none}
 
 .qc-approval{margin:12px 0;padding:14px;border:1px solid #e0dfe3;border-radius:16px;background:#fff;box-shadow:0 2px 8px #2221}.qc-approval-heading{display:grid;justify-items:center;gap:5px}.qc-state{background:#fff2dc;color:#925309;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700}.qc-state.approved{background:#e2f6e9;color:#166534}.qc-approval p{font-size:12px;margin:8px 0;color:#635a60}.qc-approval .shipment-photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.qc-approval .shipment-photos a{display:block;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#f2f2f4}.qc-approval .shipment-photos img{width:100%;height:100%;object-fit:cover}.qc-decision{display:grid;gap:8px;margin-top:12px}.qc-decision button,.qc-report summary{display:block;width:100%;border-radius:999px;padding:10px 14px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;text-align:center}.qc-approve{background:#087e37;color:white;border:1px solid #087e37}.qc-issue,.qc-report summary{border:1px solid #d02b47;color:#b21c37;background:#fff}.qc-decision button:disabled{opacity:.6;cursor:wait}.qc-report textarea{display:block;width:100%;margin:5px 0 9px;padding:10px;border:1px solid #ccc;border-radius:10px;font:inherit;resize:vertical}.qc-report label{display:block;margin-top:8px;font-size:12px}.qc-issue-reason{white-space:pre-wrap;overflow-wrap:anywhere}
