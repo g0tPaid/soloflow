@@ -7,6 +7,13 @@ import { DropshipPortalService } from './dropship-portal.service';
 export class DropshipPortalController {
   constructor(private readonly portals: DropshipPortalService) {}
 
+  @Post('telegram')
+  @HttpCode(200)
+  @Header('Cache-Control','private, no-store')
+  telegram(@Body('token') token: unknown, @Body('operation') operation: unknown) {
+    return this.portals.telegram(token,operation);
+  }
+
   @Post('paid-receipt')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
