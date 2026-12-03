@@ -259,6 +259,7 @@ const dropshipInvoiceFields = {
 };
 
 export const createInvoiceSchema = z.object({
+  whatsappInvoiceConsentPhone: z.string().regex(/^\+[1-9]\d{6,14}$/).optional(),
   ...dropshipInvoiceFields,
   shipmentTrackingCode: z.string().trim().max(80).optional(),
   customerId: z.string().min(1, 'Customer is required'),
