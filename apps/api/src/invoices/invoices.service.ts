@@ -1,4 +1,4 @@
-import { notifyTelegramInvoice } from '../telegram-notifications';
+import { notifyTelegramInvoice, telegramInvoiceStatus, sendTelegramInvoiceManually } from '../telegram-notifications';
 import { randomUUID } from 'node:crypto';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 
@@ -262,6 +262,9 @@ export class InvoicesService {
     return result.invoice;
   }
 
+  telegramInvoiceStatus(orgId:string,userId:string,id:string){return telegramInvoiceStatus(this.prisma,orgId,userId,id);}
+  sendTelegramInvoice(orgId:string,userId:string,id:string){return sendTelegramInvoiceManually(this.prisma,orgId,userId,id);}
+
   async markAsSent(organizationId: string, id: string) {
     // Atomic, tenant-scoped transition; never overwrite paid or cancelled invoices.
     const result = await this.prisma.invoice.updateMany({
@@ -282,6 +285,7 @@ export class InvoicesService {
         throw new BadRequestException('Only an unpaid draft customer invoice can be marked as sent.');
       }
     }
+    await notifyTelegramInvoice(this.prisma,organizationId,id,'invoice');
     return { status: InvoiceStatus.SENT };
   }
 
@@ -468,7 +472,7 @@ export class InvoicesService {
       ? FulfillmentStatus.SHIPPED_TO_CHINA_CENTER : FulfillmentStatus.SHIPPED_INTERNATIONAL;
     if (clientRequestId) {
       const replay = await this.findByClientRequestId(organizationId, clientRequestId);
-      if (replay) return replay;
+      if (replay) { await notifyTelegramInvoice(this.prisma,organizationId,replay.id,'invoice'); return replay; }
     }
 
     const settings = await this.prisma.organizationSettings.findUnique({

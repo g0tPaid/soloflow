@@ -1,5 +1,5 @@
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
-import {NotFoundException,ServiceUnavailableException,BadRequestException} from '@nestjs/common';
+import {NotFoundException,ServiceUnavailableException,BadRequestException,ForbiddenException} from '@nestjs/common';
 import type {PrismaService} from './prisma/prisma.service';
 import {shortCodeForHash} from './customers/dropship-portal-token';
 import {fulfillmentRank} from '@flowbooks/shared';
@@ -24,13 +24,17 @@ export function parseTelegramCommand(update:unknown){
   const command=match?'link':m.text.trim()==='/stop'?'stop':m.text.trim()==='/start'?'help':null;
   return command?{command,chatId:String(chat.id),challenge:match?.[1]}:null;
 }
+class TelegramRejected extends Error {
+  constructor(readonly code:number){super('Telegram rejected the request');}
+}
 async function telegram(method:string,body:Record<string,unknown>|FormData){
   try{
     const r=await fetch('https://api.telegram.org/bot'+token()+'/'+method,{method:'POST',...(body instanceof FormData?{body}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),redirect:'error',signal:AbortSignal.timeout(8000)});
     const data=await r.json();
+    if(data.ok===false&&Number.isInteger(data.error_code))throw new TelegramRejected(data.error_code);
     if(!r.ok||data.ok!==true)throw Error();
     return data.result;
-  }catch{throw Error('Telegram request not confirmed');}
+  }catch(error){if(error instanceof TelegramRejected)throw error;throw Error('Telegram request not confirmed');}
 }
 const message=(chatId:string,text:string,buttons?:{text:string;url:string}[][])=>telegram('sendMessage',{chat_id:chatId,text,protect_content:true,link_preview_options:{is_disabled:true},...(buttons?{reply_markup:{inline_keyboard:buttons}}:{})});
 export async function configureTelegramWebhook(){
@@ -102,8 +106,29 @@ export async function handleTelegramUpdate(prisma:PrismaService,update:unknown){
   if(result==='duplicate')return;
   await message(chatId,result==='connected'?'Telegram connected. You will receive new invoices, order updates and QC photos. Use /stop at any time to disconnect.':result==='disconnected'?'Telegram notifications disconnected.':result==='chat_in_use'?'This chat is connected to another account. Use /stop first.':result==='already_connected'?'Disconnect from your private dashboard before linking another chat.':'This link is invalid or expired. Open your private dashboard to connect again.');
 }
+export async function telegramInvoiceStatus(prisma:PrismaService,organizationId:string,userId:string,id:string){
+  const member=await prisma.organizationMember.findUnique({where:{organizationId_userId:{organizationId,userId}},select:{role:true}});
+  if(member?.role!=='OWNER'&&member?.role!=='ADMIN')throw new ForbiddenException();
+  if(!telegramEnabled()||organizationId!==org())return {state:'not_configured',eligible:false};
+  const invoice=await prisma.invoice.findFirst({where:{id,organizationId,vendorId:null},select:{status:true,total:true,amountPaid:true,customer:{select:{id:true,isActive:true,dropshipPortal:{select:{tokenHash:true}}}}}});
+  if(!invoice)throw new NotFoundException();
+  const c=invoice.customer;
+  if(!c?.isActive||!c.dropshipPortal)return {state:'no_private_link',eligible:false};
+  const binding=await prisma.auditLog.findFirst({where:{organizationId,entityType:'customer',entityId:c.id,action:B}}),b=meta(binding?.metadata);
+  if(b.active!==true||b.portalHash!==c.dropshipPortal.tokenHash||typeof b.chatId!=='string'||!/^\d{1,16}$/.test(b.chatId))return {state:'not_connected',eligible:false};
+  const log=await prisma.auditLog.findFirst({where:{organizationId,entityType:'invoice',entityId:id,action:D,metadata:{path:['eventKey'],equals:'invoice'}},orderBy:{createdAt:'desc'}});
+  const data=meta(log?.metadata),state=typeof data.state==='string'?data.state:'not_sent';
+  const eligible=!['DRAFT','VOID','CANCELLED','PAID'].includes(invoice.status)&&Number(invoice.total)>Number(invoice.amountPaid)&&['not_sent','rejected','skipped'].includes(state);
+  return {state,eligible,...(typeof data.errorCode==='number'?{errorCode:data.errorCode}:{})};
+}
+export async function sendTelegramInvoiceManually(prisma:PrismaService,organizationId:string,userId:string,id:string){
+  const status=await telegramInvoiceStatus(prisma,organizationId,userId,id);
+  if(!status.eligible)return status;
+  await notifyTelegramInvoice(prisma,organizationId,id,'invoice',true);
+  return telegramInvoiceStatus(prisma,organizationId,userId,id);
+}
 type Event='invoice'|'warehouse'|'qc'|'shipped_local'|'shipped_international'|'paid';
-export async function notifyTelegramInvoice(prisma:PrismaService,organizationId:string,invoiceId:string,event:Event){
+export async function notifyTelegramInvoice(prisma:PrismaService,organizationId:string,invoiceId:string,event:Event,manual=false){
   if(!telegramEnabled()||organizationId!==org())return;
   try{
     const claimed=await prisma.$transaction(async tx=>{
@@ -121,12 +146,13 @@ export async function notifyTelegramInvoice(prisma:PrismaService,organizationId:
       if(event==='shipped_international'&&inv.fulfillmentStatus!=='SHIPPED_INTERNATIONAL')return null;
       const eventKey=event==='qc'?'qc:'+hash(inv.qcPhotos.map(p=>p.id).join(',')+':'+(inv.qcApprovalRevision||'')):event;
       const where={organizationId,entityType:'invoice',entityId:invoiceId,action:D};
-      if(await tx.auditLog.findFirst({where:{...where,metadata:{path:['eventKey'],equals:eventKey}}}))return null;
-      const log=await tx.auditLog.create({data:{...where,metadata:{state:'pending',eventKey}}});
+      const previous=await tx.auditLog.findFirst({where:{...where,metadata:{path:['eventKey'],equals:eventKey}}});
+      if(previous&&(!manual||!['rejected','skipped'].includes(String(meta(previous.metadata).state))))return null;
+      const log=previous?await tx.auditLog.update({where:{id:previous.id},data:{metadata:{state:'pending',eventKey}}}):await tx.auditLog.create({data:{...where,metadata:{state:'pending',eventKey}}});
       return {inv,portalHash,customerId:c.id,chatId:b.chatId,bindingId:binding.id,logId:log.id,eventKey,balance};
     });
     if(!claimed)return;
-    let state='unknown',photosSent=0;
+    let state='unknown',photosSent=0,errorCode:number|undefined,attempted=false;
     const {inv,chatId,portalHash}=claimed;
     const dashboard='https://sourcing.center/c/'+shortCodeForHash(portalHash),suffix=encodeURIComponent(inv.number);
     const current=async()=>{
@@ -144,7 +170,7 @@ export async function notifyTelegramInvoice(prisma:PrismaService,organizationId:
       return true;
     };
     try{
-      if(!await current())throw Error();
+      if(!await current())throw Error('state_changed');
       const text=event==='invoice'?'Your invoice is ready.\nInvoice: '+inv.number+'\nAmount due: '+inv.currency+' '+claimed.balance.toFixed(2):event==='paid'?'Payment recorded for invoice '+inv.number+'.':event==='warehouse'?'Your products arrived at our warehouse.\nInvoice: '+inv.number:event==='shipped_local'?'Your order has shipped to our China center.\nInvoice: '+inv.number:event==='shipped_international'?'Your order has shipped internationally.\nInvoice: '+inv.number:'Quality check completed.\nInvoice: '+inv.number+'\n'+inv.qcPhotos.length+' QC photos available.'+(inv.qcApprovalState==='PENDING'?'\nPlease review and approve in your dashboard.':'');
       const buttons=[[{text:'Open dashboard',url:dashboard}]];
       if(event==='invoice'){
@@ -152,6 +178,7 @@ export async function notifyTelegramInvoice(prisma:PrismaService,organizationId:
         if(['USD','AED','EUR','USDT'].includes(inv.currency))pay.push({text:'Pay with KEM',url:dashboard+'?payKem='+suffix});
         buttons.push(pay,[{text:'Download invoice',url:dashboard+'?invoice='+suffix}]);
       }
+      attempted=true;
       await message(chatId,'Sourcing Center\n\n'+text,buttons);
       if(event==='qc'){
         const ids=inv.qcPhotos.map(p=>p.id);
@@ -171,7 +198,7 @@ export async function notifyTelegramInvoice(prisma:PrismaService,organizationId:
         }
       }
       state='accepted';
-    }catch{state=photosSent?'partial_or_unknown':'unknown';}
-    await prisma.auditLog.update({where:{id:claimed.logId},data:{metadata:{state,eventKey:claimed.eventKey,photosSent}}});
+    }catch(error){state=!attempted?'skipped':photosSent?'partial_or_unknown':event==='invoice'&&error instanceof TelegramRejected?'rejected':'unknown';if(error instanceof TelegramRejected)errorCode=error.code;}
+    await prisma.auditLog.update({where:{id:claimed.logId},data:{metadata:{state,eventKey:claimed.eventKey,photosSent,...(errorCode===undefined?{}:{errorCode})}}});
   }catch{console.warn('Telegram invoice notification not confirmed. Invoice data unchanged.');}
 }

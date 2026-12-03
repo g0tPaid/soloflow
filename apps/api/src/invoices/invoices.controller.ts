@@ -53,6 +53,12 @@ export class InvoicesController {
     return { token: createPublicInvoiceToken(orgId, id) };
   }
 
+  @Get(':id/telegram-notification')
+  @Header('Cache-Control','private, no-store')
+  telegramStatus(@Headers(TENANT_HEADER) orgId:string,@Param('id') id:string,@Req() req:{user:{sub:string}}){return this.invoicesService.telegramInvoiceStatus(orgId,req.user.sub,id);}
+  @Post(':id/telegram-notification')
+  @Header('Cache-Control','private, no-store')
+  telegramSend(@Headers(TENANT_HEADER) orgId:string,@Param('id') id:string,@Req() req:{user:{sub:string}}){return this.invoicesService.sendTelegramInvoice(orgId,req.user.sub,id);}
   @Get(':id/warehouse-notification')
   @Header('Cache-Control', 'private, no-store')
   warehouseNotificationStatus(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Req() req: { user: { sub: string } }) {
