@@ -539,6 +539,8 @@ function shipmentPhotos(paths: string[]) {
 }
 
 const styles = `
+.vip-welcome .dropship-partner-line{order:1;width:100%;display:flex;justify-content:center;margin:3px 0 1px}.dropship-partner-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid #c6d9f5;border-radius:999px;background:linear-gradient(135deg,#f1f7ff,#dceaff);color:#28568b;font-size:11px;line-height:1.2;font-weight:750;letter-spacing:.15px;box-shadow:0 2px 8px #244d7910}.dropship-partner-badge svg{width:15px;height:15px;flex:none}
+
 .qc-approval{margin:12px 0;padding:14px;border:1px solid #e0dfe3;border-radius:16px;background:#fff;box-shadow:0 2px 8px #2221}.qc-approval-heading{display:grid;justify-items:center;gap:5px}.qc-state{background:#fff2dc;color:#925309;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700}.qc-state.approved{background:#e2f6e9;color:#166534}.qc-approval p{font-size:12px;margin:8px 0;color:#635a60}.qc-approval .shipment-photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.qc-approval .shipment-photos a{display:block;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#f2f2f4}.qc-approval .shipment-photos img{width:100%;height:100%;object-fit:cover}.qc-decision{display:grid;gap:8px;margin-top:12px}.qc-decision button,.qc-report summary{display:block;width:100%;border-radius:999px;padding:10px 14px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;text-align:center}.qc-approve{background:#087e37;color:white;border:1px solid #087e37}.qc-issue,.qc-report summary{border:1px solid #d02b47;color:#b21c37;background:#fff}.qc-decision button:disabled{opacity:.6;cursor:wait}.qc-report textarea{display:block;width:100%;margin:5px 0 9px;padding:10px;border:1px solid #ccc;border-radius:10px;font:inherit;resize:vertical}.qc-report label{display:block;margin-top:8px;font-size:12px}.qc-issue-reason{white-space:pre-wrap;overflow-wrap:anywhere}
 
 .qc-gallery{margin-top:16px}.qc-gallery h3{margin:0 0 6px;font-size:14px;font-weight:750;color:#774356}
@@ -917,6 +919,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       '<div class="top vip-top"><div class="vip-welcome"><h1>Hello, <span class="partner-name"><span class="partner-name-letters">' +
       escapeHtml(data.partner) + '</span>' + customerFlag(data.customerCountry) + '</span></h1>' +
       (customerId ? '<p class="customer-id">Customer ID <strong>' + escapeHtml(customerId) + '</strong></p>' : '') +
+      (data.sourceCustomer ? '<div class="dropship-partner-line"><span class="dropship-partner-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4M12 11v10M7.5 5l9 4"/></svg>Dropshipping Partner</span></div>' : '') +
       vipArrival() + tierBadge(data.customerTier) + '</div></div>' +
       orderTabs + overview + paymentSummary(data.shipments, filter, view) + quotations +
       '<p class="partner wallet-update">' + totalOrders + ' orders · Updates automatically every 30 seconds</p>' +
