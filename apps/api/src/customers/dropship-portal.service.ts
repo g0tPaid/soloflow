@@ -171,6 +171,38 @@ export class DropshipPortalService {
     return tokenHash;
   }
 
+  async profile(token: unknown, operation: unknown, input?: unknown) {
+    if (operation !== 'read' && operation !== 'save') throw new BadRequestException('Invalid profile operation');
+    const tokenHash = await this.resolveTokenHash(token);
+    const portal = await this.prisma.dropshipPortal.findFirst({
+      where: { tokenHash, customer: { isActive: true } },
+      select: { customer: { select: { id: true, organizationId: true, name: true, address: true } } },
+    });
+    if (!portal) throw new NotFoundException();
+    const customer = portal.customer;
+    const keys = ['line1', 'line2', 'city', 'state', 'postalCode', 'country'] as const;
+    const existing = customer.address && typeof customer.address === 'object' && !Array.isArray(customer.address) ? customer.address : {};
+    const address: Record<string, string> = {};
+    for (const key of keys) address[key] = typeof existing[key] === 'string' ? existing[key] as string : '';
+    if (operation === 'save') {
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Invalid address');
+      const fields = input as Record<string, unknown>;
+      if (Object.keys(fields).some(key => !keys.some(allowed => allowed === key))) throw new BadRequestException('Invalid address field');
+      for (const key of keys) {
+        const value = fields[key];
+        if (typeof value !== 'string' || value.length > (key === 'postalCode' ? 40 : 250) || /[\u0000-\u001f\u007f]/.test(value)) throw new BadRequestException('Invalid address field');
+        address[key] = value.trim();
+      }
+      if (!address.line1 || !address.country) throw new BadRequestException('Address line 1 and country are required');
+      const saved = await this.prisma.customer.updateMany({
+        where: { id: customer.id, organizationId: customer.organizationId, isActive: true, dropshipPortal: { tokenHash } },
+        data: { address: { ...existing, ...address } as Prisma.InputJsonObject },
+      });
+      if (saved.count !== 1) throw new NotFoundException();
+    }
+    return { name: customer.name, address };
+  }
+
   async telegram(token: unknown, operation: unknown) {
     return telegramPortal(this.prisma, await this.resolveTokenHash(token), operation);
   }
