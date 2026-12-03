@@ -265,6 +265,34 @@ describe('private partner shipment view', () => {
     expect(html).toContain(tier[0]+tier.slice(1).toLowerCase()+' Tier Customer');
   });
 
+  it('never shows an end-customer box for regular customers or for an empty dropship recipient',async()=>{
+    const invoice={number:'INV-RECIPIENT',status:'PAID',currency:'USD',total:'25',amountPaid:'25',subtotal:'25',shipping:'0',discount:'0',taxAmount:'0',items:[],shippingToCountry:'USA'};
+    const partner={id:'partner',number:'0042',prefix:'A',sourcingEnabled:false};
+    for(const [sourceCustomer,name,expected] of [[undefined,'Actual recipient',false],[partner,null,false],[partner,'Actual recipient',true]] as const){
+      vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json({partner:'Buyer',sourceCustomer,hasMore:false,shipments:[{...invoice,endRecipientName:name}]})));
+      const html=await(await GET(new Request(path),params)).text();
+      expect(html.includes('aria-label="End customer delivery details"')).toBe(expected);
+      expect(html).toContain('data-order="INV-RECIPIENT" open><summary><span>Order details</span>');
+    }
+  });
+
+  it('opens order details and puts all QC photos and existing approvals in a single swipeable row',async()=>{
+    const photos=[{id:'a'.repeat(25)},{id:'b'.repeat(25)},{id:'c'.repeat(25)},{id:'d'.repeat(25)}];
+    for(const state of [null,'PENDING','APPROVED','ISSUE']){
+      const invoice={number:'INV-QC',status:'PAID',currency:'USD',total:'25',amountPaid:'25',subtotal:'25',shipping:'0',discount:'0',taxAmount:'0',items:[],fulfillmentStatus:'QC_COMPLETED',qcPhotos:photos,qcApprovalState:state,qcApprovalRevision:'a'.repeat(36)};
+      vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json({partner:'Buyer',hasMore:false,shipments:[invoice]})));
+      const html=await(await GET(new Request(path),params)).text();
+      const orderStart=html.indexOf('data-order="INV-QC" open><summary><span>Order details</span>');
+      expect(orderStart).toBeGreaterThan(0);
+      const card=html.slice(orderStart,html.indexOf('</article>',orderStart));
+      expect(card).toContain('class="shipment-photos qc-photo-row"');
+      expect(card).toContain('QC photos (4)');
+      for(const photo of photos)expect(card).toContain('href="?qcPhoto='+photo.id+'"');
+      expect(card.indexOf('aria-label="Swipeable QC photos"')).toBeLessThan(card.indexOf('aria-label="Order progress"'));
+      expect(card.includes('data-qc="APPROVED"')).toBe(state==='PENDING');
+    }
+  });
+
   it('shows the Dropshipping Partner badge only for actual dropship customers, including without a customer number', async () => {
     for (const sourceCustomer of [undefined, { id: 'partner', number: null, prefix: null, sourcingEnabled: false }]) {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', sourceCustomer, hasMore: false, shipments: [] })));
