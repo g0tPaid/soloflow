@@ -8,7 +8,7 @@ const B='customer.telegram_binding', C='customer.telegram_challenge', D='invoice
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
 const org=()=>process.env.TELEGRAM_ORGANIZATION_ID;
 const token=()=>process.env.TELEGRAM_BOT_TOKEN;
-const meta=(x:unknown)=>x&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,unknown>:{};
+const meta=(x:unknown):Record<string,unknown>=>x&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,unknown>:{};
 export function telegramEnabled(){
   return process.env.TELEGRAM_ENABLED==='true'&&!!org()&&/^\d+:[A-Za-z0-9_-]{20,}$/.test(token()||'')&&/^[A-Za-z0-9_-]{32,256}$/.test(process.env.TELEGRAM_WEBHOOK_SECRET||'');
 }
@@ -72,9 +72,14 @@ export async function handleTelegramUpdate(prisma:PrismaService,update:unknown){
   if(!telegramEnabled())return;
   const parsed=parseTelegramCommand(update);if(!parsed)return;
   const organizationId=org()!,{chatId,command,challenge}=parsed;
+  const updateId=meta(update).update_id;
+  if(typeof updateId!=='number'||!Number.isSafeInteger(updateId)||updateId<0)return;
   if(command==='help'){await message(chatId,'Welcome to Sourcing Center. Open your private dashboard and select Connect Telegram for invoice updates, shipping updates and QC photos. Use /stop to disconnect.');return;}
   const result=await prisma.$transaction(async tx=>{
     await tx.$queryRawUnsafe(lockSql,organizationId+':telegram-bindings');
+    const replayWhere={organizationId,entityType:'telegram_update',entityId:String(updateId),action:'telegram.processed'};
+    if(await tx.auditLog.findFirst({where:replayWhere}))return 'duplicate';
+    await tx.auditLog.create({data:{...replayWhere,metadata:{}}});
     const chat=await tx.auditLog.findFirst({where:{organizationId,entityType:'customer',action:B,AND:[{metadata:{path:['chatId'],equals:chatId}},{metadata:{path:['active'],equals:true}}]}});
     if(command==='stop'){
       if(chat){await tx.auditLog.update({where:{id:chat.id},data:{metadata:{active:false}}});await tx.auditLog.deleteMany({where:{organizationId,entityType:'customer',entityId:chat.entityId,action:C}});}
@@ -94,9 +99,10 @@ export async function handleTelegramUpdate(prisma:PrismaService,update:unknown){
     if(old)await tx.auditLog.update({where:{id:old.id},data:{metadata}});else await tx.auditLog.create({data:{...where,metadata}});
     await tx.auditLog.delete({where:{id:row.id}});return 'connected';
   });
+  if(result==='duplicate')return;
   await message(chatId,result==='connected'?'Telegram connected. You will receive new invoices, order updates and QC photos. Use /stop at any time to disconnect.':result==='disconnected'?'Telegram notifications disconnected.':result==='chat_in_use'?'This chat is connected to another account. Use /stop first.':result==='already_connected'?'Disconnect from your private dashboard before linking another chat.':'This link is invalid or expired. Open your private dashboard to connect again.');
 }
-type Event='invoice'|'warehouse'|'qc'|'shipped'|'paid';
+type Event='invoice'|'warehouse'|'qc'|'shipped_local'|'shipped_international'|'paid';
 export async function notifyTelegramInvoice(prisma:PrismaService,organizationId:string,invoiceId:string,event:Event){
   if(!telegramEnabled()||organizationId!==org())return;
   try{
@@ -111,7 +117,8 @@ export async function notifyTelegramInvoice(prisma:PrismaService,organizationId:
       if(!Number.isFinite(balance)||event==='invoice'&&balance<=0||event!=='invoice'&&(inv.status!=='PAID'||balance>0))return null;
       if(event==='warehouse'&&fulfillmentRank(inv.fulfillmentStatus)<fulfillmentRank('WAREHOUSE_RECEIVED'))return null;
       if(event==='qc'&&(inv.fulfillmentStatus!=='QC_COMPLETED'||!inv.qcPhotos.length))return null;
-      if(event==='shipped'&&fulfillmentRank(inv.fulfillmentStatus)<fulfillmentRank('SHIPPED_TO_CHINA_CENTER'))return null;
+      if(event==='shipped_local'&&inv.fulfillmentStatus!=='SHIPPED_TO_CHINA_CENTER')return null;
+      if(event==='shipped_international'&&inv.fulfillmentStatus!=='SHIPPED_INTERNATIONAL')return null;
       const eventKey=event==='qc'?'qc:'+hash(inv.qcPhotos.map(p=>p.id).join(',')+':'+(inv.qcApprovalRevision||'')):event;
       const where={organizationId,entityType:'invoice',entityId:invoiceId,action:D};
       if(await tx.auditLog.findFirst({where:{...where,metadata:{path:['eventKey'],equals:eventKey}}}))return null;
@@ -125,11 +132,20 @@ export async function notifyTelegramInvoice(prisma:PrismaService,organizationId:
     const current=async()=>{
       const binding=await prisma.auditLog.findUnique({where:{id:claimed.bindingId},select:{metadata:true}}),b=meta(binding?.metadata);
       if(b.active!==true||b.chatId!==chatId||b.portalHash!==portalHash)return false;
-      return !!await prisma.invoice.findFirst({where:{id:invoiceId,organizationId,customerId:claimed.customerId,vendorId:null,status:{notIn:['DRAFT','VOID','CANCELLED']},customer:{isActive:true,dropshipPortal:{tokenHash:portalHash}}},select:{id:true}});
+      const latest=await prisma.invoice.findFirst({where:{id:invoiceId,organizationId,customerId:claimed.customerId,vendorId:null,status:{notIn:['DRAFT','VOID','CANCELLED']},customer:{isActive:true,dropshipPortal:{tokenHash:portalHash}}},select:{status:true,total:true,amountPaid:true,fulfillmentStatus:true,qcApprovalRevision:true}});
+      if(!latest)return false;
+      const balance=Math.round((Number(latest.total)-Number(latest.amountPaid))*100)/100;
+      if(event==='invoice')return latest.status!=='PAID'&&balance===claimed.balance&&balance>0;
+      if(latest.status!=='PAID'||balance>0)return false;
+      if(event==='qc')return latest.fulfillmentStatus==='QC_COMPLETED'&&latest.qcApprovalRevision===inv.qcApprovalRevision;
+      if(event==='shipped_local')return latest.fulfillmentStatus==='SHIPPED_TO_CHINA_CENTER';
+      if(event==='shipped_international')return latest.fulfillmentStatus==='SHIPPED_INTERNATIONAL';
+      if(event==='warehouse')return fulfillmentRank(latest.fulfillmentStatus)>=fulfillmentRank('WAREHOUSE_RECEIVED');
+      return true;
     };
     try{
       if(!await current())throw Error();
-      const text=event==='invoice'?'Your invoice is ready.\nInvoice: '+inv.number+'\nAmount due: '+inv.currency+' '+claimed.balance.toFixed(2):event==='paid'?'Payment recorded for invoice '+inv.number+'.':event==='warehouse'?'Your products arrived at our warehouse.\nInvoice: '+inv.number:event==='shipped'?'Your order has shipped.\nInvoice: '+inv.number:'Quality check completed.\nInvoice: '+inv.number+'\n'+inv.qcPhotos.length+' QC photos available.'+(inv.qcApprovalState==='PENDING'?'\nPlease review and approve in your dashboard.':'');
+      const text=event==='invoice'?'Your invoice is ready.\nInvoice: '+inv.number+'\nAmount due: '+inv.currency+' '+claimed.balance.toFixed(2):event==='paid'?'Payment recorded for invoice '+inv.number+'.':event==='warehouse'?'Your products arrived at our warehouse.\nInvoice: '+inv.number:event==='shipped_local'?'Your order has shipped to our China center.\nInvoice: '+inv.number:event==='shipped_international'?'Your order has shipped internationally.\nInvoice: '+inv.number:'Quality check completed.\nInvoice: '+inv.number+'\n'+inv.qcPhotos.length+' QC photos available.'+(inv.qcApprovalState==='PENDING'?'\nPlease review and approve in your dashboard.':'');
       const buttons=[[{text:'Open dashboard',url:dashboard}]];
       if(event==='invoice'){
         const pay=[{text:'Pay with Wise',url:dashboard+'?payWise='+suffix}];
