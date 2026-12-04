@@ -108,3 +108,26 @@ describe('revising an invoiced quote', () => {
     await expect(service.getPdfVersion('org_1', 'quote_1', 3)).resolves.toMatchObject({ quote: { total: 30 } });
   });
 });
+
+ describe('quote private link visibility and deletion',()=>{
+  const quote={updateMany:jest.fn()};const invoice={delete:jest.fn(),update:jest.fn()};
+  const service=new QuotesService({quote,invoice} as never);
+  beforeEach(()=>{jest.clearAllMocks();quote.updateMany.mockResolvedValue({count:1});});
+  it('changes visibility without modifying status or invoice',async()=>{
+    await expect(service.setPortalVisibility('org','converted',false)).resolves.toEqual({portalVisible:false});
+    expect(quote.updateMany).toHaveBeenCalledWith({where:{id:'converted',organizationId:'org',deletedAt:null},data:{portalVisible:false}});
+    await expect(service.setPortalVisibility('org','converted',true)).resolves.toEqual({portalVisible:true});
+    expect(invoice.update).not.toHaveBeenCalled();
+  });
+  it('removes converted quotes without deleting invoices or revisions',async()=>{
+    await expect(service.deleteQuote('org','converted')).resolves.toEqual({deleted:true});
+    expect(quote.updateMany).toHaveBeenCalledWith({where:{id:'converted',organizationId:'org',deletedAt:null},data:{deletedAt:expect.any(Date),portalVisible:false}});
+    expect(invoice.delete).not.toHaveBeenCalled();expect(invoice.update).not.toHaveBeenCalled();
+  });
+  it('rejects nonboolean visibility and missing or other-tenant records',async()=>{
+    await expect(service.setPortalVisibility('org','q','false' as never)).rejects.toThrow(BadRequestException);
+    quote.updateMany.mockResolvedValue({count:0});
+    await expect(service.deleteQuote('other','q')).rejects.toThrow('Quote not found');
+    await expect(service.setPortalVisibility('other','q',true)).rejects.toThrow('Quote not found');
+  });
+});

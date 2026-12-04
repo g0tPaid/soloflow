@@ -128,6 +128,7 @@ describe('DropshipPortalService', () => {
         customer: { isActive: true, dropshipPortal: { tokenHash } } },
       select: expect.objectContaining({ items: expect.anything(), total: true }),
     }));
+    expect(prisma.quote.findMany.mock.calls[0][0].where).toMatchObject({portalVisible:true,deletedAt:null});
     expect(prisma.quote.findMany.mock.calls[0][0].select).not.toHaveProperty('customFields');
     expect(prisma.quote.findMany.mock.calls[0][0].select).not.toHaveProperty('notes');
   });

@@ -6,7 +6,7 @@ import { use, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Pencil, FileInput } from 'lucide-react';
+import { Download, Pencil, FileInput, Eye, EyeOff, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { buildServerPdfUrl } from '@/lib/build-server-pdf-url';
 import { useOrganizationId } from '@/hooks/use-organization';
@@ -33,6 +33,7 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
   const queryClient = useQueryClient();
   const [converting, setConverting] = useState(false);
   const [convertError, setConvertError] = useState('');
+  const [quoteAction, setQuoteAction] = useState<'visibility'|'delete'|null>(null);
 
   const { data: quote, isLoading, error } = useQuery({
     queryKey: ['quote', id, organizationId],
@@ -97,6 +98,28 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
       setConvertError(err instanceof Error ? err.message : 'Failed to convert quote');
       setConverting(false);
     }
+  }
+
+  async function changeVisibility() {
+    if (!quote || !session?.accessToken || !organizationId || quoteAction || converting) return;
+    setQuoteAction('visibility'); setConvertError('');
+    try {
+      await api.quotes.setPortalVisibility(session.accessToken, organizationId, id, quote.portalVisible === false);
+      await refreshQuote();
+    } catch (err) { setConvertError(err instanceof Error ? err.message : 'Could not change quote visibility'); }
+    finally { setQuoteAction(null); }
+  }
+
+  async function removeQuote() {
+    if (!quote || !session?.accessToken || !organizationId || quoteAction || converting) return;
+    if (!window.confirm('Delete this quotation? It will disappear from SoloFlow and the customer private link. Any converted invoices and payments will remain unchanged.')) return;
+    setQuoteAction('delete'); setConvertError('');
+    try {
+      await api.quotes.delete(session.accessToken, organizationId, id);
+      await queryClient.invalidateQueries({ queryKey: ['quotes', organizationId] });
+      await queryClient.invalidateQueries({ queryKey: ['customers', organizationId] });
+      router.push(basePath);
+    } catch (err) { setConvertError(err instanceof Error ? err.message : 'Could not delete quote'); setQuoteAction(null); }
   }
 
   function scrollToEdit() {
@@ -175,13 +198,19 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
                 mobileVersion={mobileVersion}
                 fullWidth
               />
+              <Button type="button" variant="outline" className="gap-2" disabled={!!quoteAction||converting} onClick={()=>void changeVisibility()}>
+                {quote.portalVisible===false?<Eye className="h-4 w-4"/>:<EyeOff className="h-4 w-4"/>}
+                {quoteAction==='visibility'?'Saving…':quote.portalVisible===false?'Show in private link':'Hide from private link'}
+              </Button>
+              <p className="text-xs text-muted-foreground">{quote.portalVisible===false?'Hidden from customer private link':'Visible in customer private link'}</p>
+              <Button type="button" variant="outline" className="gap-2 border-red-300 text-red-600 hover:bg-red-50" disabled={!!quoteAction||converting} onClick={()=>void removeQuote()}><Trash2 className="h-4 w-4"/>{quoteAction==='delete'?'Deleting…':'Delete quote'}</Button>
               {quote.status !== 'CONVERTED' && (
                 <Button
                   type="button"
                   size="lg"
                   variant="outline"
                   onClick={() => void handleConvert()}
-                  disabled={converting}
+                  disabled={converting||!!quoteAction}
                   className="gap-2"
                 >
                   <FileInput className="h-4 w-4" />
