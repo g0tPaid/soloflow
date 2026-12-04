@@ -47,3 +47,26 @@ describe('Module 2 quotation workflow',()=>{
     expect(createTradeDocument(fullyPaid,draft.id,'Commercial Invoice','owner').kind).toBe('Commercial Invoice');
   });
 });
+
+describe('Service transaction workflow',()=>{
+  const service={...deal,step:2,transactionType:'SERVICE',quoteFlow:true,product:'Consultation fee',unit:'service',unitCost:0,incoterm:'',hsCode:'',origin:'',contractNo:'',portLoading:'',portDestination:'',piSent:false,buyerAccepted:false,invoiceAccepted:false};
+  it('issues consultation quotes and final invoices without fake goods or shipping fields',()=>{
+    const base={...workspace,deals:[service]};
+    const quote=createTradeDocument(base,service.id,'Quotation','owner');
+    const approved={...service,buyerAccepted:true,quoteApprovalId:quote.id,quoteApprovalReference:'Email acceptance'};
+    const quoted={...base,deals:[approved],documents:[quote]};
+    expect(()=>createTradeDocument(quoted,service.id,'Packing List','owner')).toThrow('not applicable');
+    const pi=createTradeDocument(quoted,service.id,'Proforma Invoice','owner');
+    const converted={...quoted,documents:[quote,pi]};
+    const sent={...approved,step:3,piSent:true};
+    const paying={...converted,deals:[sent]};
+    expect(()=>validateTradeChange(converted,paying,'OWNER')).not.toThrow();
+    expect(()=>createTradeDocument(paying,service.id,'Commercial Invoice','owner')).toThrow('full customer payment');
+    const paid={...paying,entries:[{...payment,amount:100}]};
+    expect(()=>validateTradeChange(paying,paid,'OWNER')).not.toThrow();
+    const final=createTradeDocument(paid,service.id,'Commercial Invoice','owner');
+    const invoiced={...paid,documents:[quote,pi,final]};
+    expect(()=>validateTradeChange(invoiced,{...invoiced,deals:[{...sent,invoiceSent:true,complete:true}]},'OWNER')).not.toThrow();
+    expect(()=>validateTradeChange(invoiced,{...invoiced,deals:[{...sent,transactionType:'GOODS'}]},'OWNER')).toThrow('locked');
+  });
+});
