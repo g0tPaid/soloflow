@@ -6,6 +6,8 @@ import {
   exportCompletionIssues,
   exportTotals,
   exportCurrentDocumentKinds,
+  exporterQuoteMatches,
+  exporterLatestQuote,
 } from "./exporter";
 
 const order = exporterOrderSchema.parse({
@@ -115,5 +117,22 @@ describe("isolated exporter transaction rules", () => {
         docs,
       ),
     ).toEqual(["PI"]);
+  });
+});
+
+describe("quotation conversion terms", () => {
+  const customer = {name:"Buyer", address:"London"};
+  const snapshot = {order, customer};
+  it("retains exact quoted customer, description, quantity, price and currency", () => {
+    expect(exporterQuoteMatches(order, customer, snapshot)).toBe(true);
+    expect(exporterQuoteMatches({...order,currency:"EUR"},customer,snapshot)).toBe(false);
+    expect(exporterQuoteMatches({...order,lines:[{...order.lines[0],quantity:2}]},customer,snapshot)).toBe(false);
+    expect(exporterQuoteMatches({...order,lines:[{...order.lines[0],salePrice:101}]},customer,snapshot)).toBe(false);
+    expect(exporterQuoteMatches({...order,lines:[{...order.lines[0],description:"Different"}]},customer,snapshot)).toBe(false);
+    expect(exporterQuoteMatches(order,{...customer,name:"Another buyer"},snapshot)).toBe(false);
+    expect(exporterQuoteMatches({...order,lines:[{...order.lines[0],purchasePrice:300,hsCode:"123456"}]},customer,snapshot)).toBe(true);
+  });
+  it("only uses the most recent quotation revision", () => {
+    expect(exporterLatestQuote([{id:"1",kind:"QUOTE",createdAt:"2026-12-01"},{id:"2",kind:"QUOTE",createdAt:"2026-12-02"},{id:"3",kind:"PI",createdAt:"2026-12-03"}])?.id).toBe("2");
   });
 });
