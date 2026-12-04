@@ -123,7 +123,7 @@ describe('DropshipPortalService', () => {
     const result = await service.shipments(token, 0, 'all', true);
     expect(result.quotes).toEqual([draft, quote]);
     expect(prisma.quote.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { organizationId: 'org', customerId: 'buyer',
+      where: { organizationId: 'org', customerId: 'buyer', portalVisible: true, deletedAt: null,
         status: { in: ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'CONVERTED'] },
         customer: { isActive: true, dropshipPortal: { tokenHash } } },
       select: expect.objectContaining({ items: expect.anything(), total: true }),
