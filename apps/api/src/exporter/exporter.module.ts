@@ -24,6 +24,8 @@ import {
   exportTotals,
   exportCompletionIssues,
   exportCurrentDocumentKinds,
+  exporterLatestQuote,
+  exporterQuoteMatches,
   TENANT_HEADER,
 } from "@flowbooks/shared";
 import { PrismaService } from "../prisma/prisma.service";
@@ -289,6 +291,8 @@ export class ExporterController {
     return this.db.$transaction(async (tx) => {
       const old = await this.order(tx, org, id, true);
       const parties = await this.verifyParties(tx, org, data);
+      const converted = old.documents.find(d => d.kind === "PI" && (d.snapshot as Prisma.JsonObject)?.sourceQuotationId);
+      if (converted && !exporterQuoteMatches(data, parties.customer, converted.snapshot)) throw new BadRequestException("Approved proforma terms are locked; create a new transaction for changed sale terms");
       const payments = old.payments.map((p) =>
         exporterPaymentSchema.parse(p.data),
       );
@@ -323,6 +327,7 @@ export class ExporterController {
     return this.db.$transaction(async (tx) => {
       const row = await this.order(tx, org, id, true);
       const order = exporterOrderSchema.parse(row.data);
+      if (!row.documents.some(d => d.kind === "PI") && !row.payments.length) throw new BadRequestException("Convert the approved quotation to a proforma invoice before recording payment");
       const totals = exportTotals(order, [
         ...row.payments.map((p) => exporterPaymentSchema.parse(p.data)),
         data,
@@ -344,12 +349,37 @@ export class ExporterController {
       return payment;
     });
   }
+  @Post("orders/:id/quotations/:quoteId/approve") async approveQuotation(
+    @Headers(TENANT_HEADER) org: string,
+    @Req() actor: Actor,
+    @Param("id") id: string,
+    @Param("quoteId") quoteId: string,
+    @Body() body: { reference?: unknown },
+  ) {
+    await this.authorize(org, actor);
+    const reference = typeof body?.reference === "string" ? body.reference.trim() : "";
+    if (!reference || reference.length > 500) throw new BadRequestException("Record the customer's approval reference");
+    return this.db.$transaction(async tx => {
+      const row = await this.order(tx, org, id, true);
+      const quote = exporterLatestQuote(row.documents);
+      if (!quote || quote.id !== quoteId) throw new BadRequestException("Select the latest quotation");
+      if (row.documents.some(d => d.kind === "PI") || row.payments.length) throw new BadRequestException("This transaction has already progressed past quotation");
+      const snapshot = quote.snapshot as Prisma.JsonObject;
+      if (snapshot.approval) return quote;
+      const parties = row.parties as Prisma.JsonObject;
+      if (!exporterQuoteMatches(exporterOrderSchema.parse(row.data), parties.customer, snapshot)) throw new BadRequestException("Issue a revised quotation for changed commercial terms");
+      const approval = { reference, approvedAt: new Date().toISOString(), recordedBy: actor.user.sub };
+      const saved = await tx.exporterDocument.update({ where: { id: quote.id }, data: { snapshot: json({...snapshot, approval}) } });
+      await this.audit(tx, org, actor, "QUOTATION_APPROVED", id, { quotationId: quote.id, ...approval });
+      return saved;
+    });
+  }
   @Post("orders/:id/documents/:kind") async document(
     @Headers(TENANT_HEADER) org: string,
     @Req() actor: Actor,
     @Param("id") id: string,
     @Param("kind") kind: string,
-    @Body() body: { paymentId?: string },
+    @Body() body: { paymentId?: string; quotationId?: string },
   ) {
     await this.authorize(org, actor);
     if (!(exporterDocumentKinds as readonly string[]).includes(kind))
@@ -368,6 +398,23 @@ export class ExporterController {
         throw new BadRequestException(
           "Configure your exporter company profile first",
         );
+      const quote = exporterLatestQuote(row.documents);
+      const existingPI = row.documents.find(d => d.kind === "PI");
+      let sourceQuotation: Prisma.JsonObject | undefined;
+      if (kind === "QUOTE" && (existingPI || row.payments.length))
+        throw new BadRequestException("A quotation cannot be issued after proforma or payment");
+      if (kind === "PI" && quote) {
+        const converted = row.documents.find(d => d.kind === "PI" && (d.snapshot as Prisma.JsonObject)?.sourceQuotationId === quote.id);
+        if (converted && body?.quotationId === quote.id) return converted;
+        const snapshot = quote.snapshot as Prisma.JsonObject;
+        if (body?.quotationId !== quote.id || !snapshot.approval || !exporterQuoteMatches(order, parties.customer, snapshot))
+          throw new BadRequestException("Approve the latest unchanged quotation before converting to proforma");
+        sourceQuotation = snapshot;
+      } else if (kind === "PI" && !existingPI && !row.payments.length) {
+        throw new BadRequestException("Issue and approve a quotation first");
+      }
+      if (kind === "CI" && (!existingPI || (quote && exportTotals(order, row.payments.map(p => exporterPaymentSchema.parse(p.data))).outstanding > 0)))
+        throw new BadRequestException("Issue the proforma invoice and record full payment before the final invoice");
       const payment = row.payments.find((p) => p.id === body?.paymentId);
       if (kind === "RECEIPT" && !payment)
         throw new BadRequestException("Select a recorded payment");
@@ -402,8 +449,9 @@ export class ExporterController {
         row.payments.map((p) => exporterPaymentSchema.parse(p.data)),
       );
       const snapshot = {
-        order,
+        order: sourceQuotation ? sourceQuotation.order : order,
         ...parties,
+        ...(sourceQuotation && quote ? { customer: sourceQuotation.customer, sourceQuotationId: quote.id, sourceQuotationNumber: quote.number } : {}),
         exporter: profile.data,
         orderNumber: row.number,
         sample: row.sample,
