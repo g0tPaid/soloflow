@@ -70,3 +70,22 @@ describe('Service transaction workflow',()=>{
     expect(()=>validateTradeChange(invoiced,{...invoiced,deals:[{...sent,transactionType:'GOODS'}]},'OWNER')).toThrow('locked');
   });
 });
+
+describe('Module 2 saved bank accounts',()=>{
+  const bank={id:'bank-1',label:'USD account',bankName:'Example bank',beneficiary:'Exporter',bankAccount:'1234',currency:'USD'};
+  it('allows owners to save bank accounts and protects against unauthorized changes',()=>{
+    const next={...workspace,banks:[bank]};
+    expect(()=>validateTradeChange(workspace,next,'OWNER')).not.toThrow();
+    expect(()=>validateTradeChange(workspace,next,'MANAGER')).toThrow('Only owners');
+    expect(()=>validateTradeChange(next,{...next,banks:[{...bank,bankAccount:'5678'}]},'OWNER')).toThrow('cannot be overwritten');
+    expect(()=>validateTradeChange(next,{...next,banks:[]},'OWNER')).toThrow('cannot be overwritten');
+  });
+  it('archives the selected account instead of default company payment details',()=>{
+    const draft={...deal,step:2,bankId:bank.id,bankInfo:''};
+    const next={...workspace,deals:[draft],banks:[bank]};
+    const quote=createTradeDocument(next,draft.id,'Quotation','owner');
+    expect(quote.seller).toMatchObject({bankName:bank.bankName,bankAccount:bank.bankAccount,bankBeneficiary:bank.beneficiary,bankCurrency:bank.currency});
+    expect(()=>validateTradeChange(next,{...next,deals:[{...draft,bankId:'invalid'}]},'OWNER')).toThrow('available');
+    expect(()=>validateTradeChange(next,{...next,deals:[{...draft,bankInfo:'Other account'}]},'OWNER')).toThrow('conflicting');
+  });
+});
