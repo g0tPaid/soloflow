@@ -13,6 +13,8 @@ import {
   exportTotals,
   exportCompletionIssues,
   exportCurrentDocumentKinds,
+  exporterLatestQuote,
+  exporterQuoteMatches,
   type ExporterOrderData,
   type ExporterProfileData,
   type ExporterPaymentData,
@@ -73,6 +75,7 @@ type Audit = { id: string; actorId: string; action: string; createdAt: string };
 const sections = [
   "Dashboard",
   "Export Orders",
+  "Quotations",
   "Proforma Invoices (PI)",
   "Commercial Invoices (CI)",
   "Packing Lists (PL)",
@@ -358,7 +361,8 @@ function ExporterWorkspace({
     [selected, setSelected] = useState(""),
     [draft, setDraft] = useState<ExporterOrderData | null>(null),
     [sample, setSample] = useState(false),
-    [history, setHistory] = useState<Audit[]>([]);
+    [history, setHistory] = useState<Audit[]>([]),
+    [approvalReference, setApprovalReference] = useState("");
   const [profile, setProfile] = useState(blankProfile),
     [dirEdit, setDirEdit] = useState<{
       id?: string;
@@ -417,6 +421,9 @@ function ExporterWorkspace({
   const orders = workspace?.orders || [],
     directory = workspace?.directory || [],
     order = orders.find((o) => o.id === selected);
+  const quote = order ? exporterLatestQuote(order.documents) : undefined;
+  const hasPI = !!order?.documents.some(d => d.kind === "PI");
+  const quoteCurrent = !!(order && quote && exporterQuoteMatches(order.data, order.parties.customer, quote.snapshot));
   const byKind = (k: string) => directory.filter((d) => d.kind === k);
   const totals = (o: Order) =>
     exportTotals(
@@ -433,12 +440,17 @@ function ExporterWorkspace({
   function workflowStage(o: Order) {
     if (o.completedAt) return "Completed";
     const pending = issues(o);
-    if (pending.includes("Factory payment and fapiao"))
-      return "Factory purchase";
+    if (pending.includes("PI") && !o.payments.length) {
+      const q = exporterLatestQuote(o.documents);
+      if (!q || !exporterQuoteMatches(o.data, o.parties.customer, q.snapshot)) return "Quotation";
+      if (!q.snapshot.approval) return "Customer approval";
+      return "Proforma invoice";
+    }
     if (pending.includes("PI")) return "Proforma invoice";
     if (pending.includes("Customer payment")) return "Customer payment";
-    if (pending.includes("CI") || pending.includes("PL"))
-      return "Commercial documents";
+    if (pending.includes("CI")) return "Final invoice";
+    if (pending.includes("Factory payment and fapiao")) return "Factory purchase";
+    if (pending.includes("PL")) return "Commercial documents";
     if (pending.includes("Official customs declaration"))
       return "Chinese customs";
     if (pending.includes("Tax accountant confirmation"))
@@ -448,6 +460,7 @@ function ExporterWorkspace({
   }
   function open(o: Order) {
     setSelected(o.id);
+    setApprovalReference("");
     setDraft(null);
     setPayment((p) => ({
       ...p,
@@ -485,7 +498,7 @@ function ExporterWorkspace({
     });
     download(await zipFiles(files), `${o.number}.zip`);
   }
-  const docKind = section.startsWith("Proforma")
+  const docKind = section === "Quotations" ? "QUOTE" : section.startsWith("Proforma")
     ? "PI"
     : section.startsWith("Commercial")
       ? "CI"
@@ -777,9 +790,12 @@ function ExporterWorkspace({
                   <h3 className="mb-3 font-semibold">Export workflow status</h3>
                   <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                     {[
-                      "Factory purchase",
+                      "Quotation",
+                      "Customer approval",
                       "Proforma invoice",
                       "Customer payment",
+                      "Final invoice",
+                      "Factory purchase",
                       "Commercial documents",
                       "Chinese customs",
                       "Tax confirmation",
@@ -933,7 +949,7 @@ function ExporterWorkspace({
                 </div>
               </>
             )}
-            {!order && !draft && section === "Export Orders" && (
+            {!order && !draft && (section === "Export Orders" || section === "Quotations") && (
               <div className={cls}>
                 <button
                   className={btn + " mb-3"}
@@ -942,9 +958,9 @@ function ExporterWorkspace({
                     setSample(false);
                   }}
                 >
-                  <Plus size={16} className="inline" /> New export order
+                  <Plus size={16} className="inline" /> {section === "Quotations" ? "New quotation transaction" : "New export order"}
                 </button>
-                {orderTable(orders)}
+                {orderTable(section === "Quotations" ? orders.filter(o => !o.documents.some(d => d.kind === "PI") || o.documents.some(d => d.kind === "QUOTE")) : orders)}
               </div>
             )}
             {!order &&
@@ -1244,11 +1260,30 @@ function ExporterWorkspace({
                   )}
                 </div>
                 <div className={cls}>
+                  <h3 className="mb-3 font-semibold">Quotation to final invoice</h3>
+                  <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                    {[
+                      ["Quotation", !!quote],
+                      ["Customer approval", !!quote?.snapshot.approval && quoteCurrent],
+                      ["Proforma invoice", hasPI],
+                      ["Payment", totals(order).outstanding === 0 && hasPI],
+                      ["Final invoice", order.documents.some(d => d.kind === "CI")],
+                    ].map(([name, done]) => <div key={String(name)} className={"rounded-md p-2 text-xs " + (done ? "bg-green-100 text-green-800" : "bg-muted")}>{done ? "✓ " : ""}{name}</div>)}
+                  </div>
+                  {quote && <p className="mb-2 text-sm">{quote.number} · {quoteCurrent ? quote.snapshot.approval ? "Customer approved" : "Awaiting customer approval" : "Terms changed — issue revised quotation"}</p>}
+                  {!order.completedAt && !hasPI && !order.payments.length && <div className="mb-4 flex flex-wrap items-end gap-2">
+                    <button className={alt} disabled={busy} onClick={() => action(() => request(`/orders/${order.id}/documents/QUOTE`, "POST", {}))}>{quote ? "Issue revised quotation" : "Issue quotation"}</button>
+                    {quote && quoteCurrent && !quote.snapshot.approval && <>
+                      <label className="text-sm">Customer approval reference<input className={input} value={approvalReference} maxLength={500} placeholder="Email, WhatsApp or approval reference" onChange={e => setApprovalReference(e.target.value)} /></label>
+                      <button className={alt} disabled={busy || !approvalReference.trim()} onClick={() => action(() => request(`/orders/${order.id}/quotations/${quote.id}/approve`, "POST", {reference: approvalReference}))}>Record customer approval</button>
+                    </>}
+                    {quote && quoteCurrent && quote.snapshot.approval && <button className={btn} disabled={busy} onClick={() => action(() => request(`/orders/${order.id}/documents/PI`, "POST", {quotationId: quote.id}))}>Convert to Proforma Invoice</button>}
+                  </div>}
                   <h3 className="mb-3 font-semibold">Documents</h3>
                   {!order.completedAt && (
                     <div className="mb-3 flex flex-wrap gap-2">
                       {exporterDocumentKinds
-                        .filter((k) => k !== "RECEIPT")
+                        .filter((k) => k !== "RECEIPT" && k !== "QUOTE" && (k !== "PI" || (!quote && (hasPI || order.payments.length > 0))) && (k !== "CI" || (hasPI && (!quote || totals(order).outstanding === 0))))
                         .map((k) => (
                           <button
                             disabled={busy}
@@ -1323,7 +1358,7 @@ function ExporterWorkspace({
                       </p>
                       <button
                         className={btn}
-                        disabled={busy}
+                        disabled={busy || (!hasPI && !order.payments.length)}
                         onClick={() =>
                           action(() =>
                             request(

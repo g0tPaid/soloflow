@@ -225,6 +225,7 @@ export type ExporterOrderData = z.infer<typeof exporterOrderSchema>;
 export type ExporterProfileData = z.infer<typeof exporterProfileSchema>;
 export type ExporterPaymentData = z.infer<typeof exporterPaymentSchema>;
 export const exporterDocumentKinds = [
+  "QUOTE",
   "PI",
   "CI",
   "PL",
@@ -351,4 +352,25 @@ export function exportCurrentDocumentKinds(
       );
     })
     .map((d) => d.kind);
+}
+
+/** Match customer-facing terms without blocking later operational updates. */
+export function exporterQuoteSignature(order: ExporterOrderData, customer: unknown) {
+  const party = exporterDirectorySchemas.customers.safeParse(customer);
+  if (!party.success) return null;
+  return JSON.stringify({
+    customerId: order.customerId, customer: party.data, currency: order.currency,
+    terms: order.paymentTerms, incoterms: order.incoterms, notes: order.notes,
+    lines: order.lines.map(l => [l.productId, l.description, l.unit, l.quantity, l.salePrice]),
+  });
+}
+export function exporterLatestQuote<T extends {id:string; kind:string; createdAt: string | Date}>(docs: T[]) {
+  return docs.filter(d => d.kind === "QUOTE").sort((a,b) =>
+    new Date(b.createdAt).getTime()-new Date(a.createdAt).getTime() || b.id.localeCompare(a.id))[0];
+}
+export function exporterQuoteMatches(order: ExporterOrderData, customer: unknown, snapshot: unknown) {
+  const s = snapshot as {order?:unknown; customer?:unknown} | null;
+  const original = exporterOrderSchema.safeParse(s?.order);
+  const signature = exporterQuoteSignature(order, customer);
+  return original.success && signature !== null && signature === exporterQuoteSignature(original.data, s?.customer);
 }
