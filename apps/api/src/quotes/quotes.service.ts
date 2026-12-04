@@ -13,13 +13,13 @@ export class QuotesService {
     const { page: pageNum, limit: limitNum, skip } = normalizePagination(page, limit);
     const [data, total] = await Promise.all([
       this.prisma.quote.findMany({
-        where: { organizationId },
+        where: { organizationId, deletedAt: null },
         skip,
         take: limitNum,
         orderBy: { createdAt: 'desc' },
         include: { customer: { select: { id: true, name: true } } },
       }),
-      this.prisma.quote.count({ where: { organizationId } }),
+      this.prisma.quote.count({ where: { organizationId, deletedAt: null } }),
     ]);
 
     return {
@@ -35,16 +35,36 @@ export class QuotesService {
 
   async findOne(organizationId: string, id: string) {
     const quote = await this.prisma.quote.findFirst({
-      where: { id, organizationId },
+      where: { id, organizationId, deletedAt: null },
       include: quotePdfRelations,
     });
     if (!quote) throw new NotFoundException('Quote not found');
     return quote;
   }
 
+  async setPortalVisibility(organizationId: string, id: string, visible: boolean) {
+    if (typeof visible !== 'boolean') throw new BadRequestException('Visible must be a boolean.');
+    const result = await this.prisma.quote.updateMany({
+      where: { id, organizationId, deletedAt: null },
+      data: { portalVisible: visible },
+    });
+    if (result.count !== 1) throw new NotFoundException('Quote not found');
+    return { portalVisible: visible };
+  }
+
+  /** Remove from active records without losing quote history or linked invoices. */
+  async deleteQuote(organizationId: string, id: string) {
+    const result = await this.prisma.quote.updateMany({
+      where: { id, organizationId, deletedAt: null },
+      data: { deletedAt: new Date(), portalVisible: false },
+    });
+    if (result.count !== 1) throw new NotFoundException('Quote not found');
+    return { deleted: true };
+  }
+
   async listPdfVersions(organizationId: string, id: string) {
     const quote = await this.prisma.quote.findFirst({
-      where: { id, organizationId },
+      where: { id, organizationId, deletedAt: null },
       select: { updatedAt: true },
     });
     if (!quote) throw new NotFoundException('Quote not found');
@@ -61,7 +81,7 @@ export class QuotesService {
       throw new NotFoundException('Quote PDF version not found');
     }
     const lookup = () => this.prisma.quotePdfVersion.findFirst({
-      where: { quoteId: id, version, quote: { organizationId } },
+      where: { quoteId: id, version, quote: { organizationId, deletedAt: null } },
       select: { snapshot: true },
     });
     const saved = await lookup();
@@ -303,7 +323,7 @@ export class QuotesService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const updated = await tx.quote.update({
-          where: { id, organizationId, updatedAt: existing.updatedAt },
+          where: { id, organizationId, deletedAt: null, updatedAt: existing.updatedAt },
           data: updateData,
           include: quotePdfRelations,
         });
@@ -359,7 +379,7 @@ export class QuotesService {
 
     return this.prisma.$transaction(async (tx) => {
       const claimed = await tx.quote.updateMany({
-        where: { id, organizationId, updatedAt: quote.updatedAt, status: { not: QuoteStatus.CONVERTED } },
+        where: { id, organizationId, deletedAt: null, updatedAt: quote.updatedAt, status: { not: QuoteStatus.CONVERTED } },
         data: { status: QuoteStatus.CONVERTED },
       });
       if (claimed.count !== 1) {

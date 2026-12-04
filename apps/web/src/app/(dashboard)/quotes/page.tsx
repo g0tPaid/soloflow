@@ -85,6 +85,7 @@ export default function QuotesPage() {
   const queryClient = useQueryClient();
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [convertError, setConvertError] = useState('');
+  const [actionId,setActionId]=useState<string|null>(null);
 
   const {
     data,
@@ -121,10 +122,25 @@ export default function QuotesPage() {
     statusMutation.mutate({ id, status });
   }
 
+  async function manageQuote(id:string, visible:boolean|null, event:React.MouseEvent) {
+    event.preventDefault(); event.stopPropagation();
+    if(!session?.accessToken||!organizationId||actionId||convertingId||statusMutation.isPending)return;
+    if(visible===null&&!window.confirm('Delete this quotation? Any linked invoices and payments will remain unchanged.'))return;
+    setActionId(id);setConvertError('');
+    try {
+      if(visible===null)await api.quotes.delete(session.accessToken,organizationId,id);
+      else await api.quotes.setPortalVisibility(session.accessToken,organizationId,id,visible);
+      await queryClient.invalidateQueries({queryKey:['quotes',organizationId]});
+      await queryClient.invalidateQueries({queryKey:['quote',id,organizationId]});
+      await queryClient.invalidateQueries({queryKey:['customers',organizationId]});
+    }catch(err){setConvertError(err instanceof Error?err.message:'Could not update quotation');}
+    finally{setActionId(null);}
+  }
+
   async function convertToInvoice(id: string, event: React.MouseEvent) {
     event.preventDefault();
     event.stopPropagation();
-    if (!session?.accessToken || !organizationId || convertingId) return;
+    if (!session?.accessToken || !organizationId || convertingId || actionId) return;
     setConvertingId(id);
     setConvertError('');
     try {
@@ -272,13 +288,15 @@ export default function QuotesPage() {
                           size="sm"
                         />
                       ) : null}
+                      <Button type="button" variant="outline" size="sm" disabled={!!actionId||!!convertingId||statusMutation.isPending} onClick={e=>void manageQuote(quote.id,quote.portalVisible===false,e)}>{actionId===quote.id?'Saving…':quote.portalVisible===false?'Show in private link':'Hide from private link'}</Button>
+                      <Button type="button" variant="outline" size="sm" className="border-red-300 text-red-600" disabled={!!actionId||!!convertingId||statusMutation.isPending} onClick={e=>void manageQuote(quote.id,null,e)}>Delete quote</Button>
                       {!isConverted && (
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           className="flex-1 gap-1.5 sm:flex-none"
-                          disabled={convertingId === quote.id}
+                          disabled={convertingId === quote.id||!!actionId}
                           onClick={(e) => void convertToInvoice(quote.id, e)}
                         >
                           <FileInput className="h-3.5 w-3.5" />
