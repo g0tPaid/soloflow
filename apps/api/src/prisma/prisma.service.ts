@@ -413,6 +413,13 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   async onModuleInit() {
     await this.$connect();
+    // Verify the actual runtime database, not just the deployment migration target.
+    // The additional phone is nullable; the ALTER preserves all existing rows.
+    await this.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`ALTER TABLE "customers" ADD COLUMN IF NOT EXISTS "alternatePhone" TEXT`);
+      await tx.customer.findFirst({ select: { id: true, alternatePhone: true } });
+    });
+    this.logger.log('Customer additional phone database column verified');
     await this.ensureRequiredSchema();
     // Use the same live Prisma connection as invoice writes, not a separate
     // deployment-time CLI connection. Do not serve traffic until the table exists.
