@@ -383,3 +383,17 @@ export function module2QuoteSignature(row: Record<string, unknown>): string {
   try { const parsed = JSON.parse(String(row.extraItems || "[]")); if (Array.isArray(parsed)) items = parsed; } catch { /* workspace validation rejects malformed items */ }
   return JSON.stringify([row.transactionType === 'SERVICE' ? 'SERVICE' : 'GOODS',textKeys.map(k=>String(row[k]??"")),numberKeys.map(k=>Number(row[k]||0)),items.map(i=>[String(i.description??""),String(i.model??""),String(i.unit??""),Number(i.qty||0),Number(i.unitPrice||0)])]);
 }
+
+/** Correct the known legal identity without changing other organizations or bank data. */
+export const module2LegalIdentity = {
+  name: "Xiamen Ajmal Seven Color Trading Co., Ltd.",
+  chineseName: "厦门安杰七彩贸易有限公司",
+  address: "厦门市湖里区昌宾路79号",
+} as const;
+export function module2CompanyHeader<T extends Record<string, unknown>>(seller: T): T {
+  const name = String(seller.name ?? "");
+  const normalized = name.replace(/\s*[—–-]\s*SAMPLE$/i, "").replace(/[\s.,]/g, "").toLowerCase();
+  if (!["xiamenajmalsevencolortradingcoltd","sourcingcenter"].includes(normalized) &&
+      seller.chineseName !== module2LegalIdentity.chineseName) return seller;
+  return { ...seller, ...module2LegalIdentity, name: module2LegalIdentity.name + (/\bSAMPLE$/i.test(name) ? " — SAMPLE" : "") };
+}

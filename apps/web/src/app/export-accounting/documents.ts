@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { module2CompanyHeader } from '@flowbooks/shared';
 
 type Row = Record<string, string | number | boolean>;
 export type DocumentKind = 'Quotation' | 'Proforma Invoice' | 'Commercial Invoice' | 'Packing List';
@@ -42,6 +43,7 @@ export function amountInWords(amount:number,currency:string):string {
   return (currency+' '+say(whole)+(minor?' and '+String(minor).padStart(2,'0')+'/100':'')+' only').toUpperCase();
 }
 export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKind,forceDraft=false) {
+  seller=module2CompanyHeader(seller);
   const service=deal.transactionType==='SERVICE';
   if(service&&kind==='Packing List')throw new Error('Packing lists are not applicable to services');
   const missing=requiredDocumentFields(deal,seller,kind),packing=kind==='Packing List';
@@ -76,12 +78,11 @@ export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKi
   const section=(caption:string)=>{ensure(12);draw(caption,L,y,wide,10,true,navy);y+=lh(10)+2;};
   const note=(text:string,size=8,color=muted)=>{for(const line of wrap(text,wide,size)){ensure(lh(size)+1);drawLine(line,L,y,wide,size,false,color);y+=lh(size);}};
   brand();
-  const branded=/seven\s*color|sourcing[.\s]*center/i.test(val(seller,'name'));
-  if(branded){y+=draw('sourcing.center',L,y,wide,18,true,accent,'center')+1;}
-  y+=draw(val(seller,'name'),L,y,wide,12,true,navy,'center');
+  y+=draw(val(seller,'name'),L,y,wide,15,true,navy,'center');
   if(val(seller,'chineseName'))y+=draw(val(seller,'chineseName'),L,y,wide,10,true,navy,'center');
   y+=draw(val(seller,'address'),L,y,wide,8,false,muted,'center');
-  y+=draw(['USCC: '+(val(seller,'uscc')||'—'),val(seller,'phone'),val(seller,'email'),branded?'sourcing.center':''].filter(Boolean).join('  |  '),L,y,wide,8,false,muted,'center')+4;
+  y+=draw('Company Registration No. / 统一社会信用代码: '+(val(seller,'uscc')||'—'),L,y,wide,9,true,muted,'center');
+  y+=draw([val(seller,'phone'),val(seller,'email')].filter(Boolean).join('  |  '),L,y,wide,8,false,muted,'center')+4;
   rule(y);y+=4;
   y+=draw(kind.toUpperCase()+' / '+names[kind],L,y,wide,15,true,navy,'center')+1;
   if(sample||missing.length||forceDraft){const status=sample?'SAMPLE ONLY / 仅供演示 — NOT VALID FOR TRADE':missing.length?'DRAFT / 草稿 — INCOMPLETE':'DRAFT / 草稿 — NOT ISSUED';rect(L,y,wide,8,'#fff1f2');draw(status,L+2,y+1.3,wide-4,9,true,accent,'center');y+=10;}
@@ -126,7 +127,7 @@ export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKi
   if(val(deal,'notes')){section('REMARKS / 备注');note(val(deal,'notes'),8.5,ink);y+=3;}
   ensure(23);rule(y);y+=3;note(kind==='Quotation'?'Quotation only; not an invoice or proof of payment.':kind==='Proforma Invoice'?'Proforma invoice; not proof of payment.':service?'Service invoice; retain the supporting agreement and payment records.':'Commercial supporting document; reconcile with actual goods and customs declarations.');note('Not an official Chinese VAT fapiao / 非增值税发票。');if(missing.length)note('Draft — missing: '+missing.join('; '),7.5,accent);
   ensure(12);y+=5;pdf.setDrawColor(...rgb(border));pdf.line(117,y,R,y);draw('Authorized signature & company seal / 授权签字及公司盖章',117,y+2,79,7.5,false,muted,'center');
-  for(let p=1;p<=pdf.getNumberOfPages();p++){pdf.setPage(p);pdf.setFillColor(...rgb(navy));pdf.rect(0,285,W,12,'F');draw(sample?'SAMPLE ONLY / 仅供演示':(branded?'sourcing.center':val(seller,'name')),L,288,130,8,true,'#ffffff');draw(ref+'  |  '+p+'/'+pdf.getNumberOfPages(),145,288,51,8,false,'#ffffff','right');}
+  for(let p=1;p<=pdf.getNumberOfPages();p++){pdf.setPage(p);pdf.setFillColor(...rgb(navy));pdf.rect(0,285,W,12,'F');draw(sample?'SAMPLE ONLY / 仅供演示':val(seller,'name'),L,288,130,8,true,'#ffffff');draw(ref+'  |  '+p+'/'+pdf.getNumberOfPages(),145,288,51,8,false,'#ffffff','right');}
   pdf.save(ref.replace(/[^a-zA-Z0-9_-]/g,'-')+'.pdf');
 }
 
@@ -150,6 +151,7 @@ export async function downloadTradeReport(title:string,ref:string,sections:{titl
   pdf.save(ref.replace(/[^a-zA-Z0-9_-]/g,'-')+'.pdf');
 }
 export async function downloadExportPaymentStatement(deal:Row,seller:Row,entries:Row[]) {
+  seller=module2CompanyHeader(seller);
   const reference=val(deal,'number');
   const receipts=entries.filter(e=>['self_export','entrusted_export'].includes(val(e,'category'))&&(e.dealId===deal.id||[reference+' deposit',reference+' remaining payment received'].includes(val(e,'description'))));
   const currency=val(deal,'currency');
@@ -157,7 +159,7 @@ export async function downloadExportPaymentStatement(deal:Row,seller:Row,entries
   const paid=receipts.filter(e=>e.currency===currency).reduce((sum,e)=>sum+n(e,'amount'),0);
   const other=receipts.filter(e=>e.currency!==currency);
   await downloadTradeReport((/SAMPLE/i.test(val(seller,'name'))?'SAMPLE — ':'')+'Payment Statement / 收款对账单',reference+'-PS',[
-    {title:'Parties / 双方',lines:[val(seller,'name'),val(seller,'address'),'Buyer: '+val(deal,'customer'),val(deal,'customerAddress')]},
+    {title:'Parties / 双方',lines:[val(seller,'name'),val(seller,'chineseName'),val(seller,'address'),'Company Registration No. / 统一社会信用代码: '+(val(seller,'uscc')||'—'),'Buyer: '+val(deal,'customer'),val(deal,'customerAddress')]},
     {title:'Recorded receipts / 收款记录',lines:receipts.length?receipts.map(e=>val(e,'date')+' | '+val(e,'currency')+' '+amt(n(e,'amount'))+' | '+val(e,'description')):['No recorded payments']},
     {title:'Invoice balance / 欠款',lines:['Invoice value: '+currency+' '+amt(total),'Recorded in invoice currency: '+currency+' '+amt(paid),'Estimated balance: '+currency+' '+amt(total-paid),...(other.length?['Payments in other currencies require reconciliation; balance excludes them.']:[]),'Internal statement based on recorded receipts. Not a bank receipt or statutory tax invoice.']}
   ]);

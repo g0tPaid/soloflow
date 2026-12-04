@@ -8,6 +8,7 @@ import {
   exportCurrentDocumentKinds,
   exporterQuoteMatches,
   exporterLatestQuote,
+  module2CompanyHeader,
 } from "./exporter";
 
 const order = exporterOrderSchema.parse({
@@ -134,5 +135,15 @@ describe("quotation conversion terms", () => {
   });
   it("only uses the most recent quotation revision", () => {
     expect(exporterLatestQuote([{id:"1",kind:"QUOTE",createdAt:"2026-12-01"},{id:"2",kind:"QUOTE",createdAt:"2026-12-02"},{id:"3",kind:"PI",createdAt:"2026-12-03"}])?.id).toBe("2");
+  });
+});
+
+describe("Module 2 legal company header", () => {
+  it("corrects the known company identity without altering payment details", () => {
+    const seller = {name:"Xiamen Ajmal Seven Color Trading Co., Ltd.",chineseName:"",address:"Old address",bankAccount:"example",uscc:"example"};
+    expect(module2CompanyHeader(seller)).toEqual({...seller,name:"Xiamen Ajmal Seven Color Trading Co., Ltd.",chineseName:"厦门安杰七彩贸易有限公司",address:"厦门市湖里区昌宾路79号"});
+    expect(module2CompanyHeader({...seller,name:seller.name+" — SAMPLE"}).name).toContain("SAMPLE");
+    const other = {...seller,name:"Other Exporter"};
+    expect(module2CompanyHeader(other)).toEqual(other);
   });
 });
