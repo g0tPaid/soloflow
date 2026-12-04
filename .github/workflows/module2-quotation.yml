@@ -1,0 +1,30 @@
+name: Module 2 quotation and progression checks
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'apps/api/src/export-accounting/**'
+      - 'apps/web/src/app/export-accounting/**'
+      - 'packages/shared/src/exporter*'
+      - '.github/workflows/module2-quotation.yml'
+permissions:
+  contents: read
+jobs:
+  exporter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @flowbooks/database generate
+      - run: pnpm --filter @flowbooks/database build
+      - run: pnpm --filter @flowbooks/shared build
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand export-accounting
+      - run: pnpm --filter @flowbooks/api lint
+      - run: pnpm --filter @flowbooks/shared exec vitest run src/exporter.test.ts
+      - run: pnpm --filter @flowbooks/web exec vitest run src/app/export-accounting
+      - run: pnpm --filter @flowbooks/web exec tsc --noEmit
