@@ -12,6 +12,8 @@ export function goodsTotal(deal:Row){return n(deal,'qty')*n(deal,'unitPrice')+ex
 export function purchaseTotal(deal:Row){return n(deal,'qty')*n(deal,'unitCost')+extraItems(deal).reduce((s,i)=>s+i.qty*i.unitCost,0);}
 export function requiredDocumentFields(deal: Row, seller: Row, kind:DocumentKind):string[] {
   const missing:string[] = [];
+  const service=deal.transactionType==='SERVICE';
+  if(service&&kind==='Packing List')return ['Packing lists are not applicable to services'];
   for(const [r,k,label] of [[seller,'name','Exporter legal name'],[seller,'address','Exporter address'],[seller,'uscc','Exporter USCC'],[deal,'customer','Buyer name'],[deal,'customerAddress','Buyer address'],[deal,'customerCountry','Buyer country'],[deal,'product','Product description'],[deal,'unit','Unit'],[deal,'date','Invoice date']] as const) if(!val(r,k).trim())missing.push(label);
   if(val(seller,'uscc').trim()&&!/^[0-9A-Z]{18}$/.test(val(seller,'uscc').trim().toUpperCase()))missing.push('Valid 18-character exporter USCC');
   if(!val(deal,'number').trim())missing.push('Document reference');
@@ -20,15 +22,15 @@ export function requiredDocumentFields(deal: Row, seller: Row, kind:DocumentKind
   if(kind!=='Packing List'&&!/^[A-Z]{3}$/.test(val(deal,'currency')))missing.push('ISO currency code');
   if(kind!=='Packing List'&&['unitPrice','freightCharge','insuranceCharge','otherCharge'].some(k=>!Number.isFinite(n(deal,k))||n(deal,k)<0))missing.push('Non-negative price and charges');
   if(kind!=='Packing List' && n(deal,'unitPrice')<=0)missing.push('Positive unit price');
-  if(kind==='Commercial Invoice')for(const [k,label] of [['hsCode','HS code'],['origin','Origin'],['incoterm','Incoterm and named place'],['contractNo','Contract reference'],['portLoading','Port of loading'],['portDestination','Destination'],['paymentTerms','Payment terms']] as const)if(!val(deal,k).trim())missing.push(label);
+  if(kind==='Commercial Invoice'&&!service)for(const [k,label] of [['hsCode','HS code'],['origin','Origin'],['incoterm','Incoterm and named place'],['contractNo','Contract reference'],['portLoading','Port of loading'],['portDestination','Destination'],['paymentTerms','Payment terms']] as const)if(!val(deal,k).trim())missing.push(label);
   if(kind!=='Packing List'){
     if(!val(deal,'paymentTerms').trim())missing.push('Payment terms');
     const term=val(deal,'incoterm').trim();
-    if(!/^(EXW|FCA|CPT|CIP|DAP|DPU|DDP|FAS|FOB|CFR|CIF)\s+\S/i.test(term))missing.push('Incoterms 2020 rule and agreed named place');
-    if(/^(FAS|FOB|CFR|CIF)\b/i.test(term)&&/air|rail|road|courier|空运|铁路|公路|快递/i.test(val(deal,'transportMethod')))missing.push('Use a transport-appropriate Incoterm (sea rules are sea/inland waterway only)');
+    if(!service&&!/^(EXW|FCA|CPT|CIP|DAP|DPU|DDP|FAS|FOB|CFR|CIF)\s+\S/i.test(term))missing.push('Incoterms 2020 rule and agreed named place');
+    if(!service&&/^(FAS|FOB|CFR|CIF)\b/i.test(term)&&/air|rail|road|courier|空运|铁路|公路|快递/i.test(val(deal,'transportMethod')))missing.push('Use a transport-appropriate Incoterm (sea rules are sea/inland waterway only)');
   }
   if(kind==='Packing List' && (n(deal,'cartons')<=0||n(deal,'grossWeight')<=0||n(deal,'netWeight')<0||n(deal,'grossWeight')<n(deal,'netWeight')))missing.push('Valid packaging and gross/net weights');
-  extraItems(deal).forEach((i,index)=>{if(!i.description.trim()||!i.unit.trim()||i.qty<=0||(kind!=='Packing List'&&i.unitPrice<=0)||(kind==='Commercial Invoice'&&(!i.hsCode.trim()||!i.origin.trim())))missing.push(`Complete additional item ${index+2}`);});
+  extraItems(deal).forEach((i,index)=>{if(!i.description.trim()||!i.unit.trim()||i.qty<=0||(kind!=='Packing List'&&i.unitPrice<=0)||(kind==='Commercial Invoice'&&!service&&(!i.hsCode.trim()||!i.origin.trim())))missing.push(`Complete additional item ${index+2}`);});
   return missing;
 }
 export function amountInWords(amount:number,currency:string):string {
@@ -40,6 +42,8 @@ export function amountInWords(amount:number,currency:string):string {
   return (currency+' '+say(whole)+(minor?' and '+String(minor).padStart(2,'0')+'/100':'')+' only').toUpperCase();
 }
 export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKind,forceDraft=false) {
+  const service=deal.transactionType==='SERVICE';
+  if(service&&kind==='Packing List')throw new Error('Packing lists are not applicable to services');
   const missing=requiredDocumentFields(deal,seller,kind),packing=kind==='Packing List';
   const pdf=new jsPDF({format:'a4',unit:'mm',compress:true});
   const prefix=kind==='Quotation'?'QT':kind==='Proforma Invoice'?'PI':kind==='Commercial Invoice'?'CI':'PL';
@@ -89,14 +93,15 @@ export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKi
     ensure(h+3);card(a.heading,a.lines,L,y,w,h);card(b.heading,b.lines,L+w+4,y,w,h);y+=h+3;
   };
   boxPair({heading:'BUYER / 购买方',lines:[val(deal,'customer'),val(deal,'customerAddress'),[val(deal,'customerCountry'),val(deal,'customerTaxId')?'Tax ID: '+val(deal,'customerTaxId'):''].filter(Boolean).join(' | '),[val(deal,'customerContact'),val(deal,'customerPhone'),val(deal,'customerEmail')].filter(Boolean).join(' | ')].filter(Boolean)},{heading:'DOCUMENT DETAILS / 单据资料',lines:['No. / 编号: '+ref,'Date / 日期: '+date,'Contract / 合同: '+(val(deal,'contractNo')||'—'),'Currency / 币种: '+(val(deal,'currency')||'—'),...(val(deal,'validUntil')&&(kind==='Proforma Invoice'||kind==='Quotation')?['Valid until / 有效期: '+val(deal,'validUntil')]:[])]});
-  boxPair({heading:'CONSIGNEE / 收货人',lines:[val(deal,'consigneeName')||val(deal,'customer'),val(deal,'consigneeAddress')||val(deal,'customerAddress'),val(deal,'consigneeContact'),val(deal,'notifyParty')?'Notify party / 通知方: '+val(deal,'notifyParty'):''].filter(Boolean)},{heading:'TRADE TERMS / 贸易条款',lines:['Incoterms® 2020: '+(val(deal,'incoterm')||'—'),'Payment / 付款: '+(val(deal,'paymentTerms')||'—'),'Loading / 装运港: '+(val(deal,'portLoading')||'—'),'Destination / 目的港: '+(val(deal,'portDestination')||'—'),val(deal,'finalDestination')?'Final destination / 最终目的地: '+val(deal,'finalDestination'):''].filter(Boolean)});
+  if(service){section('PAYMENT TERMS / 付款条件');note(val(deal,'paymentTerms')||'—');if(val(deal,'sourceQuoteNumber'))note('Quotation: '+val(deal,'sourceQuoteNumber'));y+=3;}
+  else boxPair({heading:'CONSIGNEE / 收货人',lines:[val(deal,'consigneeName')||val(deal,'customer'),val(deal,'consigneeAddress')||val(deal,'customerAddress'),val(deal,'consigneeContact'),val(deal,'notifyParty')?'Notify party / 通知方: '+val(deal,'notifyParty'):''].filter(Boolean)},{heading:'TRADE TERMS / 贸易条款',lines:['Incoterms® 2020: '+(val(deal,'incoterm')||'—'),'Payment / 付款: '+(val(deal,'paymentTerms')||'—'),'Loading / 装运港: '+(val(deal,'portLoading')||'—'),'Destination / 目的港: '+(val(deal,'portDestination')||'—'),val(deal,'finalDestination')?'Final destination / 最终目的地: '+val(deal,'finalDestination'):''].filter(Boolean)});
   const rows=[{id:'main',description:val(deal,'product'),model:val(deal,'model'),hsCode:val(deal,'hsCode'),origin:val(deal,'origin'),unit:val(deal,'unit'),qty:n(deal,'qty'),unitPrice:n(deal,'unitPrice')},...extraItems(deal)];
   const widths=packing?[10,106,36,30]:[10,82,25,28,37];const xs=widths.map((_,i)=>L+widths.slice(0,i).reduce((a,b)=>a+b,0));
-  const headers=packing?['#','DESCRIPTION / 品名','QTY / 数量','UNIT / 单位']:['#','DESCRIPTION & HS / 品名及编码','QTY / 数量','UNIT PRICE / 单价','AMOUNT / 金额'];
+  const headers=packing?['#','DESCRIPTION / 品名','QTY / 数量','UNIT / 单位']:['#',service?'SERVICE DESCRIPTION / 服务描述':'DESCRIPTION & HS / 品名及编码','QTY / 数量','UNIT PRICE / 单价','AMOUNT / 金额'];
   const tableHead=()=>{ensure(12);rect(L,y,wide,10,navy);headers.forEach((h,i)=>draw(h,xs[i]+2,y+1.8,widths[i]-4,7,true,'#ffffff',i>1?'right':'left'));y+=10;};
-  section('GOODS DETAILS / 商品明细');tableHead();
+  section(service?'SERVICE DETAILS / 服务明细':'GOODS DETAILS / 商品明细');tableHead();
   rows.forEach((r,index)=>{
-    const primary=r.description||'—',detail=[r.model?'Model / 规格: '+r.model:'',r.hsCode?'HS: '+r.hsCode:'',r.origin?'Origin / 原产地: '+r.origin:''].filter(Boolean).join('  |  ');
+    const primary=r.description||'—',detail=service?'':[r.model?'Model / 规格: '+r.model:'',r.hsCode?'HS: '+r.hsCode:'',r.origin?'Origin / 原产地: '+r.origin:''].filter(Boolean).join('  |  ');
     const primaryLines=wrap(primary,widths[1]-5,9,true),detailLines=detail?wrap(detail,widths[1]-5,7.5):[];
     const height=Math.max(12,primaryLines.length*lh(9)+detailLines.length*lh(7.5)+4);
     if(y+height>274){page();tableHead();}
@@ -109,17 +114,17 @@ export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKi
   y+=4;
   if(!packing){
     const currency=val(deal,'currency'),goods=goodsTotal(deal),total=goods+n(deal,'freightCharge')+n(deal,'insuranceCharge')+n(deal,'otherCharge');
-    const items=[['Goods subtotal / 货物小计',goods],['Freight / 运费',n(deal,'freightCharge')],['Insurance / 保险费',n(deal,'insuranceCharge')],['Other charges / 其他费用',n(deal,'otherCharge')]] as const;
+    const items=[[service?'Services subtotal / 服务小计':'Goods subtotal / 货物小计',goods],['Freight / 运费',n(deal,'freightCharge')],['Insurance / 保险费',n(deal,'insuranceCharge')],['Other charges / 其他费用',n(deal,'otherCharge')]] as const;
     ensure(20+items.filter(([,value],index)=>index===0||value!==0).length*lh(8));for(const [label,value] of items.filter(([,value],index)=>index===0||value!==0)){draw(label,L+72,y,65,8,false,muted);draw(currency+' '+amt(value),L+138,y,44,8,true,ink,'right');y+=lh(8);}
     rect(L+72,y,110,11,navy);draw('TOTAL / 合计',L+76,y+3,48,9,true,'#ffffff');draw(currency+' '+amt(total),L+125,y+2.5,53,12,true,'#ffffff','right');y+=14;
     note('AMOUNT IN WORDS / 金额大写: '+amountInWords(total,currency),8.5,ink);y+=3;
   }
-  section('SHIPMENT & PACKING / 运输及装箱');
+  if(!service){section('SHIPMENT & PACKING / 运输及装箱');
   const logistics=[['Shipping marks / 唛头',val(deal,'shippingMarks')],['Package count / 包装件数',String(n(deal,'cartons'))+' '+val(deal,'packageType')],['Net / gross weight / 净重及毛重',n(deal,'netWeight')+' / '+n(deal,'grossWeight')+' kg'],['Volume / 体积',n(deal,'cbm')+' m³'],['Dimensions / 尺寸',val(deal,'dimensions')],['Transport / 运输方式',val(deal,'transportMethod')],['B/L or AWB / 提单或运单号',val(deal,'tracking')],['Vessel / flight / 船名航次',val(deal,'vesselFlight')],['Shipment date / 发货日期',val(deal,'shipmentDate')]].filter(([,v])=>v&&v!=='0 ');
-  for(let i=0;i<logistics.length;i+=2){const a=logistics[i],b=logistics[i+1];const height=Math.max(wrap(a[0]+': '+a[1],88,8).length,b?wrap(b[0]+': '+b[1],88,8).length:0)*lh(8)+2;ensure(height);draw(a[0]+': '+a[1],L,y,88,8,false,ink);if(b)draw(b[0]+': '+b[1],L+94,y,88,8,false,ink);y+=height;}y+=3;
+  for(let i=0;i<logistics.length;i+=2){const a=logistics[i],b=logistics[i+1];const height=Math.max(wrap(a[0]+': '+a[1],88,8).length,b?wrap(b[0]+': '+b[1],88,8).length:0)*lh(8)+2;ensure(height);draw(a[0]+': '+a[1],L,y,88,8,false,ink);if(b)draw(b[0]+': '+b[1],L+94,y,88,8,false,ink);y+=height;}y+=3;}
   if(!packing){section('BENEFICIARY BANK DETAILS / 收款银行资料');for(const text of [val(deal,'bankInfo'),val(seller,'bankName')?'Bank / 银行: '+val(seller,'bankName'):'',val(seller,'bankAccount')?'Account / 账号: '+val(seller,'bankAccount'):'',val(seller,'bankBranch')?'Branch / 支行: '+val(seller,'bankBranch'):'',val(seller,'swift')?'SWIFT: '+val(seller,'swift'):''].filter(Boolean))note(text,8.5,ink);y+=3;}
   if(val(deal,'notes')){section('REMARKS / 备注');note(val(deal,'notes'),8.5,ink);y+=3;}
-  ensure(23);rule(y);y+=3;note(kind==='Quotation'?'Quotation only; not an invoice or proof of payment.':kind==='Proforma Invoice'?'Proforma invoice; not proof of payment.':'Commercial supporting document; reconcile with actual goods and customs declarations.');note('Not an official Chinese VAT fapiao / 非增值税发票。');if(missing.length)note('Draft — missing: '+missing.join('; '),7.5,accent);
+  ensure(23);rule(y);y+=3;note(kind==='Quotation'?'Quotation only; not an invoice or proof of payment.':kind==='Proforma Invoice'?'Proforma invoice; not proof of payment.':service?'Service invoice; retain the supporting agreement and payment records.':'Commercial supporting document; reconcile with actual goods and customs declarations.');note('Not an official Chinese VAT fapiao / 非增值税发票。');if(missing.length)note('Draft — missing: '+missing.join('; '),7.5,accent);
   ensure(12);y+=5;pdf.setDrawColor(...rgb(border));pdf.line(117,y,R,y);draw('Authorized signature & company seal / 授权签字及公司盖章',117,y+2,79,7.5,false,muted,'center');
   for(let p=1;p<=pdf.getNumberOfPages();p++){pdf.setPage(p);pdf.setFillColor(...rgb(navy));pdf.rect(0,285,W,12,'F');draw(sample?'SAMPLE ONLY / 仅供演示':(branded?'sourcing.center':val(seller,'name')),L,288,130,8,true,'#ffffff');draw(ref+'  |  '+p+'/'+pdf.getNumberOfPages(),145,288,51,8,false,'#ffffff','right');}
   pdf.save(ref.replace(/[^a-zA-Z0-9_-]/g,'-')+'.pdf');

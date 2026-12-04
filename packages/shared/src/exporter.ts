@@ -381,5 +381,5 @@ export function module2QuoteSignature(row: Record<string, unknown>): string {
   const numberKeys = ["qty","unitPrice","freightCharge","insuranceCharge","otherCharge"];
   let items: Record<string, unknown>[] = [];
   try { const parsed = JSON.parse(String(row.extraItems || "[]")); if (Array.isArray(parsed)) items = parsed; } catch { /* workspace validation rejects malformed items */ }
-  return JSON.stringify([textKeys.map(k=>String(row[k]??"")),numberKeys.map(k=>Number(row[k]||0)),items.map(i=>[String(i.description??""),String(i.model??""),String(i.unit??""),Number(i.qty||0),Number(i.unitPrice||0)])]);
+  return JSON.stringify([row.transactionType === 'SERVICE' ? 'SERVICE' : 'GOODS',textKeys.map(k=>String(row[k]??"")),numberKeys.map(k=>Number(row[k]||0)),items.map(i=>[String(i.description??""),String(i.model??""),String(i.unit??""),Number(i.qty||0),Number(i.unitPrice||0)])]);
 }
