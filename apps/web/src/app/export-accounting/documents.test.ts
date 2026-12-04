@@ -15,3 +15,11 @@ describe('trade document layout data',()=>{
     expect(requiredDocumentFields({...base,incoterm:'FCA Xiamen'},seller,'Quotation')).toEqual([]);
   });
 });
+
+it('validates service invoices without Incoterms, ports, HS codes or packing',()=>{
+  const seller={name:'Company',address:'Xiamen',uscc:'91350200MAE8W9E67A'};
+  const service={id:'service',transactionType:'SERVICE',number:'M2-SERVICE',date:'2026-12-04',customer:'Buyer',customerAddress:'Dubai',customerCountry:'UAE',product:'Consultation',unit:'service',qty:1,unitPrice:200,currency:'USD',paymentTerms:'Advance'};
+  for(const kind of ['Quotation','Proforma Invoice','Commercial Invoice'] as const)expect(requiredDocumentFields(service,seller,kind)).toEqual([]);
+  expect(requiredDocumentFields(service,seller,'Packing List')).toContain('Packing lists are not applicable to services');
+  expect(requiredDocumentFields({...service,unitPrice:0},seller,'Quotation')).toContain('Positive unit price');
+});
