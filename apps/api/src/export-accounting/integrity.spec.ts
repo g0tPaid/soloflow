@@ -22,3 +22,28 @@ describe('Module 2 transaction integrity',()=>{
     expect(()=>validateTradeChange({...workspace,deals:[{...deal,complete:true}]},{...workspace,deals:[{...deal,complete:true,unitPrice:120}]},'OWNER')).toThrow('locked');
   });
 });
+
+describe('Module 2 quotation workflow',()=>{
+  const draft={...deal,step:2,quoteFlow:true,unitCost:0,piSent:false,buyerAccepted:false,invoiceAccepted:false};
+  const base={...workspace,deals:[draft]};
+  it('requires approval of an unchanged quotation and prevents duplicate conversion',()=>{
+    const quote=createTradeDocument(base,draft.id,'Quotation','owner');
+    const quoted={...base,documents:[quote]};
+    expect(quote.number).toBe('M2-QT-000001');
+    expect(()=>createTradeDocument(quoted,draft.id,'Proforma Invoice','owner')).toThrow('approval');
+    const approved={...draft,buyerAccepted:true,quoteApprovalId:quote.id,quoteApprovalReference:'WhatsApp acceptance'};
+    const ready={...quoted,deals:[approved]};
+    expect(()=>createTradeDocument({...ready,deals:[{...approved,unitPrice:101}]},draft.id,'Proforma Invoice','owner')).toThrow('approval');
+    const pi=createTradeDocument(ready,draft.id,'Proforma Invoice','owner');
+    expect(pi.deal).toMatchObject({customer:draft.customer,product:draft.product,qty:draft.qty,unitPrice:draft.unitPrice,currency:draft.currency,sourceQuoteNumber:quote.number});
+    const converted={...ready,documents:[quote,pi]};
+    expect(()=>createTradeDocument(converted,draft.id,'Proforma Invoice','owner')).toThrow('already been converted');
+    const sent={...approved,piSent:true,step:3};
+    const paying={...converted,deals:[sent]};
+    expect(()=>validateTradeChange(converted,paying,'OWNER')).not.toThrow();
+    expect(()=>createTradeDocument(paying,draft.id,'Commercial Invoice','owner')).toThrow('full customer payment');
+    const fullyPaid={...paying,entries:[{...payment,amount:100}]};
+    expect(()=>validateTradeChange(paying,fullyPaid,'OWNER')).not.toThrow();
+    expect(createTradeDocument(fullyPaid,draft.id,'Commercial Invoice','owner').kind).toBe('Commercial Invoice');
+  });
+});
