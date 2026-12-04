@@ -1,8 +1,8 @@
 import { jsPDF } from 'jspdf';
 
 type Row = Record<string, string | number | boolean>;
-export type DocumentKind = 'Proforma Invoice' | 'Commercial Invoice' | 'Packing List';
-const names: Record<DocumentKind, string> = {'Proforma Invoice':'形式发票', 'Commercial Invoice':'商业发票', 'Packing List':'装箱单'};
+export type DocumentKind = 'Quotation' | 'Proforma Invoice' | 'Commercial Invoice' | 'Packing List';
+const names: Record<DocumentKind, string> = {'Quotation':'报价单','Proforma Invoice':'形式发票', 'Commercial Invoice':'商业发票', 'Packing List':'装箱单'};
 const val = (r: Row, k: string) => String(r[k] ?? '');
 const n = (r: Row, k: string) => Number(r[k] || 0);
 const amt = (amount:number) => amount.toFixed(2);
@@ -21,7 +21,8 @@ export function requiredDocumentFields(deal: Row, seller: Row, kind:DocumentKind
   if(kind!=='Packing List'&&['unitPrice','freightCharge','insuranceCharge','otherCharge'].some(k=>!Number.isFinite(n(deal,k))||n(deal,k)<0))missing.push('Non-negative price and charges');
   if(kind!=='Packing List' && n(deal,'unitPrice')<=0)missing.push('Positive unit price');
   if(kind==='Commercial Invoice')for(const [k,label] of [['hsCode','HS code'],['origin','Origin'],['incoterm','Incoterm and named place'],['contractNo','Contract reference'],['portLoading','Port of loading'],['portDestination','Destination'],['paymentTerms','Payment terms']] as const)if(!val(deal,k).trim())missing.push(label);
-  if(kind==='Commercial Invoice'||kind==='Proforma Invoice'){
+  if(kind!=='Packing List'){
+    if(!val(deal,'paymentTerms').trim())missing.push('Payment terms');
     const term=val(deal,'incoterm').trim();
     if(!/^(EXW|FCA|CPT|CIP|DAP|DPU|DDP|FAS|FOB|CFR|CIF)\s+\S/i.test(term))missing.push('Incoterms 2020 rule and agreed named place');
     if(/^(FAS|FOB|CFR|CIF)\b/i.test(term)&&/air|rail|road|courier|空运|铁路|公路|快递/i.test(val(deal,'transportMethod')))missing.push('Use a transport-appropriate Incoterm (sea rules are sea/inland waterway only)');
@@ -41,9 +42,9 @@ export function amountInWords(amount:number,currency:string):string {
 export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKind,forceDraft=false) {
   const missing=requiredDocumentFields(deal,seller,kind),packing=kind==='Packing List';
   const pdf=new jsPDF({format:'a4',unit:'mm',compress:true});
-  const prefix=kind==='Proforma Invoice'?'PI':kind==='Commercial Invoice'?'CI':'PL';
-  const ref=val(deal,kind==='Proforma Invoice'?'piNumber':kind==='Commercial Invoice'?'ciNumber':'plNumber')||val(deal,'number')+'-'+prefix;
-  const date=val(deal,kind==='Proforma Invoice'?'piDate':kind==='Commercial Invoice'?'ciDate':'plDate')||val(deal,'date');
+  const prefix=kind==='Quotation'?'QT':kind==='Proforma Invoice'?'PI':kind==='Commercial Invoice'?'CI':'PL';
+  const ref=val(deal,kind==='Quotation'?'qtNumber':kind==='Proforma Invoice'?'piNumber':kind==='Commercial Invoice'?'ciNumber':'plNumber')||val(deal,'number')+'-'+prefix;
+  const date=val(deal,kind==='Quotation'?'qtDate':kind==='Proforma Invoice'?'piDate':kind==='Commercial Invoice'?'ciDate':'plDate')||val(deal,'date');
   const sample=/SAMPLE/i.test(val(deal,'number'))||/SAMPLE/i.test(val(seller,'name'));
   const canvas=document.createElement('canvas');const ctx=canvas.getContext('2d');
   if(!ctx)throw new Error('PDF rendering is unavailable');
@@ -87,7 +88,7 @@ export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKi
     if(h>205){section(a.heading);a.lines.forEach(x=>note(x,8.5,ink));section(b.heading);b.lines.forEach(x=>note(x,8.5,ink));y+=3;return;}
     ensure(h+3);card(a.heading,a.lines,L,y,w,h);card(b.heading,b.lines,L+w+4,y,w,h);y+=h+3;
   };
-  boxPair({heading:'BUYER / 购买方',lines:[val(deal,'customer'),val(deal,'customerAddress'),[val(deal,'customerCountry'),val(deal,'customerTaxId')?'Tax ID: '+val(deal,'customerTaxId'):''].filter(Boolean).join(' | '),[val(deal,'customerContact'),val(deal,'customerPhone'),val(deal,'customerEmail')].filter(Boolean).join(' | ')].filter(Boolean)},{heading:'DOCUMENT DETAILS / 单据资料',lines:['No. / 编号: '+ref,'Date / 日期: '+date,'Contract / 合同: '+(val(deal,'contractNo')||'—'),'Currency / 币种: '+(val(deal,'currency')||'—'),...(val(deal,'validUntil')&&kind==='Proforma Invoice'?['Valid until / 有效期: '+val(deal,'validUntil')]:[])]});
+  boxPair({heading:'BUYER / 购买方',lines:[val(deal,'customer'),val(deal,'customerAddress'),[val(deal,'customerCountry'),val(deal,'customerTaxId')?'Tax ID: '+val(deal,'customerTaxId'):''].filter(Boolean).join(' | '),[val(deal,'customerContact'),val(deal,'customerPhone'),val(deal,'customerEmail')].filter(Boolean).join(' | ')].filter(Boolean)},{heading:'DOCUMENT DETAILS / 单据资料',lines:['No. / 编号: '+ref,'Date / 日期: '+date,'Contract / 合同: '+(val(deal,'contractNo')||'—'),'Currency / 币种: '+(val(deal,'currency')||'—'),...(val(deal,'validUntil')&&(kind==='Proforma Invoice'||kind==='Quotation')?['Valid until / 有效期: '+val(deal,'validUntil')]:[])]});
   boxPair({heading:'CONSIGNEE / 收货人',lines:[val(deal,'consigneeName')||val(deal,'customer'),val(deal,'consigneeAddress')||val(deal,'customerAddress'),val(deal,'consigneeContact'),val(deal,'notifyParty')?'Notify party / 通知方: '+val(deal,'notifyParty'):''].filter(Boolean)},{heading:'TRADE TERMS / 贸易条款',lines:['Incoterms® 2020: '+(val(deal,'incoterm')||'—'),'Payment / 付款: '+(val(deal,'paymentTerms')||'—'),'Loading / 装运港: '+(val(deal,'portLoading')||'—'),'Destination / 目的港: '+(val(deal,'portDestination')||'—'),val(deal,'finalDestination')?'Final destination / 最终目的地: '+val(deal,'finalDestination'):''].filter(Boolean)});
   const rows=[{id:'main',description:val(deal,'product'),model:val(deal,'model'),hsCode:val(deal,'hsCode'),origin:val(deal,'origin'),unit:val(deal,'unit'),qty:n(deal,'qty'),unitPrice:n(deal,'unitPrice')},...extraItems(deal)];
   const widths=packing?[10,106,36,30]:[10,82,25,28,37];const xs=widths.map((_,i)=>L+widths.slice(0,i).reduce((a,b)=>a+b,0));
@@ -118,7 +119,7 @@ export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKi
   for(let i=0;i<logistics.length;i+=2){const a=logistics[i],b=logistics[i+1];const height=Math.max(wrap(a[0]+': '+a[1],88,8).length,b?wrap(b[0]+': '+b[1],88,8).length:0)*lh(8)+2;ensure(height);draw(a[0]+': '+a[1],L,y,88,8,false,ink);if(b)draw(b[0]+': '+b[1],L+94,y,88,8,false,ink);y+=height;}y+=3;
   if(!packing){section('BENEFICIARY BANK DETAILS / 收款银行资料');for(const text of [val(deal,'bankInfo'),val(seller,'bankName')?'Bank / 银行: '+val(seller,'bankName'):'',val(seller,'bankAccount')?'Account / 账号: '+val(seller,'bankAccount'):'',val(seller,'bankBranch')?'Branch / 支行: '+val(seller,'bankBranch'):'',val(seller,'swift')?'SWIFT: '+val(seller,'swift'):''].filter(Boolean))note(text,8.5,ink);y+=3;}
   if(val(deal,'notes')){section('REMARKS / 备注');note(val(deal,'notes'),8.5,ink);y+=3;}
-  ensure(23);rule(y);y+=3;note(kind==='Proforma Invoice'?'Proforma quotation; not proof of payment.':'Commercial supporting document; reconcile with actual goods and customs declarations.');note('Not an official Chinese VAT fapiao / 非增值税发票。');if(missing.length)note('Draft — missing: '+missing.join('; '),7.5,accent);
+  ensure(23);rule(y);y+=3;note(kind==='Quotation'?'Quotation only; not an invoice or proof of payment.':kind==='Proforma Invoice'?'Proforma invoice; not proof of payment.':'Commercial supporting document; reconcile with actual goods and customs declarations.');note('Not an official Chinese VAT fapiao / 非增值税发票。');if(missing.length)note('Draft — missing: '+missing.join('; '),7.5,accent);
   ensure(12);y+=5;pdf.setDrawColor(...rgb(border));pdf.line(117,y,R,y);draw('Authorized signature & company seal / 授权签字及公司盖章',117,y+2,79,7.5,false,muted,'center');
   for(let p=1;p<=pdf.getNumberOfPages();p++){pdf.setPage(p);pdf.setFillColor(...rgb(navy));pdf.rect(0,285,W,12,'F');draw(sample?'SAMPLE ONLY / 仅供演示':(branded?'sourcing.center':val(seller,'name')),L,288,130,8,true,'#ffffff');draw(ref+'  |  '+p+'/'+pdf.getNumberOfPages(),145,288,51,8,false,'#ffffff','right');}
   pdf.save(ref.replace(/[^a-zA-Z0-9_-]/g,'-')+'.pdf');

@@ -374,3 +374,12 @@ export function exporterQuoteMatches(order: ExporterOrderData, customer: unknown
   const signature = exporterQuoteSignature(order, customer);
   return original.success && signature !== null && signature === exporterQuoteSignature(original.data, s?.customer);
 }
+
+/** Module 2 quotation commercial terms: stable across document numbers and operational changes. */
+export function module2QuoteSignature(row: Record<string, unknown>): string {
+  const textKeys = ["customer","customerAddress","customerCountry","customerTaxId","customerContact","customerPhone","customerEmail","product","model","unit","currency","incoterm","paymentTerms","validUntil","notes"];
+  const numberKeys = ["qty","unitPrice","freightCharge","insuranceCharge","otherCharge"];
+  let items: Record<string, unknown>[] = [];
+  try { const parsed = JSON.parse(String(row.extraItems || "[]")); if (Array.isArray(parsed)) items = parsed; } catch { /* workspace validation rejects malformed items */ }
+  return JSON.stringify([textKeys.map(k=>String(row[k]??"")),numberKeys.map(k=>Number(row[k]||0)),items.map(i=>[String(i.description??""),String(i.model??""),String(i.unit??""),Number(i.qty||0),Number(i.unitPrice||0)])]);
+}
