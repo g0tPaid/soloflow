@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
-import { module2QuoteSignature } from '@flowbooks/shared';
+import { module2QuoteSignature, module2CompanyHeader } from '@flowbooks/shared';
 
 type Row = Record<string, unknown>;
 export type TradeWorkspace = Record<string, unknown>;
@@ -104,5 +104,5 @@ export function createTradeDocument(workspace: TradeWorkspace, dealId: string, k
   const number = `M2-${code}-${String(count).padStart(6,'0')}`;
   const issuedAt = new Date().toISOString();
   const prefix = code.toLowerCase();
-  return {id:crypto.randomUUID(),dealId,kind,number,issuedAt,actorId,deal:{...deal,...(code==='PI'&&deal.quoteFlow===true?{sourceQuoteNumber:latestDoc(workspace,deal,'Quotation')?.number}:{}),[`${prefix}Number`]:number,[`${prefix}Date`]:issuedAt.slice(0,10)},seller:{...seller}};
+  return {id:crypto.randomUUID(),dealId,kind,number,issuedAt,actorId,deal:{...deal,...(code==='PI'&&deal.quoteFlow===true?{sourceQuoteNumber:latestDoc(workspace,deal,'Quotation')?.number}:{}),[`${prefix}Number`]:number,[`${prefix}Date`]:issuedAt.slice(0,10)},seller:module2CompanyHeader({...seller})};
 }
