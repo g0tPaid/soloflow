@@ -15,13 +15,23 @@ function validate(data: unknown) {
   const bad = () => { throw new BadRequestException('Invalid or oversized Module 2 workspace'); };
   if (!data || typeof data !== 'object' || Array.isArray(data)) return bad();
   const d = data as Record<string, unknown>;
-  const keys = ['entries','customers','suppliers','products','deals','imports','roadmap','gates','defaultRate','profile','documents'];
+  const keys = ['entries','customers','suppliers','products','deals','imports','roadmap','gates','defaultRate','profile','documents','banks'];
   if (Object.keys(d).some(k => !keys.includes(k)) || JSON.stringify(d).length > 2_000_000) return bad();
   const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1e12;
   const percentage = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
   const text = (v: unknown, max = 2000) => typeof v === 'string' && v.length <= max;
   if (!positive(d.defaultRate)) return bad();
   if (d.profile !== undefined && (!d.profile || typeof d.profile !== 'object' || Array.isArray(d.profile) || Object.keys(d.profile).length > 30 || Object.values(d.profile).some(v => !text(v)))) return bad();
+  if(d.banks!==undefined){
+    if(!Array.isArray(d.banks)||d.banks.length>100)return bad();
+    const ids=new Set<string>();
+    const bankKeys=['id','label','bankName','beneficiary','bankAccount','bankBranch','swift','bankAddress','currency'];
+    for(const bank of d.banks){
+      if(!bank||typeof bank!=='object'||Array.isArray(bank)||Object.keys(bank).some(k=>!bankKeys.includes(k))||Object.values(bank).some(v=>!text(v,500)))return bad();
+      if(!text(bank.id,80)||!bank.id||ids.has(bank.id)||!['label','bankName','beneficiary','bankAccount'].every(k=>text(bank[k],500)&&bank[k].trim())||!['','CNY','USD','EUR','GBP','AED','MULTI'].includes(bank.currency??''))return bad();
+      ids.add(bank.id);
+    }
+  }
   for (const k of ['entries','customers','suppliers','products','deals']) {
     const list = d[k];
     if (!Array.isArray(list) || list.length > 5000) return bad();
