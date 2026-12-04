@@ -8,8 +8,10 @@ describe('trade document layout data',()=>{
   });
   it('requires a named place and transport-appropriate Incoterm',()=>{
     const seller={name:'Sample',address:'Xiamen',uscc:'91350200MAE8W9E67A'};
-    const base={id:'sample',number:'SAMPLE-001',date:'2026-11-27',customer:'Sample buyer',customerAddress:'Dubai',customerCountry:'UAE',product:'Sample product',unit:'pcs',qty:10,unitPrice:20,currency:'USD'};
+    const base={id:'sample',number:'SAMPLE-001',date:'2026-11-27',customer:'Sample buyer',customerAddress:'Dubai',customerCountry:'UAE',product:'Sample product',unit:'pcs',qty:10,unitPrice:20,currency:'USD',paymentTerms:'Advance'};
     expect(requiredDocumentFields({...base,incoterm:'FOB Xiamen',transportMethod:'Air freight'},seller,'Proforma Invoice')).toContain('Use a transport-appropriate Incoterm (sea rules are sea/inland waterway only)');
     expect(requiredDocumentFields({...base,incoterm:'FCA Xiamen',transportMethod:'Air freight'},seller,'Proforma Invoice')).toEqual([]);
+    expect(requiredDocumentFields({...base,incoterm:'FCA Xiamen',paymentTerms:''},seller,'Quotation')).toContain('Payment terms');
+    expect(requiredDocumentFields({...base,incoterm:'FCA Xiamen'},seller,'Quotation')).toEqual([]);
   });
 });
