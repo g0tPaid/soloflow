@@ -17,7 +17,7 @@ export function invoiceCents(deal: Row) {
 const latestDoc = (w:TradeWorkspace, deal:Row, kind:string) => [...list(w,'documents')].reverse().find(d=>d.dealId===deal.id&&d.kind===kind);
 const approvedQuote = (w:TradeWorkspace, deal:Row) => {
   const q=latestDoc(w,deal,'Quotation');
-  return !!q && !!str(deal.quoteApprovalReference) && module2QuoteSignature(q.deal as Row)===module2QuoteSignature(deal);
+  return !!q && deal.quoteApprovalId===q.id && !!str(deal.quoteApprovalReference) && module2QuoteSignature(q.deal as Row)===module2QuoteSignature(deal);
 };
 const linked = (entry: Row, deal: Row) => entry.dealId === deal.id || [String(deal.number)+' deposit',String(deal.number)+' remaining payment received'].includes(String(entry.description));
 
@@ -53,7 +53,7 @@ export function validateTradeChange(previous: TradeWorkspace, next: TradeWorkspa
     if (paid.length && old && deal.currency !== old.currency) reject('Cannot change invoice currency after receiving customer payments.');
     if (paid.filter(e=>e.currency===deal.currency).reduce((sum,e)=>sum+money(e.amount),0)>total) reject('Customer receipts exceed the invoice total.');
     if (old?.purchaseLogged === true && (!isDeepStrictEqual([old.qty,old.unitCost,lines(old).map(l=>[l.id,l.qty,l.unitCost])],[deal.qty,deal.unitCost,lines(deal).map(l=>[l.id,l.qty,l.unitCost])]))) reject('Purchase quantity and cost are locked after posting supplier payment.');
-    if (deal.complete === true && (!deal.invoiceAccepted || !deal.piSent || !deal.buyerAccepted || !deal.invoiceSent || !deal.customsConfirmed || !deal.shipmentConfirmed || !str(deal.declaration) || !str(deal.tracking) || !deal.fxMatched || !str(deal.bankReference) || !str(deal.documentLocation) || !str(deal.taxTreatment) || ['Not reviewed','Pending'].includes(String(deal.taxTreatment)) || !deal.purchaseLogged || (Number(deal.portCost)>0&&!deal.freightLogged) || (Number(deal.refundReceived)>0&&!deal.refundLogged) || paid.some(e=>e.currency!==deal.currency) || paid.reduce((sum,e)=>sum+money(e.amount),0)!==total)) reject('Complete the required payment, customs, shipping and tax checks before closing.');
+    if (deal.complete === true && (!deal.invoiceAccepted || !deal.piSent || !deal.buyerAccepted || !deal.invoiceSent || !deal.customsConfirmed || !deal.shipmentConfirmed || !str(deal.declaration) || !str(deal.tracking) || !deal.fxMatched || !str(deal.bankReference) || !str(deal.documentLocation) || !str(deal.taxTreatment) || ['Not reviewed','Pending'].includes(String(deal.taxTreatment)) || ((Number(deal.qty||0)*Number(deal.unitCost||0)+lines(deal).reduce((sum,l)=>sum+Number(l.qty||0)*Number(l.unitCost||0),0))>0 && !deal.purchaseLogged) || (Number(deal.portCost)>0&&!deal.freightLogged) || (Number(deal.refundReceived)>0&&!deal.refundLogged) || paid.some(e=>e.currency!==deal.currency) || paid.reduce((sum,e)=>sum+money(e.amount),0)!==total)) reject('Complete the required payment, customs, shipping and tax checks before closing.');
   }
   for (const old of oldDeals) if (!newDeals.some(d=>d.id===old.id) && (old.complete || oldEntries.some(e=>linked(e,old)))) reject('An order with financial records cannot be removed.');
   for (const old of oldEntries) if (old.dealId && !isDeepStrictEqual(old,newEntries.find(e=>e.id===old.id))) reject('Posted order transactions are locked; contact the accountant to reconcile corrections.');
