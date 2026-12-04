@@ -377,7 +377,7 @@ export function exporterQuoteMatches(order: ExporterOrderData, customer: unknown
 
 /** Module 2 quotation commercial terms: stable across document numbers and operational changes. */
 export function module2QuoteSignature(row: Record<string, unknown>): string {
-  const textKeys = ["customer","customerAddress","customerCountry","customerTaxId","customerContact","customerPhone","customerEmail","product","model","unit","currency","incoterm","paymentTerms","validUntil","notes"];
+  const textKeys = ["customer","customerAddress","customerCountry","customerTaxId","customerContact","customerPhone","customerEmail","product","productDescription","model","unit","currency","incoterm","paymentTerms","validUntil","notes"];
   const numberKeys = ["qty","unitPrice","freightCharge","insuranceCharge","otherCharge"];
   let items: Record<string, unknown>[] = [];
   try { const parsed = JSON.parse(String(row.extraItems || "[]")); if (Array.isArray(parsed)) items = parsed; } catch { /* workspace validation rejects malformed items */ }
@@ -389,6 +389,8 @@ export const module2LegalIdentity = {
   name: "Xiamen Ajmal Seven Color Trading Co., Ltd.",
   chineseName: "厦门安杰七彩贸易有限公司",
   address: "厦门市湖里区昌宾路79号",
+  email: "info@sevencolortrading.com",
+  website: "www.sevencolortrading.com",
 } as const;
 export function module2CompanyHeader<T extends Record<string, unknown>>(seller: T): T {
   const name = String(seller.name ?? "");

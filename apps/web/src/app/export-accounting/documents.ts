@@ -82,7 +82,7 @@ export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKi
   if(val(seller,'chineseName'))y+=draw(val(seller,'chineseName'),L,y,wide,10,true,navy,'center');
   y+=draw(val(seller,'address'),L,y,wide,8,false,muted,'center');
   y+=draw('Company Registration No. / 统一社会信用代码: '+(val(seller,'uscc')||'—'),L,y,wide,9,true,muted,'center');
-  y+=draw([val(seller,'phone'),val(seller,'email')].filter(Boolean).join('  |  '),L,y,wide,8,false,muted,'center')+4;
+  y+=draw([val(seller,'phone'),val(seller,'email')?'Email: '+val(seller,'email'):'',val(seller,'website')?'Web: '+val(seller,'website'):''].filter(Boolean).join('  |  '),L,y,wide,8,false,muted,'center')+4;
   rule(y);y+=4;
   y+=draw(kind.toUpperCase()+' / '+names[kind],L,y,wide,15,true,navy,'center')+1;
   if(sample||missing.length||forceDraft){const status=sample?'SAMPLE ONLY / 仅供演示 — NOT VALID FOR TRADE':missing.length?'DRAFT / 草稿 — INCOMPLETE':'DRAFT / 草稿 — NOT ISSUED';rect(L,y,wide,8,'#fff1f2');draw(status,L+2,y+1.3,wide-4,9,true,accent,'center');y+=10;}
@@ -111,6 +111,18 @@ export async function downloadExportDocument(deal:Row,seller:Row,kind:DocumentKi
     let textY=y+2;for(const line of primaryLines){drawLine(line,xs[1]+2,textY,widths[1]-5,9,true,ink);textY+=lh(9);}for(const line of detailLines){drawLine(line,xs[1]+2,textY,widths[1]-5,7.5,false,muted);textY+=lh(7.5);}
     if(packing){draw(String(r.qty),xs[2]+2,y+2,widths[2]-4,8.5,false,ink,'right');draw(r.unit,xs[3]+2,y+2,widths[3]-4,8.5,false,ink,'right');}else{draw(String(r.qty)+' '+r.unit,xs[2]+2,y+2,widths[2]-4,8.5,false,ink,'right');draw(amt(r.unitPrice),xs[3]+2,y+2,widths[3]-4,8.5,false,ink,'right');draw(amt(r.qty*r.unitPrice),xs[4]+2,y+2,widths[4]-4,9,true,ink,'right');}
     y+=height;rule(y);
+    if(index===0&&val(deal,'productDescription').trim()){
+      const descriptionLines=wrap(val(deal,'productDescription'),wide-8,8.5);
+      for(let offset=0;offset<descriptionLines.length;){
+        if(y+lh(8.5)+7>274){page();tableHead();}
+        const count=Math.max(1,Math.floor((274-y-6)/lh(8.5)));
+        const chunk=descriptionLines.slice(offset,offset+count);
+        const h=chunk.length*lh(8.5)+6;
+        pdf.setFillColor(...rgb(light));pdf.rect(L,y,wide,h,'F');
+        chunk.forEach((line,i)=>drawLine(line,L+4,y+3+i*lh(8.5),wide-8,8.5,false,ink));
+        y+=h;rule(y);offset+=chunk.length;
+      }
+    }
   });
   y+=4;
   if(!packing){
@@ -159,7 +171,7 @@ export async function downloadExportPaymentStatement(deal:Row,seller:Row,entries
   const paid=receipts.filter(e=>e.currency===currency).reduce((sum,e)=>sum+n(e,'amount'),0);
   const other=receipts.filter(e=>e.currency!==currency);
   await downloadTradeReport((/SAMPLE/i.test(val(seller,'name'))?'SAMPLE — ':'')+'Payment Statement / 收款对账单',reference+'-PS',[
-    {title:'Parties / 双方',lines:[val(seller,'name'),val(seller,'chineseName'),val(seller,'address'),'Company Registration No. / 统一社会信用代码: '+(val(seller,'uscc')||'—'),'Buyer: '+val(deal,'customer'),val(deal,'customerAddress')]},
+    {title:'Parties / 双方',lines:[val(seller,'name'),val(seller,'chineseName'),val(seller,'address'),val(seller,'email')?'Email: '+val(seller,'email'):'',val(seller,'website')?'Website: '+val(seller,'website'):'','Company Registration No. / 统一社会信用代码: '+(val(seller,'uscc')||'—'),'Buyer: '+val(deal,'customer'),val(deal,'customerAddress')]},
     {title:'Recorded receipts / 收款记录',lines:receipts.length?receipts.map(e=>val(e,'date')+' | '+val(e,'currency')+' '+amt(n(e,'amount'))+' | '+val(e,'description')):['No recorded payments']},
     {title:'Invoice balance / 欠款',lines:['Invoice value: '+currency+' '+amt(total),'Recorded in invoice currency: '+currency+' '+amt(paid),'Estimated balance: '+currency+' '+amt(total-paid),...(other.length?['Payments in other currencies require reconciliation; balance excludes them.']:[]),'Internal statement based on recorded receipts. Not a bank receipt or statutory tax invoice.']}
   ]);
