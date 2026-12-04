@@ -94,7 +94,14 @@ describe("Exporter quotation approval and conversion", () => {
   const controller=new ExporterController(db as unknown as PrismaService);
   const quote={id:"q",number:"EXP-QUOTE-000001",kind:"QUOTE",createdAt:new Date("2026-12-04"),snapshot:{order,customer}};
   const row=(docs:unknown[])=>({id:"o",number:"EXP-ORDER-000001",data:order,parties:{customer,supplier:{name:"Factory"}},sample:false,payments:[],documents:docs,attachments:[],completedAt:null});
-  beforeEach(()=>{jest.clearAllMocks();tx.exporterDocument.create.mockImplementation(async ({data})=>({id:"pi",...data}));tx.exporterDocument.update.mockImplementation(async ({data})=>({...quote,...data}));});
+  beforeEach(()=>{
+    jest.clearAllMocks();
+    db.organizationMember.findUnique.mockResolvedValue({role:"OWNER"});
+    tx.exporterProfile.findUnique.mockResolvedValue({data:profile});
+    tx.exporterSequence.upsert.mockResolvedValue({next:2});
+    tx.exporterDocument.create.mockImplementation(async ({data})=>({id:"pi",...data}));
+    tx.exporterDocument.update.mockImplementation(async ({data})=>({...quote,...data}));
+  });
   it("requires recorded approval and retains the exact accepted sale details",async()=>{
     tx.exporterOrder.findUnique.mockResolvedValue(row([quote]));
     await expect(controller.document("org",actor,"o","PI",{quotationId:"q"})).rejects.toThrow("Approve");
