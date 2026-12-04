@@ -381,7 +381,7 @@ export function module2QuoteSignature(row: Record<string, unknown>): string {
   const numberKeys = ["qty","unitPrice","freightCharge","insuranceCharge","otherCharge"];
   let items: Record<string, unknown>[] = [];
   try { const parsed = JSON.parse(String(row.extraItems || "[]")); if (Array.isArray(parsed)) items = parsed; } catch { /* workspace validation rejects malformed items */ }
-  return JSON.stringify([row.transactionType === 'SERVICE' ? 'SERVICE' : 'GOODS',textKeys.map(k=>String(row[k]??"")),numberKeys.map(k=>Number(row[k]||0)),items.map(i=>[String(i.description??""),String(i.model??""),String(i.unit??""),Number(i.qty||0),Number(i.unitPrice||0)])]);
+  return JSON.stringify([String(row.bankId??""),row.transactionType === 'SERVICE' ? 'SERVICE' : 'GOODS',textKeys.map(k=>String(row[k]??"")),numberKeys.map(k=>Number(row[k]||0)),items.map(i=>[String(i.description??""),String(i.model??""),String(i.unit??""),Number(i.qty||0),Number(i.unitPrice||0)])]);
 }
 
 /** Correct the known legal identity without changing other organizations or bank data. */
@@ -396,4 +396,19 @@ export function module2CompanyHeader<T extends Record<string, unknown>>(seller: 
   if (!["xiamenajmalsevencolortradingcoltd","sourcingcenter"].includes(normalized) &&
       seller.chineseName !== module2LegalIdentity.chineseName) return seller;
   return { ...seller, ...module2LegalIdentity, name: module2LegalIdentity.name + (/\bSAMPLE$/i.test(name) ? " — SAMPLE" : "") };
+}
+
+/** Resolve only the selected verified account; do not mix payment instructions. */
+export function module2BankSeller<T extends Record<string, unknown>>(seller:T, deal:Record<string,unknown>, banks:Record<string,unknown>[]):T {
+  const id=String(deal.bankId??"");
+  if(!id)return seller;
+  const bank=banks.find(b=>b.id===id);
+  if(!bank)throw new Error("Select an available saved bank account.");
+  return {...seller,bankName:bank.bankName??"",bankAccount:bank.bankAccount??"",bankBranch:bank.bankBranch??"",swift:bank.swift??"",bankBeneficiary:bank.beneficiary??"",bankAddress:bank.bankAddress??"",bankCurrency:bank.currency??""};
+}
+export function module2ValidityDate(date:string,days:number):string {
+  const parsed=new Date(date+"T00:00:00Z");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(parsed.getTime())||!Number.isInteger(days)||days<0||days>365)return "";
+  parsed.setUTCDate(parsed.getUTCDate()+days);
+  return parsed.toISOString().slice(0,10);
 }

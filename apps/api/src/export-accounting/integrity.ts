@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
-import { module2QuoteSignature, module2CompanyHeader } from '@flowbooks/shared';
+import { module2QuoteSignature, module2CompanyHeader, module2BankSeller } from '@flowbooks/shared';
 
 type Row = Record<string, unknown>;
 export type TradeWorkspace = Record<string, unknown>;
@@ -26,6 +26,9 @@ export function validateTradeChange(previous: TradeWorkspace, next: TradeWorkspa
   if (!isDeepStrictEqual(previous.documents ?? [], next.documents ?? [])) reject('Issued documents are immutable; use Issue document to create a new revision.');
   const oldProfile = (previous.profile || {}) as Row, newProfile = (next.profile || {}) as Row;
   if (!['OWNER','ADMIN'].includes(role) && ['bankName','bankAccount','bankBranch','swift'].some(k => (oldProfile[k] || '') !== (newProfile[k] || ''))) throw new ForbiddenException('Only owners and administrators can change exporter bank details.');
+  const oldBanks=list(previous,'banks'), newBanks=list(next,'banks');
+  if(!isDeepStrictEqual(oldBanks,newBanks)&&!['OWNER','ADMIN'].includes(role))throw new ForbiddenException('Only owners and administrators can save bank accounts.');
+  for(const bank of oldBanks)if(!isDeepStrictEqual(bank,newBanks.find(b=>b.id===bank.id)))reject('Saved bank accounts cannot be overwritten or deleted; add a new account for changes.');
   const oldDeals = list(previous,'deals'), newDeals = list(next,'deals'), oldEntries = list(previous,'entries'), newEntries = list(next,'entries');
   const numbers = new Set<string>();
   for (const deal of newDeals) {
@@ -40,6 +43,8 @@ export function validateTradeChange(previous: TradeWorkspace, next: TradeWorkspa
       if (deal[field] !== undefined && (typeof deal[field] !== 'number' || Number(deal[field]) < 0)) reject('Export quantities, prices, charges and weights must be non-negative numbers.');
     }
     if (Number(deal.netWeight || 0) > Number(deal.grossWeight || 0) && Number(deal.grossWeight || 0) > 0) reject('Net weight cannot exceed gross weight.');
+    if(str(deal.bankId)&&!newBanks.some(b=>b.id===deal.bankId))reject('Select an available saved bank account.');
+    if(str(deal.bankId)&&str(deal.bankInfo))reject('Use the selected bank account without conflicting manual bank instructions.');
     const service=deal.transactionType==='SERVICE';
     if(deal.transactionType!==undefined && !['GOODS','SERVICE'].includes(String(deal.transactionType))) reject('Choose Goods or Services.');
     if(old && (old.transactionType==='SERVICE')!==service && (list(previous,'documents').some(d=>d.dealId===deal.id)||oldEntries.some(e=>linked(e,old))||old.piSent||old.invoiceSent)) reject('Transaction type is locked after issuing documents or posting payments.');
@@ -104,5 +109,5 @@ export function createTradeDocument(workspace: TradeWorkspace, dealId: string, k
   const number = `M2-${code}-${String(count).padStart(6,'0')}`;
   const issuedAt = new Date().toISOString();
   const prefix = code.toLowerCase();
-  return {id:crypto.randomUUID(),dealId,kind,number,issuedAt,actorId,deal:{...deal,...(code==='PI'&&deal.quoteFlow===true?{sourceQuoteNumber:latestDoc(workspace,deal,'Quotation')?.number}:{}),[`${prefix}Number`]:number,[`${prefix}Date`]:issuedAt.slice(0,10)},seller:module2CompanyHeader({...seller})};
+  return {id:crypto.randomUUID(),dealId,kind,number,issuedAt,actorId,deal:{...deal,...(code==='PI'&&deal.quoteFlow===true?{sourceQuoteNumber:latestDoc(workspace,deal,'Quotation')?.number}:{}),[`${prefix}Number`]:number,[`${prefix}Date`]:issuedAt.slice(0,10)},seller:module2CompanyHeader(module2BankSeller({...seller},deal,list(workspace,'banks')))};
 }

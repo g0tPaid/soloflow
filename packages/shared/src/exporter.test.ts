@@ -9,6 +9,9 @@ import {
   exporterQuoteMatches,
   exporterLatestQuote,
   module2CompanyHeader,
+  module2BankSeller,
+  module2ValidityDate,
+  module2QuoteSignature,
 } from "./exporter";
 
 const order = exporterOrderSchema.parse({
@@ -145,5 +148,22 @@ describe("Module 2 legal company header", () => {
     expect(module2CompanyHeader({...seller,name:seller.name+" — SAMPLE"}).name).toContain("SAMPLE");
     const other = {...seller,name:"Other Exporter"};
     expect(module2CompanyHeader(other)).toEqual(other);
+  });
+});
+
+describe("Module 2 saved bank accounts and validity",()=>{
+  it("selects only the chosen account and binds the quotation to that account",()=>{
+    const seller={name:"Exporter",bankName:"Legacy bank",bankAccount:"000",swift:"LEGACY"};
+    const bank={id:"bank-1",bankName:"Example bank",bankAccount:"1234",beneficiary:"Exporter",currency:"USD"};
+    expect(module2BankSeller(seller,{bankId:bank.id},[bank])).toMatchObject({name:"Exporter",bankName:"Example bank",bankAccount:"1234",swift:"",bankBeneficiary:"Exporter",bankCurrency:"USD"});
+    expect(module2BankSeller(seller,{},[bank])).toEqual(seller);
+    expect(()=>module2BankSeller(seller,{bankId:"unknown"},[bank])).toThrow("available");
+    expect(module2QuoteSignature({bankId:"bank-1"})).not.toBe(module2QuoteSignature({bankId:"bank-2"}));
+    expect(module2QuoteSignature({bankId:""})).toBe(module2QuoteSignature({}));
+  });
+  it("calculates expiry without timezone shifts",()=>{
+    expect(module2ValidityDate("2026-12-25",14)).toBe("2027-01-08");
+    expect(module2ValidityDate("2028-02-22",7)).toBe("2028-02-29");
+    expect(module2ValidityDate("",30)).toBe("");
   });
 });
