@@ -144,7 +144,7 @@ describe("quotation conversion terms", () => {
 describe("Module 2 legal company header", () => {
   it("corrects the known company identity without altering payment details", () => {
     const seller = {name:"Xiamen Ajmal Seven Color Trading Co., Ltd.",chineseName:"",address:"Old address",bankAccount:"example",uscc:"example"};
-    expect(module2CompanyHeader(seller)).toEqual({...seller,name:"Xiamen Ajmal Seven Color Trading Co., Ltd.",chineseName:"厦门安杰七彩贸易有限公司",address:"厦门市湖里区昌宾路79号"});
+    expect(module2CompanyHeader(seller)).toEqual({...seller,name:"Xiamen Ajmal Seven Color Trading Co., Ltd.",chineseName:"厦门安杰七彩贸易有限公司",address:"厦门市湖里区昌宾路79号",email:"info@sevencolortrading.com",website:"www.sevencolortrading.com"});
     expect(module2CompanyHeader({...seller,name:seller.name+" — SAMPLE"}).name).toContain("SAMPLE");
     const other = {...seller,name:"Other Exporter"};
     expect(module2CompanyHeader(other)).toEqual(other);
@@ -165,5 +165,13 @@ describe("Module 2 saved bank accounts and validity",()=>{
     expect(module2ValidityDate("2026-12-25",14)).toBe("2027-01-08");
     expect(module2ValidityDate("2028-02-22",7)).toBe("2028-02-29");
     expect(module2ValidityDate("",30)).toBe("");
+  });
+});
+
+describe("Module 2 product description",()=>{
+  it("requires reapproval when the product or service scope changes",()=>{
+    const row={product:"Consultation",productDescription:"Initial consultation\nWritten report"};
+    expect(module2QuoteSignature(row)).not.toBe(module2QuoteSignature({...row,productDescription:"Different scope"}));
+    expect(module2QuoteSignature({product:"Consultation"})).toBe(module2QuoteSignature({product:"Consultation",productDescription:""}));
   });
 });
