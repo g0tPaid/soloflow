@@ -54,7 +54,7 @@ export class CustomersService {
         _count: { _all: true },
       }),
       this.prisma.quote.findMany({
-        where: { organizationId, customerId: id },
+        where: { organizationId, customerId: id, deletedAt: null },
         orderBy: { createdAt: 'desc' },
         take: 50,
         select: {
@@ -67,7 +67,7 @@ export class CustomersService {
           issueDate: true,
         },
       }),
-      this.prisma.quote.count({ where: { organizationId, customerId: id } }),
+      this.prisma.quote.count({ where: { organizationId, customerId: id, deletedAt: null } }),
     ]);
 
     return {

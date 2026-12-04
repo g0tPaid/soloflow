@@ -1,13 +1,14 @@
-import { Controller, Get, Post, Patch, Body, Param, ParseIntPipe, Query, UseGuards, Headers } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, ParseIntPipe, Query, UseGuards, Headers } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiHeader, ApiOperation } from '@nestjs/swagger';
 import { QuotesService } from './quotes.service';
 import { CreateQuoteDto, UpdateQuoteDto } from './dto/quote.dto';
+import { TenantMemberGuard } from '../common/tenant-member.guard';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TENANT_HEADER } from '@flowbooks/shared';
 
 @ApiTags('Quotes')
 @Controller('quotes')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, TenantMemberGuard)
 @ApiBearerAuth()
 @ApiHeader({ name: TENANT_HEADER, required: true })
 export class QuotesController {
@@ -58,6 +59,16 @@ export class QuotesController {
     @Body() dto: UpdateQuoteDto,
   ) {
     return this.quotesService.update(orgId, id, dto);
+  }
+
+  @Patch(':id/portal-visibility')
+  setPortalVisibility(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Body('visible') visible: boolean) {
+    return this.quotesService.setPortalVisibility(orgId, id, visible);
+  }
+
+  @Delete(':id')
+  deleteQuote(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string) {
+    return this.quotesService.deleteQuote(orgId, id);
   }
 
   @Post(':id/convert')

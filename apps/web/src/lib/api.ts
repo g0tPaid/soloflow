@@ -384,6 +384,7 @@ export interface Quote {
   shippingToCountry?: string | null;
   notes?: string | null;
   convertedInvoiceId?: string | null;
+  portalVisible?: boolean;
   createdAt: string;
   updatedAt: string;
   customer?: Customer;
@@ -1205,6 +1206,10 @@ export const api = {
         token,
         organizationId,
       }),
+    setPortalVisibility: (token: string, organizationId: string, id: string, visible: boolean) =>
+      apiFetch<{portalVisible: boolean}>(`/quotes/${id}/portal-visibility`, { method: 'PATCH', body: JSON.stringify({visible}), token, organizationId }),
+    delete: (token: string, organizationId: string, id: string) =>
+      apiFetch<{deleted: boolean}>(`/quotes/${id}`, { method: 'DELETE', token, organizationId }),
     convert: (token: string, organizationId: string, id: string) =>
       apiFetch<{ quote: Quote; invoice: Invoice }>(`/quotes/${id}/convert`, {
         method: 'POST',

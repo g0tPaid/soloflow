@@ -716,6 +716,8 @@ model Quote {
   shippingToCountry   String?
   notes               String?
   convertedInvoiceId  String?
+  portalVisible       Boolean       @default(true)
+  deletedAt           DateTime?
   customFields        Json          @default("{}")
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt

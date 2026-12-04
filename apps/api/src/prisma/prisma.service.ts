@@ -421,6 +421,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     });
     this.logger.log('Customer additional phone database column verified');
     await this.ensureRequiredSchema();
+    await this.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`ALTER TABLE "quotes" ADD COLUMN IF NOT EXISTS "portalVisible" BOOLEAN NOT NULL DEFAULT true, ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3);`);
+      await tx.quote.findFirst({select:{id:true,portalVisible:true,deletedAt:true}});
+    });
     // Use the same live Prisma connection as invoice writes, not a separate
     // deployment-time CLI connection. Do not serve traffic until the table exists.
     await this.$transaction(async (tx) => {
