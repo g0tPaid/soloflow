@@ -19,6 +19,9 @@ export type ExporterDoc = {
     orderNumber: string;
     sample: boolean;
     completedAt?: string | null;
+    approval?: { reference: string; approvedAt: string; recordedBy: string };
+    sourceQuotationId?: string;
+    sourceQuotationNumber?: string;
     payment: ExporterPaymentData | null;
     totals: {
       total: number;
@@ -30,6 +33,7 @@ export type ExporterDoc = {
   };
 };
 export const docNames: Record<string, string> = {
+  QUOTE: "Quotation",
   PI: "Proforma Invoice",
   CI: "Commercial Invoice",
   PL: "Packing List",
@@ -175,6 +179,7 @@ export async function renderExporterPdf(doc: ExporterDoc): Promise<Blob> {
   line(
     `${doc.number}  |  Issued ${doc.createdAt.slice(0, 10)}  |  Order ${doc.snapshot.orderNumber}`,
   );
+  if (doc.snapshot.sourceQuotationNumber) line("Based on quotation: " + doc.snapshot.sourceQuotationNumber);
   heading(
     doc.kind === "PURCHASE" ? "Domestic supplier / factory" : "Overseas buyer",
   );
@@ -231,10 +236,10 @@ export async function renderExporterPdf(doc: ExporterDoc): Promise<Blob> {
         true,
       );
   }
-  if (doc.kind === "PI" || doc.kind === "CI") {
+  if (doc.kind === "QUOTE" || doc.kind === "PI" || doc.kind === "CI") {
     heading("Terms");
     line(`Payment: ${order.paymentTerms} | Incoterms: ${order.incoterms}`);
-    line(
+    if (doc.kind !== "QUOTE") line(
       `Bank: ${exporter.bankName} | Account: ${exporter.bankAccount} | SWIFT: ${exporter.swift}`,
     );
   }
