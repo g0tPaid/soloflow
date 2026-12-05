@@ -4,6 +4,8 @@ on:
     branches: [master]
     paths:
       - 'apps/api/src/invoices/invoices.service.ts'
+      - 'apps/api/src/invoices/staff-dropshipper-orders.spec.ts'
+      - 'apps/web/src/app/(dashboard)/dropshipper-orders/**'
       - 'apps/web/src/components/invoices/invoice-product-preview*'
       - 'apps/web/src/app/(dashboard)/invoices/page.tsx'
       - 'apps/web/src/lib/api.ts'
@@ -25,5 +27,6 @@ jobs:
       - run: pnpm --filter @flowbooks/database build
       - run: pnpm --filter @flowbooks/shared build
       - run: pnpm --filter @flowbooks/api lint
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand staff-dropshipper-orders.spec.ts
       - run: pnpm --filter @flowbooks/web exec vitest run invoice-product-preview
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
