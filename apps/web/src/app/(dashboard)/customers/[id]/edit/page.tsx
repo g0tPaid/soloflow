@@ -121,7 +121,8 @@ export default function EditCustomerPage() {
         suggestDropshipperNumber={() => api.customers.suggestDropshipperNumber(session!.accessToken!, organizationId)}
         loading={mutation.isPending}
         errorMessage={mutation.isError && mutation.error instanceof Error ? mutation.error.message : null}
-        onSubmit={(data, notifyMembership) => {setMembershipFeedback(null);mutation.mutate({data,notifyMembership});}}
+        onSubmit={data => {setMembershipFeedback(null);mutation.mutate({data});}}
+        onSubmitMembership={canNotifyMembership?data=>{setMembershipFeedback(null);mutation.mutate({data,notifyMembership:true});}:undefined}
         onSendMembership={canNotifyMembership?()=>{setMembershipFeedback(null);membershipMutation.mutate();}:undefined}
         membershipSending={membershipMutation.isPending}
         membershipFeedback={membershipFeedback}
