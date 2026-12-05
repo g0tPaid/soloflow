@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS "public"."invoice_package_photos" ("id" TEXT PRIMARY KEY, "invoiceId" TEXT NOT NULL UNIQUE REFERENCES "public"."invoices"("id") ON DELETE CASCADE ON UPDATE CASCADE, "dataUrl" TEXT NOT NULL);
