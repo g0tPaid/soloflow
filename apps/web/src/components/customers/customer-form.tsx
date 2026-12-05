@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { MessageCircle } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createCustomerSchema, type CreateCustomerInput, CURRENCIES, CUSTOMER_TIERS, CUSTOMER_TIER_LABELS, customerTierFromFields } from '@flowbooks/shared';
@@ -74,7 +75,10 @@ type Props = {
   suggestDropshipperNumber?: () => Promise<{ number: string | null }>;
   loading?: boolean;
   errorMessage?: string | null;
-  onSubmit: (data: CreateCustomerInput) => void;
+  onSubmit: (data: CreateCustomerInput, notifyMembership?: boolean) => void;
+  onSendMembership?: () => void;
+  membershipSending?: boolean;
+  membershipFeedback?: string | null;
   onCancel?: () => void;
   idPrefix?: string;
 };
@@ -181,6 +185,9 @@ export function CustomerForm({
   loading = false,
   errorMessage,
   onSubmit,
+  onSendMembership,
+  membershipSending = false,
+  membershipFeedback,
   onCancel,
   idPrefix = '',
 }: Props) {
@@ -224,6 +231,13 @@ export function CustomerForm({
   const isDropshipper = watch('isDropshipper');
   const phoneForWelcome = (watch('phone') ?? '').replace(/[\s()-]/g, '');
   const canSendWelcome = !isEdit && /^\+[1-9]\d{6,14}$/.test(phoneForWelcome);
+  const savedTier = customerTierFromFields(customer?.customFields);
+  const selectedTier = watch('customerTier');
+  const isUpgrade = CUSTOMER_TIERS.indexOf(selectedTier) > CUSTOMER_TIERS.indexOf(savedTier);
+  const canNotifyMembership = Boolean(customer && onSendMembership && (isUpgrade || (selectedTier === savedTier && savedTier !== 'BRONZE')));
+  const savedPhone = (customer?.phone ?? '').replace(/[\s()-]/g, '');
+  const validMembershipPhone = /^\+[1-9]\d{6,14}$/.test(phoneForWelcome);
+  const membershipDisabled = loading || membershipSending || !validMembershipPhone || membershipConsent === 'revoke' || (!isUpgrade && phoneForWelcome !== savedPhone);
 
   async function fillSuggestedNumber(checked: boolean) {
     if (!checked || getValues('dropshipperNumber') || !suggestDropshipperNumber) return;
@@ -255,12 +269,14 @@ export function CustomerForm({
             const { dropshipperNumber, dropshipperPrefix, sendWhatsAppWelcome: _previousChoice, ...fields } = data;
             const submitter = (event?.nativeEvent as SubmitEvent | undefined)?.submitter as HTMLButtonElement | null | undefined;
             const sendWhatsAppWelcome = !isEdit && submitter?.value === 'save-and-send' && /^\+[1-9]\d{6,14}$/.test((data.phone ?? '').replace(/[\s()-]/g, ''));
+            const notifyMembership = Boolean(onSendMembership && isUpgrade && submitter?.value === 'save-and-notify-membership');
+            if (notifyMembership && (membershipDisabled || !window.confirm('Save the upgrade to '+CUSTOMER_TIER_LABELS[selectedTier]+' and send a WhatsApp notification to '+phoneForWelcome+'? Confirm the customer has opted in to membership updates.'))) return;
             onSubmit({
               ...fields,
               ...(!isEdit ? { sendWhatsAppWelcome } : {}),
-              ...(isEdit&&membershipConsent!=='keep'?{whatsappMembershipConsent:membershipConsent==='grant'}:{}),
+              ...(notifyMembership?{whatsappMembershipConsent:true}:isEdit&&membershipConsent!=='keep'?{whatsappMembershipConsent:membershipConsent==='grant'}:{}),
               ...(data.isDropshipper ? { dropshipperNumber, dropshipperPrefix } : {}),
-            } as CreateCustomerInput);
+            } as CreateCustomerInput, notifyMembership);
           })}
           className="space-y-6"
         >
@@ -275,8 +291,16 @@ export function CustomerForm({
               <select id={idPrefix + 'customerTier'} className={selectClassName} {...register('customerTier')}>
                 {CUSTOMER_TIERS.map(tier => <option key={tier} value={tier}>{CUSTOMER_TIER_LABELS[tier]}</option>)}
               </select>
+              {canNotifyMembership && <Button
+                type={isUpgrade?'submit':'button'}
+                value="save-and-notify-membership"
+                className="w-full gap-2 bg-[#128C7E] text-white hover:bg-[#075E54] hover:text-white"
+                disabled={membershipDisabled}
+                onClick={isUpgrade?undefined:()=>{if(window.confirm('Send the latest '+CUSTOMER_TIER_LABELS[savedTier]+' membership upgrade to '+savedPhone+'? Confirm the customer has opted in to WhatsApp membership notifications.'))onSendMembership?.();}}
+              ><MessageCircle className="h-4 w-4 shrink-0"/>{membershipSending||loading?'Sending…':isUpgrade?'Save upgrade & send WhatsApp notification':'Send WhatsApp notification'}</Button>}
+              {canNotifyMembership&&membershipFeedback&&<p role="status" className="text-xs text-muted-foreground">{membershipFeedback}</p>}
               <p className="text-xs text-muted-foreground">Shown beneath the customer name on their private tracking page.</p>
-              {isEdit&&<div className="space-y-1 rounded-md border p-3">
+              {isEdit&&onSendMembership&&<div className="space-y-1 rounded-md border p-3">
                 <Label htmlFor={idPrefix+'membership-consent'}>WhatsApp membership updates</Label>
                 <select id={idPrefix+'membership-consent'} className={selectClassName} value={membershipConsent} onChange={event=>setMembershipConsent(event.target.value as 'keep'|'grant'|'revoke')}>
                   <option value="keep">Keep existing permission</option>
