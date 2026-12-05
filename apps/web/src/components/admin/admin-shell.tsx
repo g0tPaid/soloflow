@@ -25,6 +25,7 @@ const NAV = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard, exact: true },
   { href: '/admin/users', label: 'Users', icon: Users },
   { href: '/admin/invoices', label: 'Invoices', icon: FileText },
+  { href: '/dropshipper-orders', label: 'Dropshipper Orders', icon: Package },
   { href: '/admin/expenses', label: 'Expenses', icon: Receipt },
   { href: '/admin/receipts', label: 'Receipts', icon: BadgeCheck },
   { href: '/admin/customers', label: 'Customers', icon: Contact },

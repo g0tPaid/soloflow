@@ -38,6 +38,18 @@ export class InvoicesController {
     );
   }
 
+  @Get('dropshippers')
+  @Header('Cache-Control', 'private, no-store')
+  listDropshippers(@Headers(TENANT_HEADER) orgId: string) {
+    return this.invoicesService.listStaffDropshippers(orgId);
+  }
+
+  @Get('dropshipper-orders')
+  @Header('Cache-Control', 'private, no-store')
+  listDropshipperOrders(@Headers(TENANT_HEADER) orgId: string, @Query('customerId') customerId: string, @Query('page') page?: number, @Query('search') search?: string) {
+    return this.invoicesService.listStaffDropshipperOrders(orgId, customerId, page, search);
+  }
+
   @Get('next-number')
   nextNumber(@Headers(TENANT_HEADER) orgId: string) {
     return this.invoicesService.getNextNumber(orgId);

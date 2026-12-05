@@ -44,6 +44,7 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   products: Package,
   invoices: FileText,
   dropshipperInvoices: FileText,
+  dropshipperOrders: Boxes,
   invoicesV5: FileText,
   invoicesV8: FileText,
   quotes: FileSpreadsheet,
@@ -67,6 +68,7 @@ const sidebarModules = [...NAV_MODULES.flatMap((item) =>
     ? [
         { ...item, label: 'Invoice 1' },
         { ...item, key: 'dropshipperInvoices', label: 'Dropshippers Invoice', href: DROPSHIPPER_INVOICE_PATH },
+        { ...item, key: 'dropshipperOrders', label: 'Dropshipper Orders', href: '/dropshipper-orders' },
         { ...item, key: 'invoicesV5', label: 'Mobile Invoice', href: '/invoices-v5' },
         { ...item, key: 'invoicesV8', label: 'Rep.markets Invoice', href: '/invoices-v8' },
       ]
