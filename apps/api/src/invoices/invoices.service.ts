@@ -131,6 +131,61 @@ export class InvoicesService {
   qcNotificationStatus(orgId: string, userId: string, id: string) { return qcNotificationStatus(this.prisma, orgId, userId, id); }
   sendQcNotification(orgId: string, userId: string, id: string, consent: unknown, phone: unknown) { return sendQcNotification(this.prisma, orgId, userId, id, consent, phone); }
 
+  async listStaffDropshippers(organizationId: string) {
+    return this.prisma.customer.findMany({
+      where: { organizationId, isDropshipper: true, isActive: true },
+      select: { id: true, name: true, dropshipperNumber: true, dropshipperPrefix: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  async listStaffDropshipperOrders(organizationId: string, customerId: string, page?: number, search?: string) {
+    if (typeof customerId !== 'string' || !customerId.trim()) throw new BadRequestException('Select a dropshipper');
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: customerId, organizationId, isDropshipper: true, isActive: true },
+      select: { id: true },
+    });
+    if (!customer) throw new NotFoundException('Dropshipper not found');
+    const pageNum = Math.max(1, Math.min(1000000, Math.floor(Number(page) || 1)));
+    const limit = 20;
+    const q = typeof search === 'string' ? search.trim().slice(0, 160) : '';
+    const contains = { contains: q, mode: 'insensitive' as const };
+    const where: Prisma.InvoiceWhereInput = {
+      organizationId, customerId: customer.id, vendorId: null,
+      customer: { organizationId, isDropshipper: true, isActive: true },
+      ...(q ? { OR: [
+        { number: contains }, { partnerOrderNumber: contains }, { endRecipientName: contains },
+        { endRecipientAddress: contains }, { internationalTrackingNumber: contains },
+        { items: { some: { OR: [{ name: contains }, { description: contains }] } } },
+      ] } : {}),
+    };
+    const [data, total] = await Promise.all([
+      this.prisma.invoice.findMany({
+        where, skip: (pageNum - 1) * limit, take: limit,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true, number: true, issueDate: true, status: true, fulfillmentStatus: true,
+          partnerOrderNumber: true, endRecipientName: true, endRecipientAddress: true,
+          shipmentContact: true, shipmentCarrier: true, shipmentWeightKg: true,
+          shippingMethod: true, shippingToCountry: true, localTrackingNumber: true, internationalTrackingNumber: true,
+          currency: true, total: true, amountPaid: true,
+          items: { orderBy: { sortOrder: 'asc' }, select: {
+            id: true, name: true, description: true, quantity: true, imageUrl: true, unitPrice: true, amount: true,
+            product: { select: { organizationId: true, imageUrl: true, sku: true } },
+          } },
+        },
+      }),
+      this.prisma.invoice.count({ where }),
+    ]);
+    return {
+      data: data.map(order => ({ ...order, items: order.items.map(({ product, ...item }) => ({
+        ...item, imageUrl: item.imageUrl || (product?.organizationId === organizationId ? product.imageUrl : null),
+        sku: product?.organizationId === organizationId ? product.sku : null,
+      })) })),
+      pagination: { page: pageNum, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
+  }
+
   async findAll(
     organizationId: string,
     page?: number,
