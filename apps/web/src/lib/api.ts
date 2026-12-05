@@ -239,6 +239,20 @@ export type InvoiceStatus =
   | 'CANCELLED'
   | 'VOID';
 
+export interface StaffDropshipper {
+  id: string; name: string; dropshipperNumber?: string | null; dropshipperPrefix?: string | null;
+}
+export interface StaffDropshipperOrder {
+  id: string; number: string; issueDate: string; status: InvoiceStatus;
+  fulfillmentStatus?: FulfillmentStatus | null;
+  partnerOrderNumber?: string | null; endRecipientName?: string | null; endRecipientAddress?: string | null;
+  shipmentContact?: import('@flowbooks/shared').ShipmentContact | null;
+  shipmentCarrier?: string | null; shipmentWeightKg?: string | number | null; shippingMethod?: 'AIR'|'SEA'|'LOCAL'|null;
+  shippingToCountry?: string | null; localTrackingNumber?: string | null; internationalTrackingNumber?: string | null;
+  currency: string; total: string | number; amountPaid: string | number;
+  items: {id:string; name?:string|null; description:string; imageUrl?:string|null; sku?:string|null; quantity:string|number; unitPrice:string|number; amount:string|number}[];
+}
+
 export interface InvoiceItem {
   id: string;
   productId?: string | null;
@@ -1019,6 +1033,8 @@ export const api = {
       ),
   },
   invoices: {
+    staffDropshippers: (token:string, organizationId:string) => apiFetch<StaffDropshipper[]>('/invoices/dropshippers',{token,organizationId}),
+    staffDropshipperOrders: (token:string,organizationId:string,params:{customerId:string;page:number;search?:string}) => apiFetch<PaginatedResult<StaffDropshipperOrder>>(`/invoices/dropshipper-orders${buildQuery(params)}`,{token,organizationId}),
     telegramNotificationStatus:(token:string,organizationId:string,id:string)=>apiFetch<{state:string;eligible:boolean;errorCode?:number}>(`/invoices/${encodeURIComponent(id)}/telegram-notification`,{token,organizationId}),
     sendTelegramNotification:(token:string,organizationId:string,id:string)=>apiFetch<{state:string;eligible:boolean;errorCode?:number}>(`/invoices/${encodeURIComponent(id)}/telegram-notification`,{token,organizationId,method:'POST',body:JSON.stringify({})}),
     qcNotificationStatus: (token: string, organizationId: string, id: string) => apiFetch<{state:string;phone:string;eligible:boolean;attemptedAt:string|null}>(`/invoices/${encodeURIComponent(id)}/qc-notification`,{token,organizationId}),
