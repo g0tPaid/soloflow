@@ -3,6 +3,7 @@ import { Prisma, InvoiceStatus } from '@flowbooks/database';
 import { BALANCE_EXCLUDED_STATUSES, balanceGroupsFromSums, CUSTOMER_TIERS, customerTierFromFields } from '@flowbooks/shared';
 import { randomUUID } from 'node:crypto';
 import { notifyTelegramTierUpgrade } from '../telegram-notifications';
+import { authorizeMembershipWhatsApp, membershipConsentAction, membershipEventAction, membershipPhone, membershipPhoneDigest, sendMembershipWhatsApp } from './whatsapp-membership';
 import { newPortalLink, shortCodeForHash } from './dropship-portal-token';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCustomerDto, UpdateCustomerDto } from './dto/customer.dto';
@@ -213,9 +214,13 @@ export class CustomersService {
     }
   }
 
-  async update(organizationId: string, id: string, dto: UpdateCustomerDto) {
+  async update(organizationId: string, id: string, dto: UpdateCustomerDto, userId?: string) {
     await this.findOne(organizationId, id);
-    const { dropshipperNumber, dropshipperPrefix, customerTier, sendWhatsAppWelcome: _sendWhatsAppWelcome, ...fields } = dto;
+    const { dropshipperNumber, dropshipperPrefix, customerTier, sendWhatsAppWelcome: _sendWhatsAppWelcome, whatsappMembershipConsent, ...fields } = dto;
+    if (whatsappMembershipConsent !== undefined) {
+      if (!userId) throw new ForbiddenException('Only organization admins can manage membership WhatsApp notifications.');
+      await authorizeMembershipWhatsApp(this.prisma, organizationId, userId);
+    }
     try {
       const saved = await this.prisma.$transaction(async (tx) => {
         const result = await tx.$queryRaw<{
@@ -255,13 +260,28 @@ export class CustomersService {
         const from = customerTierFromFields(existing.customFields);
         const to = customerTierFromFields(customFields);
         const upgrade = CUSTOMER_TIERS.indexOf(to) > CUSTOMER_TIERS.indexOf(from) ? {from,to,eventKey:randomUUID()} : null;
+        if (whatsappMembershipConsent !== undefined) {
+          const phone = membershipPhone(customer.phone);
+          if (whatsappMembershipConsent && !/^\+[1-9]\d{6,14}$/.test(phone)) throw new BadRequestException('Save a valid international phone number before confirming WhatsApp opt-in.');
+          await tx.auditLog.create({data:{organizationId,userId,entityType:'customer',entityId:id,action:membershipConsentAction,metadata:{granted:whatsappMembershipConsent,phoneDigest:membershipPhoneDigest(phone)}}});
+        }
+        if (upgrade) await tx.auditLog.create({data:{organizationId,userId,entityType:'customer',entityId:id,action:membershipEventAction,metadata:upgrade}});
         return {customer,upgrade};
       });
-      if(saved.upgrade) await notifyTelegramTierUpgrade(this.prisma,organizationId,id,saved.upgrade.from,saved.upgrade.to,saved.upgrade.eventKey);
+      if(saved.upgrade) {
+        await Promise.allSettled([
+          notifyTelegramTierUpgrade(this.prisma,organizationId,id,saved.upgrade.from,saved.upgrade.to,saved.upgrade.eventKey),
+          sendMembershipWhatsApp(this.prisma,organizationId,id,{eventKey:saved.upgrade.eventKey}),
+        ]);
+      }
       return saved.customer;
     } catch (error) {
       this.rethrowCustomerError(error);
     }
+  }
+
+  async sendMembershipUpgrade(organizationId:string,userId:string,id:string,consent:unknown,expectedPhone:unknown) {
+    return sendMembershipWhatsApp(this.prisma,organizationId,id,{userId,consent,expectedPhone});
   }
 
   async remove(organizationId: string, id: string) {
