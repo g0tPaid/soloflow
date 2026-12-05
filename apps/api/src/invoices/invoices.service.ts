@@ -819,6 +819,19 @@ export class InvoicesService {
     if (existing.qcApprovalState && !beforeShipment && (dto.qcPhotos !== undefined || dto.requireQcApproval === true || dto.fulfillmentStatus === 'QC_COMPLETED')) {
       throw new BadRequestException('An already shipped order cannot request a new QC approval.');
     }
+    if (dto.packagePhoto !== undefined) {
+      const photo = dto.packagePhoto;
+      if (dto.fulfillmentStatus !== 'SHIPPED_INTERNATIONAL' || existing.vendorId || !existing.customerId ||
+          existing.status !== InvoiceStatus.PAID || invoiceBalanceDue(existing) > 0.005 ||
+          typeof dto.shipmentWeightKg !== 'number' || !Number.isFinite(dto.shipmentWeightKg) || dto.shipmentWeightKg <= 0 || dto.shipmentWeightKg > 9999999 ||
+          typeof photo !== 'string' || photo.length > 550000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo) ||
+          !Buffer.from(photo.slice('data:image/jpeg;base64,'.length),'base64').subarray(0,3).equals(Buffer.from([255,216,255]))) {
+        throw new BadRequestException('Choose a valid package photo and positive weight when marking international shipping.');
+      }
+      if (fulfillmentRank(existing.fulfillmentStatus) > fulfillmentRank('SHIPPED_INTERNATIONAL')) throw new BadRequestException('This order has already been delivered.');
+      updateData.packagePhoto = {upsert:{create:{dataUrl:photo},update:{dataUrl:photo}}};
+    }
+
     if (dto.qcPhotos !== undefined) {
       if (dto.fulfillmentStatus !== 'QC_COMPLETED' || !Array.isArray(dto.qcPhotos) ||
           dto.qcPhotos.length < 1 || dto.qcPhotos.length > 25 ||
