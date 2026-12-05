@@ -112,7 +112,7 @@ export default function DropshipperOrdersPage(){
     queryFn:()=>api.invoices.staffDropshippers(session!.accessToken!,organizationId!),
     enabled:!!session?.accessToken&&!!organizationId, gcTime:0,
   });
-  const selected=selection?.org===organizationId ? selection.id : '';
+  const selected=selection && selection.org===organizationId ? selection.id : '';
   const active=partners.data?.find(partner=>partner.id===selected);
   const orders=useQuery({
     queryKey:['staff-dropshipper-orders',organizationId,session?.user?.email,selected,page,search],
