@@ -269,10 +269,11 @@ export class CustomersService {
         return {customer,upgrade};
       });
       if(saved.upgrade) {
-        await Promise.allSettled([
+        const [,whatsapp] = await Promise.allSettled([
           notifyTelegramTierUpgrade(this.prisma,organizationId,id,saved.upgrade.from,saved.upgrade.to,saved.upgrade.eventKey),
           sendMembershipWhatsApp(this.prisma,organizationId,id,{eventKey:saved.upgrade.eventKey}),
         ]);
+        return {...saved.customer,whatsappMembershipStatus:whatsapp.status==='fulfilled'?whatsapp.value?.state:'unknown'};
       }
       return saved.customer;
     } catch (error) {
