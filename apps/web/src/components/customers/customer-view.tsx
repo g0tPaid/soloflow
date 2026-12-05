@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FulfillmentStatus, CUSTOMER_TIER_LABELS, customerTierFromFields } from '@flowbooks/shared';
-import { api } from '@/lib/api';
+import { api, apiFetch } from '@/lib/api';
 import { DropshipShipmentImport } from '@/components/customers/dropship-shipment-import';
 import { DropshipStock } from '@/components/customers/dropship-stock';
 import { DropshipPortalControls } from '@/components/customers/dropship-portal-controls';
@@ -174,6 +174,28 @@ export function CustomerView({
   cancellingRecord,
   cancelError,
 }: Props) {
+  const {data: membershipSession}=useSession();
+  const membershipPhone=(customer.phone??'').replace(/[\s()-]/g,'');
+  const membershipMutation=useMutation({
+    mutationFn:()=>apiFetch<{state:string}>('/customers/'+encodeURIComponent(customer.id)+'/whatsapp-membership',{
+      method:'POST',token:membershipSession?.accessToken,organizationId:portalOrganizationId,
+      body:JSON.stringify({consent:true,expectedPhone:membershipPhone})
+    }),
+  });
+  const membershipFeedback:Record<string,string>={
+    accepted:'WhatsApp accepted the membership notification.',
+    no_upgrade:'No recorded upgrade to the current membership tier.',
+    consent_required:'Customer permission is required.',
+    missing_phone_or_link:'Save a valid international phone and generate the private link first.',
+    ambiguous_phone:'More than one customer uses this number. Verify the correct customer.',
+    already_attempted:'Recently sent or delivery is uncertain. Check WhatsApp before resending.',
+    template_not_ready:'The approved Meta membership upgrade template is not ready.',
+    media_not_ready:'The membership header image could not be prepared.',
+    not_configured:'WhatsApp gateway is not configured.',
+    rejected:'WhatsApp rejected the notification.',
+    unknown:'Delivery is uncertain. Check WhatsApp before resending.',
+    skipped:'Customer details changed. Refresh before sending.',
+  };
   const rows = contactRows(customer);
   const shownTotal = invoiceTotal ?? invoices.length;
   const cancelButton = (kind: 'invoice' | 'quote', record: {id: string; number: string; status: string; amountPaid?: number | string | null}) => {
@@ -215,6 +237,11 @@ export function CustomerView({
             if (window.confirm('Send a WhatsApp welcome message to ' + customer.name + ' at ' + (customer.phone || 'their saved number') + '? Confirm the customer has agreed to receive it.')) onSendWelcome();
           }}><MessageCircle className="h-4 w-4" />{sendingWelcome ? 'Sending…' : 'Send WhatsApp welcome'}</Button>}
           {welcomeFeedback && <p role="status" className="max-w-xs text-sm text-muted-foreground">{welcomeFeedback}</p>}
+          {portalOrganizationId&&<Button type="button" className="gap-2 bg-[#128C7E] text-white hover:bg-[#075E54]" disabled={membershipMutation.isPending||!membershipSession?.accessToken||!/^\+[1-9]\d{6,14}$/.test(membershipPhone)} onClick={()=>{
+            if(window.confirm('Send or resend the latest '+CUSTOMER_TIER_LABELS[customerTierFromFields(customer.customFields)]+' membership upgrade to '+customer.name+' at '+membershipPhone+'? Confirm they have opted in to WhatsApp membership notifications.'))membershipMutation.mutate();
+          }}><MessageCircle className="h-4 w-4"/>{membershipMutation.isPending?'Sending…':'Send membership WhatsApp notification'}</Button>}
+          {membershipMutation.data&&<p role="status" className="max-w-xs text-sm text-muted-foreground">{membershipFeedback[membershipMutation.data.state]??'Notification not confirmed.'}</p>}
+          {membershipMutation.isError&&<p role="alert" className="max-w-xs text-sm text-destructive">{membershipMutation.error instanceof Error?membershipMutation.error.message:'Could not send membership notification.'}</p>}
           {onDelete && <Button type="button" variant="outline" className="gap-2 border-destructive/40 text-destructive hover:bg-destructive/10" disabled={deleting} onClick={() => {
             if (window.confirm('Delete ' + customer.name + '? Their private dashboard link will stop working. Existing invoices and quotes will be retained.')) onDelete();
           }}><Trash2 className="h-4 w-4" />{deleting ? 'Deleting…' : 'Delete customer'}</Button>}
