@@ -2,7 +2,7 @@ import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {NotFoundException,ServiceUnavailableException,BadRequestException,ForbiddenException} from '@nestjs/common';
 import type {PrismaService} from './prisma/prisma.service';
 import {shortCodeForHash} from './customers/dropship-portal-token';
-import {fulfillmentRank} from '@flowbooks/shared';
+import {fulfillmentRank, CUSTOMER_TIERS, CUSTOMER_TIER_LABELS, customerTierFromFields, type CustomerTier} from '@flowbooks/shared';
 
 const B='customer.telegram_binding', C='customer.telegram_challenge', D='invoice.telegram_notification';
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -201,4 +201,38 @@ export async function notifyTelegramInvoice(prisma:PrismaService,organizationId:
     }catch(error){state=!attempted?'skipped':photosSent?'partial_or_unknown':event==='invoice'&&error instanceof TelegramRejected?'rejected':'unknown';if(error instanceof TelegramRejected)errorCode=error.code;}
     await prisma.auditLog.update({where:{id:claimed.logId},data:{metadata:{state,eventKey:claimed.eventKey,photosSent,...(errorCode===undefined?{}:{errorCode})}}});
   }catch{console.warn('Telegram invoice notification not confirmed. Invoice data unchanged.');}
+}
+
+
+/** Notify only an opted-in customer after a committed upward tier transition. */
+export async function notifyTelegramTierUpgrade(prisma:PrismaService,organizationId:string,customerId:string,from:CustomerTier,to:CustomerTier,eventKey:string){
+  if(!telegramEnabled()||organizationId!==org()||CUSTOMER_TIERS.indexOf(to)<=CUSTOMER_TIERS.indexOf(from))return;
+  const action='customer.telegram_tier_upgrade';
+  try{
+    const claimed=await prisma.$transaction(async tx=>{
+      await tx.$queryRawUnsafe(lockSql,organizationId+':telegram-tier:'+customerId);
+      const customer=await tx.customer.findFirst({where:{id:customerId,organizationId,isActive:true},select:{customFields:true,dropshipPortal:{select:{tokenHash:true}}}});
+      const portalHash=customer?.dropshipPortal?.tokenHash;
+      if(!customer||!portalHash||customerTierFromFields(customer.customFields)!==to)return null;
+      const binding=await tx.auditLog.findFirst({where:{organizationId,entityType:'customer',entityId:customerId,action:B}});
+      const b=meta(binding?.metadata);
+      if(!binding||b.active!==true||b.portalHash!==portalHash||typeof b.chatId!=='string'||!/^\d{1,16}$/.test(b.chatId))return null;
+      const where={organizationId,entityType:'customer',entityId:customerId,action};
+      if(await tx.auditLog.findFirst({where:{...where,metadata:{path:['eventKey'],equals:eventKey}}}))return null;
+      const log=await tx.auditLog.create({data:{...where,metadata:{eventKey,from,to,state:'pending'}}});
+      return {logId:log.id,bindingId:binding.id,chatId:b.chatId,portalHash};
+    });
+    if(!claimed)return;
+    let state='skipped';
+    try{
+      const binding=await prisma.auditLog.findUnique({where:{id:claimed.bindingId},select:{metadata:true}}),b=meta(binding?.metadata);
+      const customer=await prisma.customer.findFirst({where:{id:customerId,organizationId,isActive:true,dropshipPortal:{tokenHash:claimed.portalHash}},select:{customFields:true}});
+      if(b.active===true&&b.chatId===claimed.chatId&&b.portalHash===claimed.portalHash&&customer&&customerTierFromFields(customer.customFields)===to){
+        state='unknown';
+        await message(claimed.chatId,'Sourcing Center\n\nCongratulations! Your membership has been upgraded from '+CUSTOMER_TIER_LABELS[from]+' to '+CUSTOMER_TIER_LABELS[to]+'. Thank you for being a valued member.',[[{text:'View membership',url:'https://sourcing.center/c/'+shortCodeForHash(claimed.portalHash)}]]);
+        state='accepted';
+      }
+    }catch(error){if(error instanceof TelegramRejected)state='rejected';}
+    await prisma.auditLog.update({where:{id:claimed.logId},data:{metadata:{eventKey,from,to,state}}});
+  }catch{console.warn('Telegram membership notification not confirmed. Customer data unchanged.');}
 }
