@@ -75,7 +75,8 @@ type Props = {
   suggestDropshipperNumber?: () => Promise<{ number: string | null }>;
   loading?: boolean;
   errorMessage?: string | null;
-  onSubmit: (data: CreateCustomerInput, notifyMembership?: boolean) => void;
+  onSubmit: (data: CreateCustomerInput) => void;
+  onSubmitMembership?: (data: CreateCustomerInput) => void;
   onSendMembership?: () => void;
   membershipSending?: boolean;
   membershipFeedback?: string | null;
@@ -185,6 +186,7 @@ export function CustomerForm({
   loading = false,
   errorMessage,
   onSubmit,
+  onSubmitMembership,
   onSendMembership,
   membershipSending = false,
   membershipFeedback,
@@ -271,12 +273,14 @@ export function CustomerForm({
             const sendWhatsAppWelcome = !isEdit && submitter?.value === 'save-and-send' && /^\+[1-9]\d{6,14}$/.test((data.phone ?? '').replace(/[\s()-]/g, ''));
             const notifyMembership = Boolean(onSendMembership && isUpgrade && submitter?.value === 'save-and-notify-membership');
             if (notifyMembership && (membershipDisabled || !window.confirm('Save the upgrade to '+CUSTOMER_TIER_LABELS[selectedTier]+' and send a WhatsApp notification to '+phoneForWelcome+'? Confirm the customer has opted in to membership updates.'))) return;
-            onSubmit({
+            const payload = {
               ...fields,
               ...(!isEdit ? { sendWhatsAppWelcome } : {}),
               ...(notifyMembership?{whatsappMembershipConsent:true}:isEdit&&membershipConsent!=='keep'?{whatsappMembershipConsent:membershipConsent==='grant'}:{}),
               ...(data.isDropshipper ? { dropshipperNumber, dropshipperPrefix } : {}),
-            } as CreateCustomerInput, notifyMembership);
+            } as CreateCustomerInput;
+            if(notifyMembership && onSubmitMembership) onSubmitMembership(payload);
+            else onSubmit(payload);
           })}
           className="space-y-6"
         >
