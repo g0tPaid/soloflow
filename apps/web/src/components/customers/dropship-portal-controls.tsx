@@ -11,7 +11,7 @@ function customerPortalUrl(result: { token?: string | null; shortCode?: string |
   return result.token ? new URL('/api/v1/partner-shipments/' + result.token, window.location.origin).href : '';
 }
 
-export function DropshipPortalControls({ customerId, organizationId, isDropshipper = false, invoiceMode = false }: { customerId: string; organizationId: string; isDropshipper?: boolean; invoiceMode?: boolean }) {
+export function DropshipPortalControls({ customerId, organizationId, isDropshipper = false, invoiceMode = false, onResendLink, resending = false }: { customerId: string; organizationId: string; isDropshipper?: boolean; invoiceMode?: boolean; onResendLink?: () => void; resending?: boolean }) {
   const { data: session } = useSession();
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,6 +76,7 @@ export function DropshipPortalControls({ customerId, organizationId, isDropshipp
             <Button asChild className="bg-[#25D366] text-white hover:bg-[#1ebe57] hover:text-white"><a href={'https://wa.me/?text=' + encodeURIComponent('Your private Sourcing Center order dashboard:\n' + url)} target="_blank" rel="noreferrer">Share link on WhatsApp</a></Button>
           </div>
         ) : null}
+        {url && onResendLink && <Button type="button" className="w-full bg-[#128C7E] text-white hover:bg-[#075E54]" disabled={resending || busy || loading} onClick={onResendLink}>{resending ? 'Sending…' : 'Notify customer · Resend private link'}</Button>}
         {invoiceMode ? (!url && !loading && !loadFailed ? (
           <Button type="button" size="sm" disabled={busy} onClick={() => void changeLink('POST')}>Generate private link</Button>
         ) : null) : (
