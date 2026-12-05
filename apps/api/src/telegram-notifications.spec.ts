@@ -1,4 +1,4 @@
-import { parseTelegramCommand, validTelegramSecret, telegramEnabled, telegramPortal, notifyTelegramInvoice } from './telegram-notifications';
+import { parseTelegramCommand, validTelegramSecret, telegramEnabled, telegramPortal, notifyTelegramInvoice, notifyTelegramTierUpgrade } from './telegram-notifications';
 import type { PrismaService } from './prisma/prisma.service';
 
 describe('Telegram private portal integration',()=>{
@@ -57,6 +57,23 @@ describe('Telegram private portal integration',()=>{
     expect(body.chat_id).toBe('123456789');
     expect(body.text).toContain('INV-123');
     expect(body.reply_markup.inline_keyboard[1].map((b:{text:string})=>b.text)).toEqual(['Pay with Wise','Pay with KEM']);
+    expect(auditLog.update).toHaveBeenCalledWith(expect.objectContaining({where:{id:'delivery'},data:{metadata:expect.objectContaining({state:'accepted'})}}));
+  });
+  it('sends a single congratulatory message for an actual upgrade to a connected customer',async()=>{
+    const portalHash='a'.repeat(64),metadata={active:true,chatId:'123456789',portalHash};
+    const customer={customFields:{customerTier:'GOLD'},dropshipPortal:{tokenHash:portalHash}};
+    const tx={$queryRawUnsafe:jest.fn(),customer:{findFirst:jest.fn().mockResolvedValue(customer)},auditLog:{findFirst:jest.fn().mockResolvedValueOnce({id:'binding',metadata}).mockResolvedValueOnce(null).mockResolvedValueOnce({id:'binding',metadata}).mockResolvedValueOnce({id:'delivery'}),create:jest.fn().mockResolvedValue({id:'delivery'})}};
+    const auditLog={findUnique:jest.fn().mockResolvedValue({metadata}),update:jest.fn()};
+    const prisma={$transaction:jest.fn(fn=>fn(tx)),auditLog,customer:{findFirst:jest.fn().mockResolvedValue(customer)}} as unknown as PrismaService;
+    (global.fetch as jest.Mock).mockResolvedValue({ok:true,json:async()=>({ok:true,result:{message_id:8}})});
+    await notifyTelegramTierUpgrade(prisma,'org1','c1','SILVER','GOLD','event1');
+    await notifyTelegramTierUpgrade(prisma,'org1','c1','SILVER','GOLD','event1');
+    await notifyTelegramTierUpgrade(prisma,'org1','c1','GOLD','SILVER','event2');
+    await notifyTelegramTierUpgrade(prisma,'org1','c1','GOLD','GOLD','event3');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const body=JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(body.text).toContain('Gold Tier');
+    expect(body.reply_markup.inline_keyboard[0][0].text).toBe('View membership');
     expect(auditLog.update).toHaveBeenCalledWith(expect.objectContaining({where:{id:'delivery'},data:{metadata:expect.objectContaining({state:'accepted'})}}));
   });
 });
