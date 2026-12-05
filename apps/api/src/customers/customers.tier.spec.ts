@@ -1,10 +1,12 @@
 import { CustomersService } from './customers.service';
 import { notifyTelegramTierUpgrade } from '../telegram-notifications';
+import { sendMembershipWhatsApp } from './whatsapp-membership';
+jest.mock('./whatsapp-membership',()=>({...jest.requireActual('./whatsapp-membership'),sendMembershipWhatsApp:jest.fn()}));
 jest.mock('../telegram-notifications',()=>({notifyTelegramTierUpgrade:jest.fn()}));
 import type { PrismaService } from '../prisma/prisma.service';
 
 describe('customer tier persistence', () => {
-  const tx = { $queryRaw: jest.fn(), customer: { update: jest.fn() } };
+  const tx = { $queryRaw: jest.fn(), customer: { update: jest.fn() }, auditLog: { create: jest.fn() } };
   const prisma = { customer: { create: jest.fn(), findFirst: jest.fn() }, $transaction: jest.fn() };
   const service = new CustomersService(prisma as unknown as PrismaService);
   beforeEach(() => {
@@ -41,5 +43,8 @@ describe('customer tier persistence', () => {
     await service.update('org','customer',{customerTier:'GOLD'});
     await service.update('org','customer',{name:'New name'});
     expect(notifyTelegramTierUpgrade).toHaveBeenCalledTimes(1);
+    expect(sendMembershipWhatsApp).toHaveBeenCalledTimes(1);
+    expect(sendMembershipWhatsApp).toHaveBeenCalledWith(prisma,'org','customer',{eventKey:expect.any(String)});
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({action:'customer.membership_upgrade',metadata:expect.objectContaining({from:'BRONZE',to:'GOLD'})})}));
   });
 });
