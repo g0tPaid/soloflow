@@ -76,6 +76,11 @@ export class CustomersController {
     return this.customersService.sendExistingWelcome(orgId, req.user.sub, id, consent);
   }
 
+  @Post(':id/whatsapp-membership')
+  sendMembershipUpgrade(@Headers(TENANT_HEADER) orgId:string,@Param('id') id:string,@Req() req:{user:{sub:string}},@Body('consent') consent:unknown,@Body('expectedPhone') expectedPhone:unknown) {
+    return this.customersService.sendMembershipUpgrade(orgId,req.user.sub,id,consent,expectedPhone);
+  }
+
   @Get(':id')
   findOne(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string) {
     return this.customersService.findOne(orgId, id);
@@ -91,8 +96,9 @@ export class CustomersController {
     @Headers(TENANT_HEADER) orgId: string,
     @Param('id') id: string,
     @Body() dto: UpdateCustomerDto,
+    @Req() req: { user: { sub: string } },
   ) {
-    return this.customersService.update(orgId, id, dto);
+    return this.customersService.update(orgId, id, dto, req.user.sub);
   }
 
   @Delete(':id')
