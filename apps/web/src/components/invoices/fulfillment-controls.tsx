@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, ChevronRight, LoaderCircle } from 'lucide-react';
+import { Check, ChevronRight, LoaderCircle, MessageCircle } from 'lucide-react';
 import {
   canEditInternationalTracking,
   fulfillmentRank,
@@ -19,6 +19,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { compressImageFile } from '@/lib/compress-image';
+import { useSession } from 'next-auth/react';
+import { apiFetch } from '@/lib/api';
 
 type TrackingSave = {
   localTrackingNumber?: string | null;
@@ -52,6 +54,7 @@ type Props = {
   warehousePhone?: string | null;
   onStatusChange: (status: FulfillmentStatus | null, qcPhotos?: string[], requireQcApproval?: boolean, warehouseConsentPhone?: string, skipWarehouseNotification?: boolean, packageDetails?: {packagePhoto:string;shipmentWeightKg:number}) => void | Promise<unknown>;
   onTrackingSave: (tracking: TrackingSave) => void;
+  whatsappRecipient?: { customerId: string; organizationId: string; name?: string | null; phone?: string | null; invoiceNumber: string };
   warehouseNotification?: React.ReactNode;
   qcNotification?: React.ReactNode;
 };
@@ -144,10 +147,29 @@ export function FulfillmentControls({
   onStatusChange,
   onTrackingSave,
   warehouseNotification,
+  whatsappRecipient,
   warehousePhone,
   qcNotification,
   qcApprovalState, qcApprovalReason, qcApprovalDecidedAt,
 }: Props) {
+  const { data: session } = useSession();
+  const [notification, setNotification] = useState<{ stage: string; state: string; href?: string; error?: string; phone: string } | null>(null);
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const recipientPhone = (whatsappRecipient?.phone ?? '').replace(/[\s()-]/g, '');
+  const validRecipient = /^\+[1-9]\d{6,14}$/.test(recipientPhone);
+  async function prepareNotification(stage: { value: string; label: string; state: string }) {
+    if (!whatsappRecipient || !session?.accessToken || !validRecipient || notifyBusy || stage.state === 'pending') return;
+    setNotifyBusy(true);
+    setNotification({stage: stage.label, state: stage.state, phone: recipientPhone});
+    try {
+      const result = await apiFetch<{ shortCode?: string | null }>('/customers/' + encodeURIComponent(whatsappRecipient.customerId) + '/dropship-portal', {token: session.accessToken, organizationId: whatsappRecipient.organizationId});
+      if (!result.shortCode || !/^[A-Za-z0-9_-]{22}$/.test(result.shortCode)) throw new Error('No active private link. Generate a private link first.');
+      const message = ['Hello ' + (whatsappRecipient.name || 'there') + ',', '', 'Sourcing Center order update', 'Invoice: ' + whatsappRecipient.invoiceNumber, 'Stage: ' + stage.label, ...(stage.state === 'completed' ? ['Status: Completed'] : ['Status: In progress']), ...(['SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED'].includes(stage.value) && internationalTrackingNumber ? ['International tracking: ' + internationalTrackingNumber] : []), ...(stage.value === 'SHIPPED_TO_CHINA_CENTER' && localTrackingNumber ? ['China tracking: ' + localTrackingNumber] : []), '', 'View your private dashboard:', 'https://sourcing.center/c/' + result.shortCode].join('\n');
+      setNotification({stage: stage.label, state: stage.state, phone: recipientPhone, href: 'https://wa.me/' + recipientPhone.slice(1) + '?text=' + encodeURIComponent(message)});
+    } catch (error) {
+      setNotification({stage: stage.label, state: stage.state, phone: recipientPhone, error: error instanceof Error ? error.message : 'Could not load the private link.'});
+    } finally { setNotifyBusy(false); }
+  }
   const [expanded, setExpanded] = useState(!collapseByDefault);
   const [qcOpen, setQcOpen] = useState(false);
   const [packageOpen,setPackageOpen]=useState(false);
@@ -299,11 +321,24 @@ export function FulfillmentControls({
             >
               <div className="min-w-0"><div className="flex min-w-0 items-center gap-1 font-medium">{stage.state==='completed' ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : stage.state==='in-progress' ? <LoaderCircle className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" aria-hidden/> : <span className="h-3.5 w-3.5 shrink-0 rounded border" aria-hidden />}{index+1}. {stage.label}</div><details className="ml-[18px] text-[10px] leading-tight opacity-90"><summary className="w-fit cursor-pointer text-[10px]" aria-label={`Details for ${stage.label}`}>Details</summary><p className="mt-0.5">{stageDetails[stage.value]}</p>{stageUpdates.has(stage.value) ? <p className="mt-0.5">Last recorded: {stageUpdates.get(stage.value)!.action === 'ON' ? 'completed' : 'cleared'} · {formatFulfillmentHistoryTimestamp(stageUpdates.get(stage.value)!.createdAt, timeZone)}</p> : <p className="mt-0.5">No recorded stage update.</p>}</details></div>
               {stage.value==='AWAITING_PAYMENT'?<span className="text-[10px] text-muted-foreground" title="Updates automatically when the invoice is paid">Automatic</span>:<div className="flex shrink-0 flex-wrap gap-1 sm:justify-end"><Button className="h-7 rounded-md px-1.5 text-[10px] sm:h-6" size="sm" variant="outline" type="button" aria-label={`${stage.progressLabel} — In progress`} disabled={disabled||saving||packageBusy||stage.state==='in-progress'||(index===1&&invoiceStatus!=='PAID')} onClick={()=>onStatusChange(stage.previous)}>In progress</Button><Button className="h-7 rounded-md px-1.5 text-[10px] sm:h-6" size="sm" variant="outline" type="button" aria-label={`${stage.completedLabel} — Completed`} disabled={disabled||saving||packageBusy||stage.state==='completed'||(Boolean(qcApprovalState)&&qcApprovalState!=='APPROVED'&&['SHIPPED_TO_CHINA_CENTER','SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED'].includes(stage.value))} onClick={()=>completeStage(stage.value)}>Done</Button></div>}
+              {whatsappRecipient && <div className="col-span-full mt-1"><Button type="button" variant="outline" size="sm" className="h-7 gap-1 rounded-md border-emerald-500/50 bg-background px-2 text-[10px] text-emerald-700 dark:text-emerald-300" disabled={disabled || saving || notifyBusy || !validRecipient || !session?.accessToken || stage.state === 'pending' || ['DRAFT','CANCELLED','VOID'].includes(invoiceStatus ?? '')} title={!validRecipient ? 'Save an international customer phone number first' : stage.state === 'pending' ? 'Update this stage before notifying' : 'Prepare a WhatsApp order update'} onClick={() => void prepareNotification(stage)}><MessageCircle className="h-3 w-3"/>Notify via WhatsApp</Button></div>}
               {stage.value === 'WAREHOUSE_RECEIVED' && warehouseNotification ? <div className="col-span-full mt-1">{warehouseNotification}</div> : null}
             </div>
           ))}
       </div>
 
+      {notification && <section role="dialog" aria-label="WhatsApp notification" className="space-y-2 rounded-lg border border-emerald-500/40 bg-background p-3 text-xs">
+        <p className="font-semibold">Notify via WhatsApp</p>
+        <p>{notification.stage} · {notification.state === 'completed' ? 'Completed' : 'In progress'}</p>
+        <p>Recipient: {notification.phone}</p>
+        {notifyBusy && <p role="status">Preparing the private dashboard link…</p>}
+        {notification.error && <p role="alert" className="text-destructive">{notification.error}</p>}
+        {notification.href && <p className="text-muted-foreground">Confirm the customer agreed to receive this update. WhatsApp opens with the message ready to send.</p>}
+        <div className="flex flex-wrap gap-2">
+          {notification.href && <Button asChild size="sm" className="bg-[#128C7E] text-white hover:bg-[#075E54]"><a href={notification.href} target="_blank" rel="noopener noreferrer" onClick={() => setNotification(null)}>Open WhatsApp &amp; send</a></Button>}
+          <Button type="button" size="sm" variant="outline" disabled={notifyBusy} onClick={() => setNotification(null)}>Close</Button>
+        </div>
+      </section>}
       {(showLocal || showInternational) && (
         <div className="grid gap-3 sm:grid-cols-2">
           {showLocal && (

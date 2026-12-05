@@ -105,7 +105,7 @@ function CustomerInvoiceOrderSummary({ invoice, customer }: { invoice: Invoice; 
   );
 }
 
-function ShipmentStatusControls({ invoice, organizationId }: { invoice: Invoice; organizationId: string }) {
+function ShipmentStatusControls({ invoice, organizationId, customer }: { invoice: Invoice; organizationId: string; customer: Customer }) {
   const { data: session } = useSession();
   const queryClient = useQueryClient();
   const mutation = useMutation({
@@ -122,7 +122,7 @@ function ShipmentStatusControls({ invoice, organizationId }: { invoice: Invoice;
   return (
     <div className="space-y-2 border-t px-3 py-3">
       <p className="text-xs font-semibold text-muted-foreground">Shipment status · {invoice.number}</p>
-      <FulfillmentControls idPrefix={`customer-${invoice.id}`} layout="compact" status={invoice.fulfillmentStatus} invoiceStatus={invoice.status} shippingMethod={invoice.shippingMethod} localTrackingNumber={invoice.localTrackingNumber} internationalTrackingNumber={invoice.internationalTrackingNumber} history={invoice.fulfillmentEvents} timeZone="Asia/Shanghai" saving={mutation.isPending} disabled={!session?.accessToken} onStatusChange={fulfillmentStatus=>mutation.mutate({fulfillmentStatus})} onTrackingSave={tracking=>mutation.mutate(tracking)}/>
+      <FulfillmentControls whatsappRecipient={{customerId: customer.id, organizationId, name: customer.name, phone: customer.phone, invoiceNumber: invoice.number}} idPrefix={`customer-${invoice.id}`} layout="compact" status={invoice.fulfillmentStatus} invoiceStatus={invoice.status} shippingMethod={invoice.shippingMethod} localTrackingNumber={invoice.localTrackingNumber} internationalTrackingNumber={invoice.internationalTrackingNumber} history={invoice.fulfillmentEvents} timeZone="Asia/Shanghai" saving={mutation.isPending} disabled={!session?.accessToken} onStatusChange={fulfillmentStatus=>mutation.mutate({fulfillmentStatus})} onTrackingSave={tracking=>mutation.mutate(tracking)}/>
       <p role="status" className="text-xs text-muted-foreground">{mutation.isPending ? 'Saving…' : mutation.isSuccess ? 'Saved · customer link updates automatically.' : 'Choose In progress or Completed for each shipment stage.'}</p>
       {mutation.isError ? <p role="alert" className="text-xs text-destructive">{mutation.error.message}</p> : null}
     </div>
@@ -195,7 +195,7 @@ export function CustomerView({
           <p className="text-sm text-muted-foreground">{customer.isDropshipper ? 'Dropshipping partner' : 'Customer'}</p>
           <h1 className="text-2xl font-semibold tracking-tight">{customer.name}</h1>
           {portalOrganizationId ? (
-            <DropshipPortalControls key={customer.id} customerId={customer.id} organizationId={portalOrganizationId} isDropshipper={customer.isDropshipper === true} />
+            <DropshipPortalControls key={customer.id} customerId={customer.id} organizationId={portalOrganizationId} isDropshipper={customer.isDropshipper === true} onResendLink={onSendWelcome ? () => { if (window.confirm('Resend the private dashboard link to ' + customer.name + ' at ' + (customer.phone || 'their saved number') + '? Confirm the customer agreed to receive it.')) onSendWelcome(); } : undefined} resending={sendingWelcome || deleting} />
           ) : null}
         </div>
         <div className="flex flex-col gap-2 sm:items-end">
@@ -347,7 +347,7 @@ export function CustomerView({
                   <CustomerInvoiceOrderSummary invoice={invoice} customer={customer} />
                   {cancelButton('invoice', invoice)}
                   {portalOrganizationId && invoice.status !== 'CANCELLED' && invoice.status !== 'VOID' ? (
-                    <ShipmentStatusControls invoice={invoice} organizationId={portalOrganizationId} />
+                    <ShipmentStatusControls invoice={invoice} organizationId={portalOrganizationId} customer={customer} />
                   ) : null}
                 </li>
               ))}
