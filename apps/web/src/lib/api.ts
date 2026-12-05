@@ -878,7 +878,7 @@ export const api = {
         address?: Customer['address'];
       }>,
     ) =>
-      apiFetch<Customer>(`/customers/${id}`, {
+      apiFetch<Customer & {whatsappMembershipStatus?:string}>(`/customers/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(data),
         token,
