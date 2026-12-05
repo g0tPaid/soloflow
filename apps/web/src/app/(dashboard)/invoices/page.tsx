@@ -560,9 +560,9 @@ export default function InvoicesPage() {
                     qcApprovalReason={invoice.qcApprovalReason}
                     qcApprovalDecidedAt={invoice.qcApprovalDecidedAt}
                     warehousePhone={invoice.customer?.phone}
-                    onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval, warehouseConsentPhone, skipWarehouseNotification) => {
-                      const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}), ...(warehouseConsentPhone ? { warehouseConsentPhone } : {}), ...(skipWarehouseNotification ? { skipWarehouseNotification } : {}) };
-                      if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
+                    onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval, warehouseConsentPhone, skipWarehouseNotification, packageDetails) => {
+                      const data = { fulfillmentStatus, ...packageDetails, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}), ...(warehouseConsentPhone ? { warehouseConsentPhone } : {}), ...(skipWarehouseNotification ? { skipWarehouseNotification } : {}) };
+                      if (fulfillmentStatus === 'QC_COMPLETED' || packageDetails) return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
                       fulfillmentMutation.mutate({ id: invoice.id, data });
                     }}
                     onTrackingSave={(tracking) =>
@@ -804,9 +804,9 @@ export default function InvoicesPage() {
                     history={invoice.fulfillmentEvents}
                     timeZone={timeZone}
                     warehousePhone={invoice.customer?.phone}
-                    onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval, warehouseConsentPhone, skipWarehouseNotification) => {
-                      const data = { fulfillmentStatus, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}), ...(warehouseConsentPhone ? { warehouseConsentPhone } : {}), ...(skipWarehouseNotification ? { skipWarehouseNotification } : {}) };
-                      if (fulfillmentStatus === 'QC_COMPLETED') return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
+                    onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval, warehouseConsentPhone, skipWarehouseNotification, packageDetails) => {
+                      const data = { fulfillmentStatus, ...packageDetails, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}), ...(warehouseConsentPhone ? { warehouseConsentPhone } : {}), ...(skipWarehouseNotification ? { skipWarehouseNotification } : {}) };
+                      if (fulfillmentStatus === 'QC_COMPLETED' || packageDetails) return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
                       fulfillmentMutation.mutate({ id: invoice.id, data });
                     }}
                     onTrackingSave={(tracking) =>
