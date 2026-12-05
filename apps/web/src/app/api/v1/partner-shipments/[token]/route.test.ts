@@ -109,6 +109,11 @@ describe('private partner shipment view', () => {
       expect(card).toContain('data-order="' + number + '"');
       expect(card.indexOf('<span>Invoice details</span>')).toBeLessThan(card.indexOf('<dl class="totals">'));
       expect(card.indexOf('href="?invoice=' + number + '"')).toBeLessThan(card.indexOf('<span>Order details</span>'));
+      expect(card).toContain('aria-label="Order stage summary"');
+      expect(card).not.toContain('aria-label="Order products"');
+      expect(card.indexOf('aria-label="Order stage summary"')).toBeLessThan(card.indexOf('<span>Invoice details</span>'));
+      expect(card).toContain('class="wallet-stage-segments"');
+      expect(card).toContain('class="wallet-order-prompt"');
       expect(card).not.toContain('aria-label="Order tracking timeline"');
       expect(card.indexOf('<span>Order details</span>')).toBeLessThan(card.indexOf('aria-label="Order progress"'));
     }
