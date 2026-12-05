@@ -119,6 +119,21 @@ describe('private partner shipment view', () => {
     }
   });
 
+  it('renders glass stage buttons with QC and package links on paid shipped orders', async () => {
+    const photoId='a'.repeat(25);
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({partner:'Buyer',hasMore:false,shipments:[{
+      number:'INV-SHIP',status:'PAID',fulfillmentStatus:'SHIPPED_INTERNATIONAL',shippingMethod:'AIR',currency:'USD',total:'25',amountPaid:'25',subtotal:'25',shipping:'0',discount:'0',taxAmount:'0',shipmentWeightKg:'8.4',items:[],qcPhotos:[{id:'b'.repeat(25)}],packagePhoto:{id:photoId}
+    }]})));
+    const html=await (await GET(new Request(path),params)).text();
+    expect(html).toContain('class="wallet-glass-stage"');
+    expect(html).toContain('data-stage-open="wallet-qc-0"');
+    expect(html).toContain('data-stage-open="wallet-package-0"');
+    expect(html).toContain('href="?packagePhoto='+photoId+'"');
+    expect(html).toContain('Package weight: 8.4 kg');
+    expect(html).toContain('wallet-photo-pulse');
+    expect(html).not.toContain('aria-label="Order products"');
+  });
+
   it('rejects unavailable invoice downloads without rendering a PDF', async () => {
     const upstream = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
     vi.stubGlobal('fetch', upstream);
