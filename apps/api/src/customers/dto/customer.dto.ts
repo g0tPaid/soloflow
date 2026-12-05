@@ -65,4 +65,8 @@ export class CreateCustomerDto {
   notes?: string;
 }
 
-export class UpdateCustomerDto extends PartialType(CreateCustomerDto) {}
+export class UpdateCustomerDto extends PartialType(CreateCustomerDto) {
+  @IsOptional()
+  @IsBoolean()
+  whatsappMembershipConsent?: boolean;
+}
