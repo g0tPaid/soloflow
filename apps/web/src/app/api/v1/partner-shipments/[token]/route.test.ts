@@ -109,9 +109,29 @@ describe('private partner shipment view', () => {
       expect(card).toContain('data-order="' + number + '"');
       expect(card.indexOf('<span>Invoice details</span>')).toBeLessThan(card.indexOf('<dl class="totals">'));
       expect(card.indexOf('href="?invoice=' + number + '"')).toBeLessThan(card.indexOf('<span>Order details</span>'));
+      expect(card).toContain('aria-label="Order stage summary"');
+      expect(card).not.toContain('aria-label="Order products"');
+      expect(card.indexOf('aria-label="Order stage summary"')).toBeLessThan(card.indexOf('<span>Invoice details</span>'));
+      expect(card).toContain('class="wallet-stage-segments"');
+      expect(card).toContain('class="wallet-order-prompt"');
       expect(card).not.toContain('aria-label="Order tracking timeline"');
       expect(card.indexOf('<span>Order details</span>')).toBeLessThan(card.indexOf('aria-label="Order progress"'));
     }
+  });
+
+  it('renders glass stage buttons with QC and package links on paid shipped orders', async () => {
+    const photoId='a'.repeat(25);
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({partner:'Buyer',hasMore:false,shipments:[{
+      number:'INV-SHIP',status:'PAID',fulfillmentStatus:'SHIPPED_INTERNATIONAL',shippingMethod:'AIR',currency:'USD',total:'25',amountPaid:'25',subtotal:'25',shipping:'0',discount:'0',taxAmount:'0',shipmentWeightKg:'8.4',items:[],qcPhotos:[{id:'b'.repeat(25)}],packagePhoto:{id:photoId}
+    }]})));
+    const html=await (await GET(new Request(path),params)).text();
+    expect(html).toContain('class="wallet-glass-stage"');
+    expect(html).toContain('data-stage-open="wallet-qc-0"');
+    expect(html).toContain('data-stage-open="wallet-package-0"');
+    expect(html).toContain('href="?packagePhoto='+photoId+'"');
+    expect(html).toContain('Package weight: 8.4 kg');
+    expect(html).toContain('wallet-photo-pulse');
+    expect(html).not.toContain('aria-label="Order products"');
   });
 
   it('rejects unavailable invoice downloads without rendering a PDF', async () => {

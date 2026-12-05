@@ -339,6 +339,14 @@ export class DropshipPortalService {
     return photo;
   }
 
+  async packagePhoto(token: unknown, photoId: unknown) {
+    if (typeof photoId !== 'string' || !/^[a-z0-9]{20,40}$/.test(photoId)) throw new NotFoundException();
+    const tokenHash = await this.resolveTokenHash(token);
+    const photo=await this.prisma.invoicePackagePhoto.findFirst({where:{id:photoId,invoice:{vendorId:null,status:'PAID',fulfillmentStatus:{in:['SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED']},customer:{isActive:true,dropshipPortal:{tokenHash}}}},select:{dataUrl:true}});
+    if(!photo)throw new NotFoundException();
+    return photo;
+  }
+
   async shipments(token: unknown, offset: number, scope: 'all' | 'shipped' = 'shipped', complete = false, light = false) {
     const tokenHash = await this.resolveTokenHash(token);
     const portal = await this.prisma.dropshipPortal.findFirst({
@@ -379,6 +387,7 @@ export class DropshipPortalService {
         shippingMethod: true, fulfillmentStatus: true, internationalTrackingNumber: true, localTrackingNumber: true,
         qcApprovalState: true, qcApprovalRevision: true, qcApprovalReason: true, qcApprovalDecidedAt: true,
         qcPhotos: { select: { id: true }, orderBy: { position: 'asc' } },
+        packagePhoto: { select: { id: true } },
         fulfillmentEvents: {
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { createdAt: true, status: true, action: true },
@@ -431,6 +440,7 @@ export class DropshipPortalService {
       hasMore: !complete && invoices.length > pageSize,
       shipments: (complete ? invoices : invoices.slice(0, pageSize)).map(({ fulfillmentEvents, shipmentContact, items, ...invoice }) => ({
         ...invoice,
+        packagePhoto: invoice.status==='PAID' && ['SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED'].some(stage=>stage===invoice.fulfillmentStatus)?invoice.packagePhoto:null,
         endRecipientName: invoice.endRecipientName || (!customer.isDropshipper ? customer.name : null),
         awaiting: !shippedStages.some((stage) => stage === invoice.fulfillmentStatus) &&
           !(invoice.fulfillmentStatus === 'SHIPPED_TO_CHINA_CENTER' &&

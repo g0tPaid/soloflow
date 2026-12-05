@@ -53,6 +53,13 @@ export class DropshipPortalController {
     return this.portals.decideQc(token, number, revision, decision, reason);
   }
 
+  @Post('package-photo')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  packagePhoto(@Body('token') token: unknown, @Body('id') id: unknown) {
+    return this.portals.packagePhoto(token,id);
+  }
+
   @Post('qc-photo')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')

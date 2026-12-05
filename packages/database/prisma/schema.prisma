@@ -595,6 +595,7 @@ model Invoice {
   qcApprovalReason String?
   qcApprovalDecidedAt DateTime?
   qcPhotos InvoiceQcPhoto[]
+  packagePhoto InvoicePackagePhoto?
   sourceQuotes      Quote[]       @relation("QuoteConvertedInvoice")
 
   @@unique([organizationId, number])
@@ -617,6 +618,15 @@ model InvoiceQcPhoto {
 
   @@index([invoiceId, position])
   @@map("invoice_qc_photos")
+}
+
+/// Private pre-shipment package image, distinct from QC.
+model InvoicePackagePhoto {
+  id String @id @default(cuid())
+  invoiceId String @unique
+  dataUrl String
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  @@map("invoice_package_photos")
 }
 
 /// One row each time a fulfillment stage is turned on or off.

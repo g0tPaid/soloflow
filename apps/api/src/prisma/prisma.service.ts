@@ -436,6 +436,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       )`);
       await tx.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "invoice_qc_photos_invoiceId_position_idx" ON "public"."invoice_qc_photos"("invoiceId", "position")`);
       await tx.invoiceQcPhoto.findFirst({ select: { id: true } });
+      await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "public"."invoice_package_photos" ("id" TEXT PRIMARY KEY, "invoiceId" TEXT NOT NULL UNIQUE REFERENCES "public"."invoices"("id") ON DELETE CASCADE ON UPDATE CASCADE, "dataUrl" TEXT NOT NULL)`);
+      await tx.invoicePackagePhoto.findFirst({select:{id:true}});
       await tx.$executeRawUnsafe(`ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "qcApprovalState" TEXT, ADD COLUMN IF NOT EXISTS "qcApprovalRevision" TEXT, ADD COLUMN IF NOT EXISTS "qcApprovalReason" TEXT, ADD COLUMN IF NOT EXISTS "qcApprovalDecidedAt" TIMESTAMP(3)`);
       await tx.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION enforce_invoice_qc_approval() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

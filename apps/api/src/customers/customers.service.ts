@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, InvoiceStatus } from '@flowbooks/database';
-import { BALANCE_EXCLUDED_STATUSES, balanceGroupsFromSums } from '@flowbooks/shared';
+import { BALANCE_EXCLUDED_STATUSES, balanceGroupsFromSums, CUSTOMER_TIERS, customerTierFromFields } from '@flowbooks/shared';
+import { randomUUID } from 'node:crypto';
+import { notifyTelegramTierUpgrade } from '../telegram-notifications';
 import { newPortalLink, shortCodeForHash } from './dropship-portal-token';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCustomerDto, UpdateCustomerDto } from './dto/customer.dto';
@@ -215,7 +217,7 @@ export class CustomersService {
     await this.findOne(organizationId, id);
     const { dropshipperNumber, dropshipperPrefix, customerTier, sendWhatsAppWelcome: _sendWhatsAppWelcome, ...fields } = dto;
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const saved = await this.prisma.$transaction(async (tx) => {
         const result = await tx.$queryRaw<{
           isDropshipper: boolean;
           dropshipperNumber: string | null;
@@ -250,8 +252,13 @@ export class CustomersService {
           const { linkNonce, tokenHash } = newPortalLink();
           await tx.dropshipPortal.upsert({ where: { customerId: id }, create: { customerId: id, linkNonce, tokenHash }, update: { linkNonce, tokenHash, createdAt: new Date() } });
         }
-        return customer;
+        const from = customerTierFromFields(existing.customFields);
+        const to = customerTierFromFields(customFields);
+        const upgrade = CUSTOMER_TIERS.indexOf(to) > CUSTOMER_TIERS.indexOf(from) ? {from,to,eventKey:randomUUID()} : null;
+        return {customer,upgrade};
       });
+      if(saved.upgrade) await notifyTelegramTierUpgrade(this.prisma,organizationId,id,saved.upgrade.from,saved.upgrade.to,saved.upgrade.eventKey);
+      return saved.customer;
     } catch (error) {
       this.rethrowCustomerError(error);
     }

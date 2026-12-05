@@ -1,4 +1,6 @@
 import { CustomersService } from './customers.service';
+import { notifyTelegramTierUpgrade } from '../telegram-notifications';
+jest.mock('../telegram-notifications',()=>({notifyTelegramTierUpgrade:jest.fn()}));
 import type { PrismaService } from '../prisma/prisma.service';
 
 describe('customer tier persistence', () => {
@@ -30,5 +32,14 @@ describe('customer tier persistence', () => {
   it('leaves customer tier unchanged for unrelated edits', async () => {
     await service.update('org', 'customer', { name: 'Renamed' });
     expect(tx.customer.update.mock.calls[0][0].data).not.toHaveProperty('customFields');
+  });
+  it('notifies after a genuine upward change, not a downgrade or unrelated edit', async () => {
+    await service.update('org', 'customer', { customerTier: 'GOLD' });
+    expect(notifyTelegramTierUpgrade).toHaveBeenCalledWith(prisma,'org','customer','BRONZE','GOLD',expect.any(String));
+    tx.$queryRaw.mockResolvedValue([{isDropshipper:false,dropshipperNumber:null,customFields:{customerTier:'GOLD'}}]);
+    await service.update('org','customer',{customerTier:'SILVER'});
+    await service.update('org','customer',{customerTier:'GOLD'});
+    await service.update('org','customer',{name:'New name'});
+    expect(notifyTelegramTierUpgrade).toHaveBeenCalledTimes(1);
   });
 });
