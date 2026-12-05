@@ -220,6 +220,7 @@ export function CustomerForm({
     },
   });
 
+  const [membershipConsent,setMembershipConsent]=useState<'keep'|'grant'|'revoke'>('keep');
   const isDropshipper = watch('isDropshipper');
   const phoneForWelcome = (watch('phone') ?? '').replace(/[\s()-]/g, '');
   const canSendWelcome = !isEdit && /^\+[1-9]\d{6,14}$/.test(phoneForWelcome);
@@ -257,6 +258,7 @@ export function CustomerForm({
             onSubmit({
               ...fields,
               ...(!isEdit ? { sendWhatsAppWelcome } : {}),
+              ...(isEdit&&membershipConsent!=='keep'?{whatsappMembershipConsent:membershipConsent==='grant'}:{}),
               ...(data.isDropshipper ? { dropshipperNumber, dropshipperPrefix } : {}),
             } as CreateCustomerInput);
           })}
@@ -274,6 +276,15 @@ export function CustomerForm({
                 {CUSTOMER_TIERS.map(tier => <option key={tier} value={tier}>{CUSTOMER_TIER_LABELS[tier]}</option>)}
               </select>
               <p className="text-xs text-muted-foreground">Shown beneath the customer name on their private tracking page.</p>
+              {isEdit&&<div className="space-y-1 rounded-md border p-3">
+                <Label htmlFor={idPrefix+'membership-consent'}>WhatsApp membership updates</Label>
+                <select id={idPrefix+'membership-consent'} className={selectClassName} value={membershipConsent} onChange={event=>setMembershipConsent(event.target.value as 'keep'|'grant'|'revoke')}>
+                  <option value="keep">Keep existing permission</option>
+                  <option value="grant">Confirm customer has opted in</option>
+                  <option value="revoke">Stop automatic membership WhatsApp updates</option>
+                </select>
+                <p className="text-xs text-muted-foreground">An opted-in customer receives a WhatsApp notification when upgraded to a higher tier. Confirm permission for their saved international phone number.</p>
+              </div>}
             </div>
             <label className="flex items-center gap-2 rounded-md border p-3 text-sm font-medium sm:col-span-2">
               <input type="checkbox" className="size-4 accent-[#E40046]" {...register('isDropshipper', { onChange: (event) => void fillSuggestedNumber(event.target.checked) })} />
