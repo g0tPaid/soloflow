@@ -317,6 +317,7 @@ export const updateInvoiceSchema = z
     warehouseConsentPhone: z.string().max(32).optional(),
     skipWarehouseNotification: z.boolean().optional(),
     qcPhotos: z.array(z.string().max(550_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/)).min(1).max(25).optional(),
+    packagePhoto: z.string().max(550_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/).optional(),
     localTrackingNumber: trackingNumberField,
     internationalTrackingNumber: trackingNumberField,
     items: z.array(invoiceItemSchema).min(1, 'At least one item is required').optional(),
