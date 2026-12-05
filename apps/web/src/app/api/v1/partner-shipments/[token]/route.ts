@@ -325,7 +325,7 @@ function historyState(row: ImportedShipment) {
   return { active: !closed, shipped: /^(shipped|in transit|out for delivery|delivered|received|completed)(\b|$)/.test(status) };
 }
 
-function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = false, index = 0, isDropshipper = false, paymentsEnabled = false) {
+function shipmentCard(shipment: Shipment, photos: string[], _imagesDeferred = false, index = 0, isDropshipper = false, paymentsEnabled = false) {
   const deliveryAddress = [shipment.endRecipientAddress, shipment.shipmentContact?.addressLine2,
     [shipment.shipmentContact?.city, shipment.shipmentContact?.region, shipment.shipmentContact?.postcode].filter(Boolean).join(' '),
     shipment.shipmentContact?.country || shipment.shippingToCountry].filter(Boolean).join('\n');
@@ -334,13 +334,6 @@ function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = fal
   const currency = shipment.currency;
   const price = (amount: string) => money(amount, currency);
   const productImages = shipment.items.map(item => imageUrl(item.imageUrl));
-  // Keep embedded images in the item rows rather than duplicating large base64 strings in the overview.
-  const preview = shipment.items.map((item, i) => ({ item, i, image: productImages[i] })).filter(entry => entry.image !== null && !entry.image.startsWith('data:')).slice(0, 4);
-  const firstProduct = shipment.items[0];
-  const productSummary = firstProduct ? '<section class="wallet-product-preview" aria-label="Order products"><div class="wallet-product-caption"><strong>' + escapeHtml(firstProduct.name || firstProduct.description || 'Product') + '</strong><span>' + shipment.items.length + (shipment.items.length === 1 ? ' item' : ' items') + '</span></div>' +
-    (preview.length ? '<div class="wallet-product-thumbs">' + preview.map(({item, image}) => '<figure><img src="' + escapeHtml(image) + '" alt="' + escapeHtml(item.name || item.description || 'Product') + '" width="76" height="76" loading="lazy" decoding="async" referrerpolicy="no-referrer"></figure>').join('') +
-    (shipment.items.length > preview.length ? '<span class="wallet-product-more">+' + (shipment.items.length - preview.length) + '</span>' : '') + '</div>' :
-    (imagesDeferred ? '<span class="wallet-product-loading">Loading product photos…</span>' : '')) + '</section>' : '';
   const products = shipment.items.map((item, i) => {
     const image = productImages[i];
     const title = item.name || item.description || 'Product';
@@ -361,6 +354,7 @@ function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = fal
   const currentStage = stages.find(stage => stage.state === 'in-progress') ?? stages.find(stage => stage.state === 'pending') ?? stages[stages.length - 1];
   const checkmark = '<svg class="ios-check" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4.1 8.1 6.8 10.8 12 5.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const progress = inactive ? '' : '<section class="progress-panel" aria-label="Order progress"><div class="stage-hero'+(allDone?' all-done':'')+'"'+(!allDone?' aria-current="step"':'')+'><div class="hero-art">'+stageIllustration(currentStage.value)+'</div><div class="hero-copy"><span class="hero-kicker">'+(allDone?'ORDER COMPLETE':'CURRENT STAGE')+'</span><strong>'+escapeHtml(currentStage.label)+'</strong></div><span class="wallet-stage-status'+(allDone?' complete':'')+'" aria-hidden="true">'+(allDone?checkmark:'')+'</span></div><ol class="shipment-progress" aria-label="Order progress">'+stages.filter(stage=>allDone || stage!==currentStage).map(stage=>'<li class="'+stage.state+'"'+(stage.state==='in-progress'?' aria-current="step"':'')+'><span class="stage-visual" aria-hidden="true">'+stageIllustration(stage.value)+'</span><span class="stage-label">'+escapeHtml(stage.label)+'</span><span class="progress-icon" aria-hidden="true">'+(stage.state==='completed'?checkmark:'')+'</span></li>').join('')+'</ol></section>';
+  const compactProgress = inactive ? '' : '<section class="wallet-stage-overview" aria-label="Order stage summary"><div class="wallet-stage-heading"><strong>Order progress</strong><span>'+completed+' of '+stages.length+' completed</span></div><ol class="wallet-stage-segments" aria-label="Shipment stages" style="--stage-count:'+stages.length+'">'+stages.map(stage=>'<li class="'+stage.state+'"'+(stage.state==='in-progress'?' aria-current="step"':'')+'><span class="wallet-segment" aria-hidden="true"></span><span class="wallet-segment-label">'+escapeHtml(stage.label)+'</span><span class="wallet-stage-sr">'+escapeHtml(stage.state==='completed'?'Completed':stage.state==='in-progress'?'Current stage':'Pending')+'</span></li>').join('')+'</ol></section>';
   const galleryId = 'wallet-qc-' + index;
   const qcCount = (shipment.qcPhotos ?? []).filter(photo => /^[a-z0-9]{20,40}$/.test(photo.id)).length;
   return '<article class="wallet-order"><header><div><p class="eyebrow">Invoice ' + escapeHtml(shipment.number) + '</p>' +
@@ -368,7 +362,7 @@ function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = fal
     (shipment.issueDate ? '<p class="wallet-date">Invoiced on ' + escapeHtml(shipment.issueDate.slice(0, 10)) + '</p>' : '') + '</div>' +
     '<span class="badge' + (awaitingPayment || shipment.awaiting || inactive ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header>' +
     (balance ? '<div class="wallet-invoice-payment '+(balance.paid?'paid':'unpaid')+'"><span>'+(balance.paid?'Paid in full':balance.cents===0?'Awaiting payment confirmation':Number(shipment.amountPaid)>0?'Partially paid':'Awaiting payment')+'</span><strong>'+escapeHtml(balance.paid?'Paid':balance.cents===0?'Not confirmed':price((balance.cents/100).toFixed(2))+' due')+'</strong></div>' : '') +
-    productSummary + recipientSummary +
+    compactProgress + recipientSummary +
     '<details class="wallet-details wallet-invoice-details" data-order="' + escapeHtml('invoice:' + shipment.number) + '"' + (index === 0 ? ' open' : '') + '><summary><span>Invoice details</span><span class="wallet-chevron" aria-hidden="true"></span></summary><dl class="details" id="wallet-invoice-' + index + '">' + detail('Recipient', shipment.endRecipientName || 'Not provided') +
     detail('Delivery address', [shipment.endRecipientAddress, shipment.shipmentContact?.addressLine2,
       [shipment.shipmentContact?.city, shipment.shipmentContact?.region, shipment.shipmentContact?.postcode].filter(Boolean).join(' '),
@@ -383,7 +377,7 @@ function shipmentCard(shipment: Shipment, photos: string[], imagesDeferred = fal
     (invoiceDownloadEligible(shipment) ? '<div class="wallet-receipt">' +
       (paymentReceiptEligible(shipment) ? '<a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a>' : '') +
       '<a class="wallet-receipt-button wallet-invoice-button" href="?invoice=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h4M10 12h5m-5 4h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download invoice</span><small>PDF</small></a>' + portalPaymentButtons(shipment, paymentsEnabled) + '</div>' : '') +
-    '<details class="wallet-details wallet-order-details" data-order="' + escapeHtml(shipment.number) + '"><summary><span>Order details</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
+    '<details class="wallet-details wallet-order-details" data-order="' + escapeHtml(shipment.number) + '"><summary><span>Order details</span><span class="wallet-order-prompt">View journey &amp; shipment updates</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' +
     progress + (tracking && !inactive ? '<div class="wallet-tracking">' + trackShipmentButton() + '<button type="button" class="wallet-copy" data-copy="' + escapeHtml(tracking) + '">Copy tracking no.</button></div>' : '') + (qcCount && !shipment.qcApprovalState ? '<div id="' + galleryId + '">' + qcPhotoGallery(shipment.qcPhotos) + '</div>' : '') + shipmentPhotos(photos) + '</details>' +
     (shipment.qcApprovalState ? '<div id="'+galleryId+'">'+qcApprovalCard(shipment)+'</div>' : '') + '</article>';
 }
@@ -762,6 +756,13 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
 .shipments .wallet-order .wallet-tracking .wallet-copy{background:linear-gradient(150deg,#fff,#f2f2f5);box-shadow:inset 0 1px 1px #fff,0 3px 8px #25212912}
 @media(max-width:600px){.shipments .wallet-order .wallet-order-details .stage-hero{gap:8px;padding:9px 10px;min-height:76px}.shipments .wallet-order .wallet-order-details .hero-copy{padding-left:8px}.shipments .wallet-order .wallet-order-details .shipment-progress li{gap:4px;padding:5px 6px;min-height:53px;font-size:11px}.shipments .wallet-order .wallet-order-details .stage-visual{flex-basis:28px;width:28px;height:28px}.shipments .wallet-order .wallet-order-details .stage-label{padding-left:5px}.shipments .wallet-order .wallet-order-details .shipment-progress .progress-icon{flex-basis:14px;width:14px;height:14px}}
 @media(max-width:350px){.shipments .wallet-order .wallet-order-details .shipment-progress{grid-template-columns:1fr}}
+
+/* Always-visible stages and larger order-details control. */
+.wallet-stage-overview{margin:0 0 10px;padding:11px 10px;border:1px solid #e5e1e6;border-radius:14px;background:linear-gradient(150deg,#fff,#f5f4f6);box-shadow:inset 0 1px 1px #fff}
+.wallet-stage-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;color:#66636b;margin-bottom:9px}.wallet-stage-heading strong{color:#30242c;font-size:12px}.wallet-stage-segments{display:grid!important;grid-template-columns:repeat(var(--stage-count),minmax(0,1fr));gap:4px;list-style:none!important;padding:0!important;margin:0!important}.wallet-stage-segments li{display:flex!important;flex-direction:column;align-items:center;gap:5px;min-width:0;border:0!important;padding:0!important;text-align:center}.wallet-segment{display:block;width:100%;height:7px;border-radius:99px;background:#dcdce2}.wallet-stage-segments .completed .wallet-segment{background:linear-gradient(180deg,#79e3a9,#239957);box-shadow:0 1px 3px #238e4a25}.wallet-stage-segments .in-progress .wallet-segment{background:linear-gradient(90deg,#8e1744,#e75180,#8e1744);background-size:200% 100%;box-shadow:0 0 6px #e7518055}.wallet-segment-label{font-size:clamp(8px,1.6vw,10px);line-height:1.2;overflow-wrap:anywhere;color:#706b74}.wallet-stage-segments .completed .wallet-segment-label{color:#167443}.wallet-stage-segments .in-progress .wallet-segment-label{color:#8e1744;font-weight:750}.wallet-stage-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.shipments .wallet-order .wallet-order-details>summary{display:flex;align-items:center;gap:9px;min-height:48px;padding:12px 14px;margin:7px 0;border:1px solid #e9c6d3;border-radius:14px;background:linear-gradient(155deg,#fff,#f8e7ee);color:#8e1744;font-size:15px;font-weight:750;box-shadow:inset 0 1px 1px #fff,0 3px 8px #8e174414;cursor:pointer}.wallet-order-prompt{font-size:11px;font-weight:500;color:#79616c;margin-left:auto}.shipments .wallet-order .wallet-order-details>summary .wallet-chevron{margin-left:0;flex:none}.wallet-order-details>summary:focus-visible{outline:2px solid #8e1744;outline-offset:2px}
+@media(max-width:420px){.wallet-stage-segments{gap:3px}.wallet-segment-label{font-size:8px}.wallet-order-prompt{display:none}.shipments .wallet-order .wallet-order-details>summary .wallet-chevron{margin-left:auto}}
+@media(prefers-reduced-motion:no-preference){.wallet-stage-segments .in-progress .wallet-segment{animation:wallet-segment-flow 2.5s linear infinite}.wallet-order-details:not([open])>summary .wallet-chevron{animation:wallet-detail-cue 2.6s ease-in-out infinite}@keyframes wallet-segment-flow{to{background-position:200% 0}}@keyframes wallet-detail-cue{0%,70%,100%{translate:0 0}82%{translate:0 3px}}}
 
 `;
 
