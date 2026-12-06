@@ -3,6 +3,7 @@ import { TENANT_HEADER } from '@flowbooks/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { googleAdsReport } from './google-ads-reporting';
+import { adsCustomerAttribution } from './ads-customer-attribution';
 
 @Controller('google-ads')
 @UseGuards(JwtAuthGuard)
@@ -22,6 +23,9 @@ export class GoogleAdsController {
     if (!member || member.user.suspendedAt || !['OWNER', 'ADMIN'].includes(member.role)) {
       throw new ForbiddenException('Advertising reports require organization administrator access.');
     }
-    return googleAdsReport(days);
+    const report = await googleAdsReport(days) as {configured:boolean; currency?:string|null; timeZone?:string};
+    if (!report.configured || !report.currency) return report;
+    try { return { ...report, attribution: await adsCustomerAttribution(this.prisma, organizationId, Number(days ?? '30'), report.currency, report.timeZone ?? 'Asia/Shanghai') }; }
+    catch { return { ...report, attribution: null }; }
   }
 }
