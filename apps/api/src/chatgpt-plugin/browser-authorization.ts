@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt, createHmac, timingSafeEqual } from 'node:crypto';
 import type Redis from 'ioredis';
-import type { PrismaService } from '../prisma/prisma.service';
+import type { PrismaClient } from '@flowbooks/database';
 import type { CustomerLinkIdentity, LinkedCustomer } from './customer-link-identity';
 import type { CustomerOAuthGrants } from './customer-oauth-grants';
 
@@ -18,7 +18,7 @@ function equal(a: string, b: string) {
 }
 
 export class BrowserAuthorization {
-  constructor(private readonly redis: Redis, private readonly prisma: PrismaService,
+  constructor(private readonly redis: Redis, private readonly prisma: Pick<PrismaClient, 'customer'>,
     private readonly identity: CustomerLinkIdentity, private readonly grants: CustomerOAuthGrants,
     private readonly secret: string, private readonly sendCode: (email: string, code: string) => Promise<void>) {
     if (secret.length < 32) throw new Error('Account linking requires a dedicated secret.');
