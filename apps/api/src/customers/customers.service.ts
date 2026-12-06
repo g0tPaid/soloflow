@@ -298,10 +298,12 @@ export class CustomersService {
 
   async remove(organizationId: string, id: string) {
     await this.findOne(organizationId, id);
-    return this.prisma.$transaction(async (tx) => {
+    const customer=await this.prisma.$transaction(async (tx) => {
       const customer = await tx.customer.update({ where: { id }, data: { isActive: false } });
       await tx.dropshipPortal.deleteMany({ where: { customerId: id } });
       return customer;
     });
+    await syncMemberWallet(this.prisma,organizationId,id).catch(()=>this.logger.warn('Google Wallet membership deactivation not confirmed for '+id));
+    return customer;
   }
 }
