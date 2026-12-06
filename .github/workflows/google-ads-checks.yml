@@ -23,6 +23,6 @@ jobs:
       - run: pnpm --filter @flowbooks/database generate
       - run: pnpm --filter @flowbooks/database build
       - run: pnpm --filter @flowbooks/shared build
-      - run: pnpm --filter @flowbooks/api exec jest --runInBand google-ads-reporting.spec.ts
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand google-ads-reporting.spec.ts google-ads.controller.spec.ts
       - run: pnpm --filter @flowbooks/api lint
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit

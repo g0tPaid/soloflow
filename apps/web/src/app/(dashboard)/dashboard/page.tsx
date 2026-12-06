@@ -150,7 +150,7 @@ export default function DashboardPage() {
         <MobileHubActions />
       </div>
 
-      {session?.user?.isSuperAdmin && (
+      {['OWNER','ADMIN'].includes(organization?.role ?? '') && (
         <a href="/advertising" className="flex items-center justify-between rounded-xl border bg-card p-4 hover:bg-accent">
           <div><p className="font-semibold">Google Ads</p><p className="text-sm text-muted-foreground">Advertising spend, clicks and conversion performance</p></div><TrendingUp className="h-5 w-5 text-muted-foreground" />
         </a>
