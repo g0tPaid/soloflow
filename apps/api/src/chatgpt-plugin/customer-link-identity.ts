@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import type { PrismaClient } from '@flowbooks/database';
 import { hashPortalToken, hashPrefixForShortCode } from '../customers/dropship-portal-token';
 import type { VerifiedCustomerSubject } from './customer-order-reader';
 
@@ -8,7 +8,7 @@ export type LinkedCustomer = VerifiedCustomerSubject & { portalHash: string };
 // Use only inside a first-party authorization/consent page. Never expose
 // portal bearer links or their hashes to an MCP tool or to ChatGPT.
 export class CustomerLinkIdentity {
-  constructor(private readonly prisma: PrismaService, private readonly organizationId: string) {}
+  constructor(private readonly prisma: Pick<PrismaClient, 'dropshipPortal'>, private readonly organizationId: string) {}
 
   private denied(): never {
     throw new ForbiddenException('Unable to verify customer account.');
