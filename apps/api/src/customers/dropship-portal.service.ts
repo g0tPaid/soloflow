@@ -1,3 +1,4 @@
+import { issueMemberWallet, walletPublishingEnabled, syncMemberWallet } from './google-wallet';
 import { telegramEnabled, telegramPortal } from '../telegram-notifications';
 import { BadRequestException, Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@flowbooks/database';
@@ -199,6 +200,7 @@ export class DropshipPortalService {
         data: { name, alternatePhone },
       });
       if (saved.count !== 1) throw new NotFoundException();
+      await syncMemberWallet(this.prisma,customer.organizationId,customer.id).catch(()=>undefined);
       return { ...contact, name, alternatePhone, address };
     }
     if (operation === 'save') {
@@ -218,6 +220,16 @@ export class DropshipPortalService {
       if (saved.count !== 1) throw new NotFoundException();
     }
     return { ...contact, address };
+  }
+
+  async wallet(token:unknown, operation:unknown) {
+    if(operation!=='status'&&operation!=='save')throw new BadRequestException('Invalid Wallet operation');
+    const tokenHash=await this.resolveTokenHash(token);
+    const portal=await this.prisma.dropshipPortal.findFirst({where:{tokenHash,customer:{isActive:true}},select:{customer:{select:{id:true,organizationId:true}}}});
+    if(!portal)throw new NotFoundException();
+    const c=portal.customer;
+    if(operation==='status')return {enabled:walletPublishingEnabled(c.organizationId)};
+    return issueMemberWallet(this.prisma,c.organizationId,c.id);
   }
 
   async telegram(token: unknown, operation: unknown) {
