@@ -4,6 +4,8 @@ import type { INestApplication } from '@nestjs/common';
 import { PrismaService } from './prisma/prisma.service';
 import { processQcReplies } from './invoices/qc-notification';
 import { newPortalLink, shortCodeForHash } from './customers/dropship-portal-token';
+import { readAdsReference, type AdsReference } from './admin/ads-reference';
+import { findAdsClickCampaign } from './admin/google-ads-reporting';
 
 // Shared or unknown calling codes are left blank for staff confirmation.
 const callingCodes = new Map('971:AE 966:SA 974:QA 968:OM 973:BH 965:KW 86:CN 91:IN 92:PK 880:BD 94:LK 977:NP 44:GB 33:FR 49:DE 39:IT 34:ES 351:PT 31:NL 32:BE 43:AT 41:CH 45:DK 46:SE 47:NO 358:FI 48:PL 420:CZ 421:SK 36:HU 40:RO 359:BG 30:GR 353:IE 354:IS 352:LU 370:LT 371:LV 372:EE 380:UA 375:BY 90:TR 20:EG 27:ZA 234:NG 254:KE 233:GH 212:MA 213:DZ 216:TN 218:LY 251:ET 255:TZ 256:UG 260:ZM 263:ZW 237:CM 225:CI 221:SN 249:SD 211:SS 962:JO 961:LB 964:IQ 98:IR 972:IL 970:PS 967:YE 963:SY 93:AF 60:MY 65:SG 62:ID 63:PH 66:TH 84:VN 855:KH 856:LA 95:MM 673:BN 81:JP 82:KR 852:HK 853:MO 886:TW 976:MN 61:AU 64:NZ 679:FJ 675:PG 52:MX 55:BR 54:AR 56:CL 57:CO 51:PE 58:VE 593:EC 591:BO 595:PY 598:UY 502:GT 503:SV 504:HN 505:NI 506:CR 507:PA 53:CU 509:HT 994:AZ 995:GE 374:AM 998:UZ 996:KG 992:TJ 993:TM 960:MV 975:BT 264:NA 267:BW 230:MU 248:SC 250:RW 257:BI 258:MZ 244:AO 243:CD 242:CG 241:GA 236:CF 235:TD 227:NE 226:BF 223:ML 224:GN 220:GM 232:SL 231:LR 229:BJ 228:TG 222:MR 252:SO 253:DJ 291:ER 261:MG 265:MW 266:LS 268:SZ 355:AL 387:BA 381:RS 382:ME 389:MK 385:HR 386:SI 373:MD 356:MT 357:CY 376:AD 377:MC 378:SM 423:LI 383:XK'.split(' ').map(pair => pair.split(':') as [string, string]));
@@ -13,7 +15,7 @@ export function countryForWhatsApp(number: string): string | undefined {
     if (country) return country;
   }
 }
-type Inbound = { number: string; name: string };
+type Inbound = { number: string; name: string; adsReference?: AdsReference };
 export function inboundContacts(payload: any, now = Date.now()): Inbound[] {
   if (payload?.object !== 'whatsapp_business_account' || !Array.isArray(payload.entry)) return [];
   const contacts = new Map<string, Inbound>();
@@ -33,14 +35,15 @@ export function inboundContacts(payload: any, now = Date.now()): Inbound[] {
         if (!contact || contacts.has(number)) continue;
         const name = typeof contact.profile?.name === 'string'
           ? contact.profile.name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) : '';
-        contacts.set(number, { number, name: name || 'WhatsApp customer' });
+        const adsReference = message.type === 'text' ? readAdsReference(message.text?.body) : null;
+        contacts.set(number, { number, name: name || 'WhatsApp customer', ...(adsReference ? { adsReference } : {}) });
       }
     }
   }
   return [...contacts.values()];
 }
 export async function onboardContact(prisma: PrismaService, organizationId: string, contact: Inbound) {
-  return prisma.$transaction(async tx => {
+  const result = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId + ':' + contact.number}, 0))::text AS locked`;
     // Include inactive and manually added customers: never disclose an existing
     // account's bearer link simply because someone messages from its number.
@@ -57,15 +60,33 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
     if (!branding || typeof branding !== 'object' || Array.isArray(branding) || branding.whatsappAutoOnboarding === false) { console.log('WhatsApp onboarding skipped: company preference disabled or unavailable'); return null; }
     const country = countryForWhatsApp(contact.number);
     const { tokenHash, linkNonce } = newPortalLink();
+    let clickDigest: string | undefined;
+    if (contact.adsReference && process.env.ADS_ATTRIBUTION_KEY && organizationId === process.env.GOOGLE_ADS_ORGANIZATION_ID) {
+      const digest = createHmac('sha256', process.env.ADS_ATTRIBUTION_KEY).update('ads-click-v1:' + contact.adsReference.g).digest('hex');
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId + ':ads:' + digest}, 0))::text AS locked`;
+      const used = await tx.$queryRaw<{id: string}[]>`SELECT id FROM customers WHERE "organizationId" = ${organizationId} AND "customFields"->'adsAttribution'->>'clickDigest' = ${digest} LIMIT 1`;
+      if (!used.length) clickDigest = digest;
+    }
     const customer = await tx.customer.create({ data: {
       organizationId, name: contact.name, phone: '+' + contact.number,
       currency: organization.settings?.currency || 'USD', isDropshipper: false,
       address: country ? { country } : {},
-      customFields: { customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW', countryInferredFromPhone: Boolean(country) },
+      customFields: { customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW', countryInferredFromPhone: Boolean(country), ...(clickDigest ? { adsAttribution: { state: 'PENDING', clickDigest, capturedAt: new Date(contact.adsReference!.t * 1000).toISOString() } } : {}) },
       dropshipPortal: { create: { tokenHash, linkNonce } },
     } });
-    return { to: contact.number, name: contact.name, customerId: customer.id, url: 'https://sourcing.center/c/' + shortCodeForHash(tokenHash) };
+    return { to: contact.number, name: contact.name, customerId: customer.id, url: 'https://sourcing.center/c/' + shortCodeForHash(tokenHash), clickDigest };
   });
+  if (!result) return null;
+  const { clickDigest, ...reply } = result;
+  if (clickDigest && contact.adsReference) {
+    // Never delay onboarding or store the raw Google click ID.
+    void (async () => {
+      const verified = await findAdsClickCampaign(contact.adsReference!.g, contact.adsReference!.t);
+      const data = { state: verified ? 'VERIFIED' : 'UNMATCHED', clickDigest, capturedAt: new Date(contact.adsReference!.t * 1000).toISOString(), ...verified };
+      await prisma.$executeRaw`UPDATE customers SET "customFields" = jsonb_set(coalesce("customFields", '{}'::jsonb), '{adsAttribution}', ${JSON.stringify(data)}::jsonb) WHERE id = ${reply.customerId} AND "organizationId" = ${organizationId} AND "customFields"->'adsAttribution'->>'clickDigest' = ${clickDigest}`;
+    })().catch(() => console.warn('Ads attribution verification unavailable'));
+  }
+  return reply;
 }
 export function registerWhatsAppOnboarding(app: INestApplication) {
   const prisma = app.get(PrismaService);
