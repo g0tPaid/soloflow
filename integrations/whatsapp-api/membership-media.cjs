@@ -14,17 +14,18 @@ async function membershipSchema(E,auth,from,tier,fetcher=fetch){
   const q=new URLSearchParams({name:expected.name,fields:'name,language,status,category,parameter_format,components',limit:'20'});
   const r=await fetcher('https://graph.facebook.com/v25.0/'+E.WHATSAPP_WABA_ID+'/message_templates?'+q,{headers:auth,signal:AbortSignal.timeout(6000)});
   const j=await r.json();
-  if(!r.ok||!Array.isArray(j.data))return null;
+  if(!r.ok||!Array.isArray(j.data)){console.warn('MEMBERSHIP_SCHEMA_LOOKUP '+JSON.stringify({tier,http:r.status,errorCode:j.error?.code}));return null;}
   for(const t of j.data){
     if(t.name!==expected.name||!['en','en_US','en_GB'].includes(t.language)||t.status!=='APPROVED'||(t.parameter_format&&t.parameter_format!=='POSITIONAL')||!Array.isArray(t.components))continue;
     const body=t.components.find(c=>c.type==='BODY'),header=t.components.find(c=>c.type==='HEADER'),buttons=t.components.find(c=>c.type==='BUTTONS')?.buttons;
     const text=typeof body?.text==='string'?body.text.replace(/[*_]/g,'').replace(/\s+/g,' '):'';
     const vars=[...new Set(text.match(/\{\{\d+\}\}/g)||[])];
     const bodyOk=expected.fixed?vars.join(',')==='{{1}}'&&text.toLowerCase().includes('from '+from.toLowerCase()+' to '+tier.toLowerCase()):vars.join(',')==='{{1}},{{2}},{{3}}'&&/from\s+\{\{2\}\}\s+to\s+\{\{3\}\}/i.test(text);
-    if(!/congratulat/i.test(text)||!/membership/i.test(text)||!bodyOk||buttons?.length!==1||buttons[0].type!=='URL'||buttons[0].url!=='https://sourcing.center/c/{{1}}'||header?.format!=='IMAGE')continue;
+    if(!/congratulat/i.test(text)||!/membership/i.test(text)||!bodyOk||buttons?.length!==1||buttons[0].type!=='URL'||!['https://sourcing.center/c/{{1}}','https://sourcing.center/c/%7B%7B1%7D%7D{{1}}'].includes(buttons[0].url)||header?.format!=='IMAGE')continue;
     if(t.components.some(c=>!['BODY','HEADER','FOOTER','BUTTONS'].includes(c.type)))continue;
     return {name:t.name,language:t.language,image:true,fixed:expected.fixed,sampleUrl:header.example?.header_handle?.[0]};
   }
+  console.warn('MEMBERSHIP_SCHEMA_MISMATCH '+JSON.stringify({tier,expected:expected.name,templates:j.data.map(t=>({name:t.name,status:t.status,language:t.language,parameterFormat:t.parameter_format,components:t.components?.map(c=>({type:c.type,format:c.format,variables:c.text?.match(/\{\{\d+\}\}/g),buttons:c.buttons?.map(b=>({type:b.type,urlMatches:['https://sourcing.center/c/{{1}}','https://sourcing.center/c/%7B%7B1%7D%7D{{1}}'].includes(b.url)})),hasSample:!!c.example?.header_handle?.[0]}))}))}));
   return null;
 }
 function safeSampleUrl(value){

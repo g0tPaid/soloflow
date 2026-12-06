@@ -14,6 +14,8 @@ test('fetch approved header example and reject static URL or wrong body',async()
  const t={name:'soloflow_membership_upgrade_v1',language:'en',status:'APPROVED',components:[{type:'HEADER',format:'IMAGE',example:{header_handle:[sample]}},{type:'BODY',text:'Congratulations, {{1}}! Your membership has been upgraded from {{2}} to {{3}}.'},{type:'BUTTONS',buttons:[{type:'URL',url:'https://sourcing.center/c/{{1}}'}]}]};
  const fetcher=async()=>Response.json({data:[t]});
  assert.equal((await membershipSchema(E,{},'SILVER','GOLD',fetcher)).sampleUrl,sample);
+ t.components[2].buttons[0].url='https://sourcing.center/c/%7B%7B1%7D%7D{{1}}';
+ assert.equal((await membershipSchema(E,{},'SILVER','GOLD',fetcher)).sampleUrl,sample);
  t.components[2].buttons[0].url='https://sourcing.center';
  assert.equal(await membershipSchema(E,{},'SILVER','GOLD',fetcher),null);
 });
