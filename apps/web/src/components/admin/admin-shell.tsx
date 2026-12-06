@@ -32,6 +32,7 @@ const NAV = [
   { href: '/admin/products', label: 'Products', icon: Package },
   { href: '/admin/companies', label: 'Companies', icon: Building2 },
   { href: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
+  { href: '/admin/search-console', label: 'Google Search Console', icon: Search },
   { href: '/admin/search', label: 'Search', icon: Search },
 ];
 
