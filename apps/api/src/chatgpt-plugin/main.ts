@@ -6,6 +6,7 @@ import { BrowserAuthorization } from './browser-authorization';
 import { CustomerLinkIdentity } from './customer-link-identity';
 import { CustomerOAuthGrants } from './customer-oauth-grants';
 import { CustomerOrderReader } from './customer-order-reader';
+import { ReviewerDemo, demoNamespace, isDemo, demoList, demoGet } from './reviewer-demo';
 import { createMcpApp } from './mcp-app';
 
 function required(name: string) {
@@ -131,12 +132,15 @@ async function main() {
   }
   // Test mode only: exactly one existing customer, checked on every authorization
   // and token use. Never modify a customer record or log account identifiers.
+  const demoPassword=process.env.SOURCING_CHATGPT_REVIEWER_PASSWORD;
+  const demo=demoPassword?new ReviewerDemo(demoPassword,profileSecret):undefined;
   const allowedEmail=testEmail!;
   const allowedCustomer=await prisma.customer.findFirst({where:{organizationId,isActive:true,email:{equals:allowedEmail,mode:'insensitive'},dropshipPortal:{isNot:null}},select:{id:true}});
   if(!allowedCustomer) throw new Error('Test account unavailable.');
   const allowedCustomerId=allowedCustomer.id;
   class TestIdentity extends CustomerLinkIdentity {
     override async revalidate(link: Parameters<CustomerLinkIdentity['revalidate']>[0]) {
+      if(demoNamespace(link)){if(!demo)throw Error('Demo disabled.');return demo.revalidate(link);}
       const subject=await super.revalidate(link);
       if(subject.customerId!==allowedCustomerId) throw new Error('Account unavailable.');
       const current=await prisma.customer.findFirst({where:{id:allowedCustomerId,organizationId,isActive:true,email:{equals:allowedEmail,mode:'insensitive'}},select:{id:true}});
@@ -159,7 +163,7 @@ async function main() {
       redirect:'error',signal:AbortSignal.timeout(10000),
     });
     if (!response.ok) { console.warn('ChatGPT email delivery HTTP status: '+response.status); throw new Error('Verification email failed.'); }
-  });
+  },demo);
   let verifiedUntil = 0;
   const validateClient = async () => {
     if (Date.now()<verifiedUntil) return;
@@ -172,7 +176,20 @@ async function main() {
     if(doc.client_id!==clientId || !Array.isArray(doc.redirect_uris) || !doc.redirect_uris.includes(redirectUri) || !methods.includes('none')) throw new Error('Unrecognized OAuth client.');
     verifiedUntil=Date.now()+300000;
   };
-  const app=createMcpApp({origin,clientId,redirectUri,resource,profileSecret},{browser,grants,orders:new CustomerOrderReader(prisma,organizationId),validateClient});
+  const liveOrders=new CustomerOrderReader(prisma,organizationId);
+  const orders={
+    list:async(subject:Parameters<CustomerOrderReader['list']>[0],offset?:number)=>{
+      if(demoNamespace(subject)){if(!demo||!isDemo(subject))throw Error('Invalid demo subject.');return demoList(subject,offset);}
+      if(subject.organizationId!==organizationId||subject.customerId!==allowedCustomerId)throw Error('Account unavailable.');
+      return liveOrders.list(subject,offset);
+    },
+    get:async(subject:Parameters<CustomerOrderReader['get']>[0],number:string)=>{
+      if(demoNamespace(subject)){if(!demo||!isDemo(subject))throw Error('Invalid demo subject.');return demoGet(subject,number);}
+      if(subject.organizationId!==organizationId||subject.customerId!==allowedCustomerId)throw Error('Account unavailable.');
+      return liveOrders.get(subject,number);
+    }
+  };
+  const app=createMcpApp({origin,clientId,redirectUri,resource,profileSecret,demoEnabled:!!demo},{browser,grants,orders,validateClient});
   const server=app.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('Sourcing Center MCP service listening.'));
   const stop=()=>{server.close(()=>{void Promise.allSettled([prisma.$disconnect(),redis.quit()]).then(()=>process.exit(0));});};
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
