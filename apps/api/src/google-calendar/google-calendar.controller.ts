@@ -37,6 +37,9 @@ export class GoogleCalendarController{
  @Post('customers/:id/meetings')
  @UseGuards(JwtAuthGuard,TenantMemberGuard)
  create(@Headers(TENANT_HEADER) org:string,@Req() req:AuthRequest,@Param('id') id:string,@Body() body:unknown){return this.service.create(org,req.user.sub,id,body);}
+ @Post('customers/:id/meetings/:meetingId/whatsapp')
+ @UseGuards(JwtAuthGuard,TenantMemberGuard)
+ sendWhatsApp(@Headers(TENANT_HEADER) org:string,@Req() req:AuthRequest,@Param('id') id:string,@Param('meetingId') meetingId:string,@Body() body:{consent?:unknown}){return this.service.sendWhatsApp(org,req.user.sub,id,meetingId,body?.consent);}
  @Post('customers/:id/meetings/:meetingId/refresh')
  @UseGuards(JwtAuthGuard,TenantMemberGuard)
  refresh(@Headers(TENANT_HEADER) org:string,@Req() req:AuthRequest,@Param('id') id:string,@Param('meetingId') meetingId:string){return this.service.refresh(org,req.user.sub,id,meetingId);}
