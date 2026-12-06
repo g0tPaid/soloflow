@@ -64,11 +64,15 @@ export class BrowserAuthorization {
   }
 
   async requestCode(id: string, browser: string, credential: string) {
-    const { k, raw, record } = await this.load(id, browser);
+    const { k, raw, record } = await this.load(id, browser).catch(()=>{console.warn('ChatGPT verification: browser session missing, expired or mismatched.');throw invalid();});
     if (record.linked) throw invalid();
     await this.limit('start-attempts', id, 3, 600);
-    const linked = await this.identity.verifyPortalCredential(credential);
-    const email = await this.email(linked);
+    let linked: LinkedCustomer;
+    try { linked = await this.identity.verifyPortalCredential(credential); }
+    catch { console.warn('ChatGPT verification: dashboard credential rejected or account not eligible.'); throw invalid(); }
+    let email: string;
+    try { email = await this.email(linked); }
+    catch { console.warn('ChatGPT verification: saved customer email unavailable or account not eligible.'); throw invalid(); }
     await this.limit('customer-email', linked.customerId, 3, 3600);
     const otp = String(randomInt(0, 1000000)).padStart(6, '0');
     const next = JSON.stringify({ ...record, linked, otpHash: this.otpDigest(id, otp), emailHash: hash(email) });
@@ -76,7 +80,7 @@ export class BrowserAuthorization {
       "if redis.call('GET',KEYS[1])==ARGV[1] then redis.call('SET',KEYS[1],ARGV[2],'EX',300); return 1 end return 0",
       1, k, raw, next);
     if (updated !== 1) throw invalid();
-    try { await this.sendCode(email, otp); } catch { await this.redis.del(k); throw invalid(); }
+    try { await this.sendCode(email, otp); console.info('ChatGPT verification: email accepted by delivery provider.'); } catch { console.warn('ChatGPT verification: email provider rejected request.'); await this.redis.del(k); throw invalid(); }
   }
 
   async approve(id: string, browser: string, otp: string) {
