@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { PrismaClient } from '@flowbooks/database';
 import Redis from 'ioredis';
 import { BrowserAuthorization } from './browser-authorization';
@@ -13,8 +14,45 @@ function required(name: string) {
   return value;
 }
 
+async function preflight(prisma: PrismaClient, redis: Redis, organizationId: string) {
+  const roles = await prisma.$queryRaw<Array<{role: string; safe: boolean}>>`
+    SELECT current_user::text AS role,
+      (NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication
+       AND NOT rolbypassrls AND current_setting('default_transaction_read_only') = 'on') AS safe
+    FROM pg_roles WHERE rolname = current_user
+  `;
+  if (roles.length !== 1 || roles[0].role !== 'sc_chatgpt_reader' || !roles[0].safe)
+    throw new Error('Restricted database login check failed.');
+  const unsafe = await prisma.$queryRaw<Array<{unsafe: boolean}>>`
+    SELECT EXISTS (
+      SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r','p','v','m','f')
+      AND (
+        has_any_column_privilege(c.oid, 'INSERT,UPDATE,REFERENCES')
+        OR has_table_privilege(c.oid, 'DELETE,TRUNCATE,TRIGGER')
+        OR (c.relname NOT IN ('customers','dropship_portals','invoices','invoice_fulfillment_events')
+            AND has_any_column_privilege(c.oid,'SELECT'))
+      )
+    ) OR has_schema_privilege('public','CREATE') AS unsafe
+  `;
+  if (unsafe.length !== 1 || unsafe[0].unsafe) throw new Error('Unexpected database permissions.');
+  const customer = await prisma.customer.findFirst({where:{organizationId,isActive:true},select:{id:true,email:true}});
+  await prisma.dropshipPortal.findFirst({where:{customer:{organizationId,isActive:true}},select:{customerId:true,tokenHash:true}});
+  if (!customer) throw new Error('No active customer for configured organization.');
+  await new CustomerOrderReader(prisma,organizationId).list({organizationId,customerId:customer.id});
+  console.log('ChatGPT preflight: restricted PostgreSQL access and order query passed.');
+  const key = 'sc:chatgpt:preflight:'+randomBytes(16).toString('hex');
+  try {
+    if (await redis.set(key,'ok','EX',30,'NX') !== 'OK' || await redis.get(key) !== 'ok' ||
+        await redis.ttl(key) <= 0) throw new Error('Session storage check failed.');
+  } finally { await redis.del(key); }
+  console.log('ChatGPT preflight: Redis authenticated read/write and TTL passed.');
+}
+
 async function main() {
-  if (process.env.SOURCING_CHATGPT_ENABLED !== 'true') {
+  const enabled = process.env.SOURCING_CHATGPT_ENABLED === 'true';
+  const checkOnly = process.env.SOURCING_CHATGPT_PREFLIGHT === 'true' && !enabled;
+  if (!enabled && !checkOnly) {
     // Disabled mode opens no database or session-store connection and serves
     // no OAuth or MCP routes. Allows infrastructure and TLS verification.
     const server = createServer((req, res) => {
@@ -48,6 +86,17 @@ async function main() {
   await redis.connect();
   await prisma.$connect();
   await redis.ping();
+  await preflight(prisma,redis,organizationId);
+  if (checkOnly) {
+    await Promise.all([prisma.$disconnect(),redis.quit()]);
+    createServer((req,res)=>{
+      const healthy=req.method==='GET' && req.url==='/health';
+      res.writeHead(healthy?200:503,{'Content-Type':'application/json','Cache-Control':'no-store'});
+      res.end(JSON.stringify(healthy?{status:'ok',mode:'preflight-passed'}:{error:'service_unavailable'}));
+    }).listen(Number(process.env.PORT||3000),'0.0.0.0');
+    console.log('ChatGPT preflight passed. Customer authorization remains disabled.');
+    return;
+  }
   const identity = new CustomerLinkIdentity(prisma,organizationId);
   const grants = new CustomerOAuthGrants(redis,identity,{clientId,redirectUri,resource});
   const browser = new BrowserAuthorization(redis,prisma,identity,grants,otpSecret,async (email,code)=>{
@@ -76,4 +125,8 @@ async function main() {
   const stop=()=>{server.close(()=>{void Promise.allSettled([prisma.$disconnect(),redis.quit()]).then(()=>process.exit(0));});};
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
 }
-void main().catch(()=>{console.error('Sourcing Center MCP startup failed. Check service configuration.');process.exit(1);});
+void main().catch((error: unknown)=>{
+  const allowed = ['Restricted database login check failed.','Unexpected database permissions.','No active customer for configured organization.','Session storage check failed.'];
+  const detail=error instanceof Error && allowed.includes(error.message)?error.message:'Check database, Redis and service configuration.';
+  console.error('Sourcing Center MCP startup failed. '+detail);process.exit(1);
+});
