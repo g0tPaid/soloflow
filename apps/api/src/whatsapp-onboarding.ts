@@ -64,16 +64,17 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
     if (contact.adsReference && process.env.ADS_ATTRIBUTION_KEY && organizationId === process.env.GOOGLE_ADS_ORGANIZATION_ID) {
       const digest = createHmac('sha256', process.env.ADS_ATTRIBUTION_KEY).update('ads-click-v1:' + contact.adsReference.g).digest('hex');
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId + ':ads:' + digest}, 0))::text AS locked`;
-      const used = await tx.$queryRaw<{id: string}[]>`SELECT id FROM customers WHERE "organizationId" = ${organizationId} AND "customFields"->'adsAttribution'->>'clickDigest' = ${digest} LIMIT 1`;
+      const used = await tx.$queryRaw<{id: string}[]>`SELECT id FROM audit_logs WHERE "organizationId" = ${organizationId} AND action = 'ads.attribution.captured' AND metadata->>'clickDigest' = ${digest} LIMIT 1`;
       if (!used.length) clickDigest = digest;
     }
     const customer = await tx.customer.create({ data: {
       organizationId, name: contact.name, phone: '+' + contact.number,
       currency: organization.settings?.currency || 'USD', isDropshipper: false,
       address: country ? { country } : {},
-      customFields: { customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW', countryInferredFromPhone: Boolean(country), ...(clickDigest ? { adsAttribution: { state: 'PENDING', clickDigest, capturedAt: new Date(contact.adsReference!.t * 1000).toISOString() } } : {}) },
+      customFields: { customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW', countryInferredFromPhone: Boolean(country) },
       dropshipPortal: { create: { tokenHash, linkNonce } },
     } });
+    if (clickDigest) await tx.auditLog.create({data:{organizationId, action:'ads.attribution.captured', entityType:'customer', entityId:customer.id, metadata:{clickDigest, capturedAt:new Date(contact.adsReference!.t * 1000).toISOString()}}});
     return { to: contact.number, name: contact.name, customerId: customer.id, url: 'https://sourcing.center/c/' + shortCodeForHash(tokenHash), clickDigest };
   });
   if (!result) return null;
@@ -83,7 +84,7 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
     void (async () => {
       const verified = await findAdsClickCampaign(contact.adsReference!.g, contact.adsReference!.t);
       const data = { state: verified ? 'VERIFIED' : 'UNMATCHED', clickDigest, capturedAt: new Date(contact.adsReference!.t * 1000).toISOString(), ...verified };
-      await prisma.$executeRaw`UPDATE customers SET "customFields" = jsonb_set(coalesce("customFields", '{}'::jsonb), '{adsAttribution}', ${JSON.stringify(data)}::jsonb) WHERE id = ${reply.customerId} AND "organizationId" = ${organizationId} AND "customFields"->'adsAttribution'->>'clickDigest' = ${clickDigest}`;
+      await prisma.auditLog.create({data:{organizationId, action:'ads.attribution.result', entityType:'customer', entityId:reply.customerId, metadata:data}});
     })().catch(() => console.warn('Ads attribution verification unavailable'));
   }
   return reply;
