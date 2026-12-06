@@ -1,4 +1,4 @@
-import express, { type Request, type Response } from 'express';
+import express, { type Request, type Response, type Express } from 'express';
 import helmet from 'helmet';
 import { createHmac } from 'node:crypto';
 import type { BrowserAuthorization, AuthorizationRequest } from './browser-authorization';
@@ -47,7 +47,7 @@ function credential(value: string) {
   } catch { return ''; }
 }
 
-export function createMcpApp(config: Config, deps: Dependencies) {
+export function createMcpApp(config: Config, deps: Dependencies): Express {
   const app = express();
   const metadata = config.origin+'/.well-known/oauth-protected-resource/mcp';
   const challenge = 'Bearer resource_metadata="'+metadata+'", scope="'+scope+'", error="invalid_token", error_description="Connect your Sourcing Center account to continue"';
