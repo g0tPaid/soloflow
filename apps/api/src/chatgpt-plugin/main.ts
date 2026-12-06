@@ -14,7 +14,18 @@ function required(name: string) {
   return value;
 }
 
+let startupStage = 'configuration';
+function stage(name: string) { startupStage = name; console.log('ChatGPT preflight stage: '+name); }
+function safeErrorCode(error: unknown): string {
+  if (!error || typeof error !== 'object') return 'UNKNOWN';
+  const e=error as {code?:unknown;errorCode?:unknown};
+  const code=e.code??e.errorCode;
+  if(typeof code==='string' && /^(P[0-9]{4}|[0-9A-Z]{5}|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ERR_INVALID_URL|WRONGPASS|NOAUTH)$/.test(code))return code;
+  return 'UNKNOWN';
+}
+
 async function preflight(prisma: PrismaClient, redis: Redis, organizationId: string) {
+  stage('database role verification');
   const roles = await prisma.$queryRaw<Array<{role: string; safe: boolean}>>`
     SELECT current_user::text AS role,
       (NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication
@@ -23,6 +34,7 @@ async function preflight(prisma: PrismaClient, redis: Redis, organizationId: str
   `;
   if (roles.length !== 1 || roles[0].role !== 'sc_chatgpt_reader' || !roles[0].safe)
     throw new Error('Restricted database login check failed.');
+  stage('database permission verification');
   const unsafe = await prisma.$queryRaw<Array<{unsafe: boolean}>>`
     SELECT EXISTS (
       SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -36,11 +48,15 @@ async function preflight(prisma: PrismaClient, redis: Redis, organizationId: str
     ) OR has_schema_privilege('public','CREATE') AS unsafe
   `;
   if (unsafe.length !== 1 || unsafe[0].unsafe) throw new Error('Unexpected database permissions.');
+  stage('restricted customer query');
   const customer = await prisma.customer.findFirst({where:{organizationId,isActive:true},select:{id:true,email:true}});
+  stage('restricted portal query');
   await prisma.dropshipPortal.findFirst({where:{customer:{organizationId,isActive:true}},select:{customerId:true,tokenHash:true}});
   if (!customer) throw new Error('No active customer for configured organization.');
+  stage('restricted order query');
   await new CustomerOrderReader(prisma,organizationId).list({organizationId,customerId:customer.id});
   console.log('ChatGPT preflight: restricted PostgreSQL access and order query passed.');
+  stage('isolated Redis session test');
   const key = 'sc:chatgpt:preflight:'+randomBytes(16).toString('hex');
   try {
     if (await redis.set(key,'ok','EX',30,'NX') !== 'OK' || await redis.get(key) !== 'ok' ||
@@ -78,14 +94,26 @@ async function main() {
   const sender = required('SOURCING_CHATGPT_EMAIL_FROM');
   // Never use the application's PrismaService: it performs schema reconciliation.
   // Supply a separate database role restricted to the required SELECT operations.
-  const prisma = new PrismaClient({ datasourceUrl: required('SOURCING_CHATGPT_DATABASE_URL') });
-  const redis = new Redis(required('SOURCING_CHATGPT_REDIS_URL'), {
+  stage('database URL validation');
+  const databaseUrl=required('SOURCING_CHATGPT_DATABASE_URL');
+  let parsedDb: URL;
+  try { parsedDb=new URL(databaseUrl); } catch { throw new Error('Malformed database URL.'); }
+  if (!['postgresql:','postgres:'].includes(parsedDb.protocol) || parsedDb.username!=='sc_chatgpt_reader' || !parsedDb.password || !parsedDb.hostname.endsWith('.railway.internal') || databaseUrl.includes('${{')) throw new Error('Invalid restricted database URL or unresolved Railway reference.');
+  const prisma = new PrismaClient({ datasourceUrl: databaseUrl });
+  stage('Redis URL validation');
+  const redisUrl=required('SOURCING_CHATGPT_REDIS_URL');
+  let parsedRedis: URL;
+  try { parsedRedis=new URL(redisUrl); } catch { throw new Error('Malformed Redis URL.'); }
+  if (!['redis:','rediss:'].includes(parsedRedis.protocol) || !parsedRedis.password || !parsedRedis.hostname.endsWith('.railway.internal') || redisUrl.includes('${{')) throw new Error('Invalid Redis URL or unresolved Railway reference.');
+  const redis = new Redis(redisUrl, {
     enableOfflineQueue:false, maxRetriesPerRequest:1, connectTimeout:5000, commandTimeout:5000, lazyConnect:true,
   });
   redis.on('error',()=>{console.error('ChatGPT session store unavailable.');});
+  stage('Redis connection');
   await redis.connect();
-  await prisma.$connect();
   await redis.ping();
+  stage('restricted PostgreSQL connection');
+  await prisma.$connect();
   await preflight(prisma,redis,organizationId);
   if (checkOnly) {
     await Promise.all([prisma.$disconnect(),redis.quit()]);
@@ -126,7 +154,7 @@ async function main() {
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
 }
 void main().catch((error: unknown)=>{
-  const allowed = ['Restricted database login check failed.','Unexpected database permissions.','No active customer for configured organization.','Session storage check failed.'];
+  const allowed = ['Malformed database URL.','Invalid restricted database URL or unresolved Railway reference.','Malformed Redis URL.','Invalid Redis URL or unresolved Railway reference.','Independent secrets of at least 32 characters are required.','Restricted database login check failed.','Unexpected database permissions.','No active customer for configured organization.','Session storage check failed.'];
   const detail=error instanceof Error && allowed.includes(error.message)?error.message:'Check database, Redis and service configuration.';
-  console.error('Sourcing Center MCP startup failed. '+detail);process.exit(1);
+  console.error('Sourcing Center MCP startup failed. Stage: '+startupStage+'; code: '+safeErrorCode(error)+'; '+detail);process.exit(1);
 });
