@@ -25,3 +25,5 @@ jobs:
       - run: pnpm --filter @flowbooks/database build
       - run: pnpm --filter @flowbooks/shared build
       - run: pnpm --filter @flowbooks/api exec jest --runInBand --testPathPattern=chatgpt-plugin
+
+      - run: pnpm --filter @flowbooks/api build
