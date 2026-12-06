@@ -13,9 +13,14 @@ describe('CustomerOAuthGrants', () => {
   const redis = {
     get: async (key: string) => data.get(key) ?? null,
     set: async (key: string, value: string) => { if (data.has(key)) return null; data.set(key, value); return 'OK'; },
-    del: async (key: string) => Number(data.delete(key)),
-    eval: async (_script: string, _keys: number, key: string, raw: string) =>
-      data.get(key) === raw ? Number(data.delete(key)) : 0,
+    ttl: async (key: string) => data.has(key) ? 30 * 24 * 60 * 60 : -2,
+    del: async (...keys: string[]) => keys.reduce((n, key) => n + Number(data.delete(key)), 0),
+    eval: async (_script: string, keys: number, ...args: string[]) => {
+      const [key, second, raw, family] = args;
+      if (keys === 1) return data.get(key) === second ? Number(data.delete(key)) : 0;
+      if (data.get(key) !== raw) return 0;
+      data.set(second, family); data.delete(key); return 1;
+    },
   } as unknown as Redis;
   const service = new CustomerOAuthGrants(redis, { revalidate } as unknown as CustomerLinkIdentity, settings);
   const issue = () => service.issueCodeAfterConsent({ ...settings, linked, challenge, challengeMethod: 'S256', scope: 'orders:read' });
@@ -35,6 +40,14 @@ describe('CustomerOAuthGrants', () => {
     const code = await issue();
     await expect(service.exchange({ ...settings, redirectUri: 'https://other.example', code, verifier })).rejects.toThrow('Invalid');
     await expect(service.exchange({ ...settings, resource: 'https://other.example', code, verifier })).rejects.toThrow('Invalid');
+  });
+  it('rotates refresh tokens and revokes a family on replay', async () => {
+    const grant = await service.exchange({ ...settings, code: await issue(), verifier });
+    const renewed = await service.refresh({ ...settings, refreshToken: grant.refresh_token });
+    expect(renewed.refresh_token).not.toBe(grant.refresh_token);
+    await expect(service.verifyAccess(renewed.access_token)).resolves.toEqual({ organizationId: 'org-a', customerId: 'customer-a' });
+    await expect(service.refresh({ ...settings, refreshToken: grant.refresh_token })).rejects.toThrow('Invalid');
+    await expect(service.verifyAccess(renewed.access_token)).rejects.toThrow('Invalid');
   });
   it('revalidates customer authorization and supports token revocation', async () => {
     const grant = await service.exchange({ ...settings, code: await issue(), verifier });
