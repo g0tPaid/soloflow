@@ -81,3 +81,24 @@ export async function googleAdsReport(days: unknown = '30') {
   pending.set(period, work);
   return work;
 }
+
+/** Resolve a single verified click against Google Ads; never send CRM identifiers. */
+export async function findAdsClickCampaign(gclid: string, capturedAt: number) {
+  if (!/^[A-Za-z0-9_-]{8,180}$/.test(gclid) || !Number.isInteger(capturedAt)) return null;
+  const customer = process.env.GOOGLE_ADS_CUSTOMER_ID?.replace(/-/g, '') ?? '';
+  const json = process.env.GOOGLE_ADS_SERVICE_ACCOUNT_JSON;
+  if (!json || !/^\d{10}$/.test(customer)) return null;
+  try {
+    const token = await accessToken(JSON.parse(json) as AccountKey);
+    const dates = [0, 1, -1].map(offset => new Date(capturedAt * 1000 + offset * 86400000).toISOString().slice(0, 10));
+    for (const date of dates) {
+      // Validate the day and click ID before inserting into the fixed query.
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      if (date > new Date().toISOString().slice(0, 10)) continue;
+      const rows = await search(customer, token, "SELECT campaign.id, campaign.name FROM click_view WHERE segments.date = '" + date + "' AND click_view.gclid = '" + gclid + "' LIMIT 1");
+      const campaign = rows[0]?.campaign;
+      if (campaign?.id && /^\d+$/.test(campaign.id)) return { campaignId: campaign.id, campaignName: campaign.name ?? '', clickDate: date };
+    }
+  } catch { /* leave the lead unverified, never guess a campaign */ }
+  return null;
+}
