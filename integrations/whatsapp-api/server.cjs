@@ -139,86 +139,16 @@ async function warehouseArrival(x,reply){
   }catch{return reply(502,{state:'unknown'});}
 }
 
-const membershipTemplate='soloflow_membership_upgrade_v1';
-const membershipTiers=['BRONZE','SILVER','GOLD','PLATINUM'];
-const membershipLabel=t=>t[0]+t.slice(1).toLowerCase();
-async function membershipSchema(auth){
-  const q=new URLSearchParams({name:membershipTemplate,fields:'name,language,status,category,parameter_format,components',limit:'20'});
-  const r=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_WABA_ID+'/message_templates?'+q,{headers:auth,signal:AbortSignal.timeout(6000)});
-  const j=await r.json();
-  const schemas=Array.isArray(j.data)?j.data:[];
-  if(!r.ok)return null;
-  for(const t of schemas){
-    if(t.name!==membershipTemplate||!['en','en_US','en_GB'].includes(t.language)||t.status!=='APPROVED'||(t.parameter_format&&t.parameter_format!=='POSITIONAL')||!Array.isArray(t.components))continue;
-    const body=t.components.find(c=>c.type==='BODY'),header=t.components.find(c=>c.type==='HEADER'),buttons=t.components.find(c=>c.type==='BUTTONS')?.buttons;
-    const text=typeof body?.text==='string'?body.text.replace(/[*_]/g,'').replace(/\s+/g,' '):'';
-    const vars=[...new Set(text.match(/\{\{\d+\}\}/g)||[])];
-    const url=buttons?.[0]?.url;
-    if(!/congratulat/i.test(text)||!/membership/i.test(text)||!/from\s+\{\{2\}\}\s+to\s+\{\{3\}\}/i.test(text)||vars.join(',')!=='{{1}},{{2}},{{3}}'||buttons?.length!==1||buttons[0].type!=='URL'||!['https://sourcing.center/c/{{1}}','https://sourcing.center/c/%7B%7B1%7D%7D{{1}}'].includes(url))continue;
-    if(header&&header.format!=='IMAGE')continue;
-    if(t.components.some(c=>!['BODY','HEADER','FOOTER','BUTTONS'].includes(c.type)))continue;
-    return {name:t.name,language:t.language,image:header?.format==='IMAGE'};
-  }
-  return null;
-}
-// Render a small tier-specific PNG when custom artwork has not been configured.
-// No dependencies or external image URLs are needed for the default media.
-const membershipFont={
- A:['01110','10001','10001','11111','10001','10001','10001'],B:['11110','10001','10001','11110','10001','10001','11110'],
- C:['01111','10000','10000','10000','10000','10000','01111'],D:['11110','10001','10001','10001','10001','10001','11110'],
- E:['11111','10000','10000','11110','10000','10000','11111'],F:['11111','10000','10000','11110','10000','10000','10000'],
- G:['01111','10000','10000','10111','10001','10001','01111'],H:['10001','10001','10001','11111','10001','10001','10001'],
- I:['11111','00100','00100','00100','00100','00100','11111'],J:['00111','00010','00010','00010','10010','10010','01100'],
- K:['10001','10010','10100','11000','10100','10010','10001'],L:['10000','10000','10000','10000','10000','10000','11111'],
- M:['10001','11011','10101','10101','10001','10001','10001'],N:['10001','11001','10101','10011','10001','10001','10001'],
- O:['01110','10001','10001','10001','10001','10001','01110'],P:['11110','10001','10001','11110','10000','10000','10000'],
- Q:['01110','10001','10001','10001','10101','10010','01101'],R:['11110','10001','10001','11110','10100','10010','10001'],
- S:['01111','10000','10000','01110','00001','00001','11110'],T:['11111','00100','00100','00100','00100','00100','00100'],
- U:['10001','10001','10001','10001','10001','10001','01110'],V:['10001','10001','10001','10001','10001','01010','00100'],
- W:['10001','10001','10001','10101','10101','11011','10001'],X:['10001','10001','01010','00100','01010','10001','10001'],
- Y:['10001','10001','01010','00100','00100','00100','00100'],Z:['11111','00001','00010','00100','01000','10000','11111']
-};
-function membershipPng(tier){
-  const {deflateSync}=require('node:zlib'),w=1000,h=520;
-  const shades={SILVER:[176,188,208],GOLD:[224,179,76],PLATINUM:[175,200,221]};
-  const accent=shades[tier]||shades.SILVER;
-  const stride=w*3+1,raw=Buffer.alloc(stride*h);
-  const set=(x,y,color)=>{if(x<0||x>=w||y<0||y>=h)return;const p=y*stride+1+x*3;for(let i=0;i<3;i++)raw[p+i]=color[i];};
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const glow=Math.max(0,1-Math.hypot((x-w/2)/w,(y-h/2)/h)*1.8);
-    const frame=x<18||x>=w-18||y<18||y>=h-18||((x===37||x===w-38)&&y>=37&&y<h-37)||((y===37||y===h-38)&&x>=37&&x<w-37);
-    set(x,y,frame?accent:accent.map((v,i)=>Math.round([19,20,31][i]+v*glow*.22)));
-  }
-  const draw=(text,top,scale,color)=>{const width=(text.length*6-1)*scale,left=Math.floor((w-width)/2);for(let i=0;i<text.length;i++){const glyph=membershipFont[text[i]];if(!glyph)continue;for(let y=0;y<7;y++)for(let x=0;x<5;x++)if(glyph[y][x]==='1')for(let dy=0;dy<scale;dy++)for(let dx=0;dx<scale;dx++)set(left+(i*6+x)*scale+dx,top+y*scale+dy,color);}};
-  draw('SOURCING CENTER',83,5,[242,240,235]);
-  draw('CONGRATULATIONS',184,7,accent);
-  draw(tier+' MEMBER',303,9,[250,248,240]);
-  draw('THANK YOU',421,4,accent);
-  const crc=b=>{let c=0xffffffff;for(const v of b){c^=v;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0);}return(c^0xffffffff)>>>0;};
-  const chunk=(name,data)=>{const n=Buffer.from(name),len=Buffer.alloc(4),sum=Buffer.alloc(4);len.writeUInt32BE(data.length);sum.writeUInt32BE(crc(Buffer.concat([n,data])));return Buffer.concat([len,n,data,sum]);};
-  const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(w,0);ihdr.writeUInt32BE(h,4);ihdr[8]=8;ihdr[9]=2;
-  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ihdr),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
-}
-async function membershipMedia(tier,auth){
-  const configured=E['WHATSAPP_MEMBERSHIP_'+tier+'_IMAGE_URL'];
-  if(configured&&/^https:\/\//i.test(configured))return {link:configured};
-  const form=new FormData();
-  form.append('messaging_product','whatsapp');form.append('type','image/png');
-  form.append('file',new Blob([membershipPng(tier)],{type:'image/png'}),'membership-'+tier.toLowerCase()+'.png');
-  const r=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/media',{method:'POST',headers:auth,body:form,signal:AbortSignal.timeout(12000)});
-  const j=await r.json();
-  if(!r.ok||typeof j.id!=='string'||!j.id)throw Error('Membership image upload not confirmed');
-  return {id:j.id};
-}
+const {membershipSchema,membershipMedia,membershipLabel,membershipTiers,membershipSampleBytes}=require('./membership-media.cjs');
 async function membershipUpgrade(x,reply){
   if(!/^[1-9]\d{6,14}$/.test(x.to||'')||typeof x.name!=='string'||!x.name.trim()||x.name.length>150||!membershipTiers.includes(x.from)||!membershipTiers.includes(x.tier)||membershipTiers.indexOf(x.tier)<=membershipTiers.indexOf(x.from)||!/^[A-Za-z0-9_-]{22}$/.test(x.code||''))return reply(422,{state:'rejected'});
   if(!E.WHATSAPP_WABA_ID||!E.WHATSAPP_ACCESS_TOKEN||!E.WHATSAPP_PHONE_NUMBER_ID)return reply(409,{state:'template_not_ready'});
   const auth={Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN};
   let schema,media;
-  try{schema=await membershipSchema(auth);}catch{return reply(409,{state:'template_not_ready'});}
+  try{schema=await membershipSchema(E,auth,x.from,x.tier);}catch{return reply(409,{state:'template_not_ready'});}
   if(!schema)return reply(409,{state:'template_not_ready'});
-  if(schema.image){try{media=await membershipMedia(x.tier,auth);}catch{return reply(409,{state:'media_not_ready'});}}
-  const components=[...(media?[{type:'header',parameters:[{type:'image',image:media}]}]:[]),{type:'body',parameters:[x.name,membershipLabel(x.from),membershipLabel(x.tier)].map(text=>({type:'text',text}))},{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:x.code}]}];
+  if(schema.image){try{media=await membershipMedia(E,x.tier,schema,auth);}catch{return reply(409,{state:'media_not_ready'});}}
+  const components=[...(media?[{type:'header',parameters:[{type:'image',image:media}]}]:[]),{type:'body',parameters:(schema.fixed?[x.name]:[x.name,membershipLabel(x.from),membershipLabel(x.tier)]).map(text=>({type:'text',text}))},{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:x.code}]}];
   try{
     const r=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:x.to,type:'template',template:{name:schema.name,language:{code:schema.language},components}}),signal:AbortSignal.timeout(12000)});
     const j=await r.json();
@@ -227,8 +157,8 @@ async function membershipUpgrade(x,reply){
     return reply(502,{state:'unknown'});
   }catch{return reply(502,{state:'unknown'});}
 }
-// Read-only readiness check; never send a live message during deployment.
-(async()=>{try{if(!E.WHATSAPP_WABA_ID||!E.WHATSAPP_ACCESS_TOKEN)return;const schema=await membershipSchema({Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN});console.log('MEMBERSHIP_TEMPLATE_READY '+JSON.stringify({approved:!!schema,name:membershipTemplate,image:schema?.image}));}catch{console.warn('MEMBERSHIP_TEMPLATE_READY check unavailable');}})();
+// Read-only readiness checks; never send a live message during deployment.
+(async()=>{if(!E.WHATSAPP_WABA_ID||!E.WHATSAPP_ACCESS_TOKEN)return;const auth={Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN};for(const [from,tier] of [['BRONZE','SILVER'],['SILVER','GOLD'],['GOLD','PLATINUM']]){try{const schema=await membershipSchema(E,auth,from,tier);let artwork=false;if(schema?.image){try{artwork=!!E['WHATSAPP_MEMBERSHIP_'+tier+'_IMAGE_URL']||!!(await membershipSampleBytes(schema));}catch{}}console.log('MEMBERSHIP_TEMPLATE_READY '+JSON.stringify({tier,approved:!!schema,artwork,source:artwork?(E['WHATSAPP_MEMBERSHIP_'+tier+'_IMAGE_URL']?'configured':'template_sample'):'unavailable'}));}catch{console.warn('MEMBERSHIP_TEMPLATE_READY check unavailable for '+tier);}}})();
 
 const qcTemplate='soloflow_qc_approval_v1';
 const qcBody='Quality Check Completed 📦\n\nHello {{1}}, your products have completed our quality inspection.\n\nInvoice: {{2}}\nQC photos: {{3}} images\n\nPlease review and approve your order before shipment.';
