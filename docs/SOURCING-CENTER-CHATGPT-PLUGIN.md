@@ -26,3 +26,25 @@ References:
 ## Account-linking foundation added
 
 The internal identity resolver checks the existing private dashboard credential only inside a future first-party authorization page and revalidates active customer and portal hash on every authenticated request. A separate trusted-channel verification step and explicit consent are still required before enabling account linking. The Redis-backed grant primitive uses exact preconfigured client, redirect and resource identifiers, S256 PKCE, two-minute one-time codes, and 15-minute read-only access tokens. It does not yet support refresh tokens, OAuth metadata, a consent page, public HTTP endpoints or MCP transport. Unit tests are staged but have not been executed. Keep the branch undeployed until the remaining release gates are met.
+
+
+## Standalone service implementation
+
+The service now has a browser-bound account consent flow with a private dashboard credential plus a one-time code delivered to the existing customer's email address, OAuth discovery and token endpoints, rotating refresh tokens, revocation, and a stateless JSON-RPC MCP HTTP endpoint. No existing API bootstrap or customer portal route is changed.
+
+Deploy the branch only to a new Railway service, not the existing SoloFlow API or web service. Build from the repository root with `pnpm install --frozen-lockfile && pnpm --filter @flowbooks/database generate && pnpm --filter @flowbooks/database build && pnpm --filter @flowbooks/shared build && pnpm --filter @flowbooks/api build`. Start with `node apps/api/dist/chatgpt-plugin/main.js`. Health check: `/health`. MCP endpoint: `/mcp`.
+
+### Required service configuration
+
+- SOURCING_CHATGPT_ENABLED=true (enable only after test and security review)
+- SOURCING_CHATGPT_PUBLIC_ORIGIN=https://chatgpt.sourcing.center (proposed domain; configure DNS and TLS first)
+- SOURCING_CHATGPT_ORGANIZATION_ID (verify the actual Sourcing Center organization ID)
+- SOURCING_CHATGPT_DATABASE_URL (dedicated read-only Postgres role; SELECT only on the columns required by customer, portal, invoice and fulfillment queries; never use the production database owner credential)
+- SOURCING_CHATGPT_REDIS_URL (dedicated session-store Redis connection)
+- SOURCING_CHATGPT_OTP_SECRET and SOURCING_CHATGPT_PROFILE_SECRET (separate, stable, cryptographically random secrets; do not put them in GitHub)
+- SOURCING_CHATGPT_RESEND_API_KEY and SOURCING_CHATGPT_EMAIL_FROM (authorized verified transactional sender; do not share credentials in chat)
+
+The first release requires the customer to have a current private link and an accessible email address already saved in SoloFlow. Customers without an email will require staff-assisted account verification; do not let users change the recipient email during OAuth. The authorization page is served on a Sourcing Center HTTPS subdomain. No private links, OTPs, portal hashes, addresses or customer database identifiers are returned to the model. The service verifies the fixed ChatGPT client metadata document and exact callback/resource; no arbitrary registration URLs are fetched.
+
+The standalone MCP transport implements JSON-RPC over HTTP directly using existing Express dependencies. Confirm compatibility with MCP Inspector and ChatGPT developer mode; passing local unit tests does not establish protocol or public-review compliance. Test real Redis expiration/replay, actual database grants, browser consent, email delivery with a test customer, cross-customer isolation, client metadata and the full OAuth refresh flow before any customer launch. Do not use live customers as test accounts without consent. Confirm privacy policy, support details, and review requirements before submitting to OpenAI.
+
