@@ -65,3 +65,25 @@ describe('Sourcing Center MCP HTTP transport', () => {
     expect(requestCode).not.toHaveBeenCalled();
   });
 });
+
+describe('Isolated reviewer fixtures',()=>{
+  const {ReviewerDemo,demoList,demoGet,demoNamespace}=require('./reviewer-demo') as typeof import('./reviewer-demo');
+  const password='x'.repeat(64);
+  const demo=new ReviewerDemo(password,'test-profile-secret');
+  const link=demo.authenticate('sc-reviewer',password);
+  const subject=demo.revalidate(link);
+  it('rejects incorrect credentials and rotated demo grants',()=>{
+    expect(()=>demo.authenticate('sc-reviewer','wrong')).toThrow();
+    expect(()=>demo.authenticate('other',password)).toThrow();
+    expect(()=>new ReviewerDemo('y'.repeat(64),'test-profile-secret').revalidate(link)).toThrow();
+    expect(()=>demo.revalidate({...link,customerId:'real-customer'})).toThrow();
+  });
+  it('serves five fictional orders and never accepts real subjects or order numbers',()=>{
+    expect(demoList(subject).orders).toHaveLength(5);
+    expect(demoList(subject).orders.every(o=>o.demo && o.number.startsWith('DEMO-'))).toBe(true);
+    expect(demoGet(subject,'DEMO-1001').internationalTrackingNumber).toBe('DEMO-TRACK-1001');
+    expect(()=>demoGet(subject,'INV-1001')).toThrow();
+    expect(()=>demoList({organizationId:'real-org',customerId:'real-customer'})).toThrow();
+    expect(demoNamespace({...subject,customerId:'real-customer'})).toBe(true);
+  });
+});
