@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { PrismaClient } from '@flowbooks/database';
 import Redis from 'ioredis';
 import { BrowserAuthorization } from './browser-authorization';
@@ -13,7 +14,17 @@ function required(name: string) {
 }
 
 async function main() {
-  if (process.env.SOURCING_CHATGPT_ENABLED !== 'true') throw new Error('ChatGPT service is disabled.');
+  if (process.env.SOURCING_CHATGPT_ENABLED !== 'true') {
+    // Disabled mode opens no database or session-store connection and serves
+    // no OAuth or MCP routes. Allows infrastructure and TLS verification.
+    const server = createServer((req, res) => {
+      const healthy = req.method === 'GET' && req.url === '/health';
+      res.writeHead(healthy ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(healthy ? { status: 'ok', mode: 'disabled' } : { error: 'service_unavailable' }));
+    });
+    server.listen(Number(process.env.PORT || 3000), '0.0.0.0');
+    return;
+  }
   const origin = required('SOURCING_CHATGPT_PUBLIC_ORIGIN');
   const parsed = new URL(origin);
   if (parsed.protocol !== 'https:' || parsed.origin !== origin ||
