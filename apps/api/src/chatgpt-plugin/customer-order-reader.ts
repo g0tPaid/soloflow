@@ -1,4 +1,5 @@
 import { ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Prisma } from '@flowbooks/database';
 import { PrismaService } from '../prisma/prisma.service';
 
 // Internal data boundary only. The future OAuth resource server must derive
@@ -13,7 +14,7 @@ export const orderStatusSelect = {
     orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
     take: 1, select: { createdAt: true, status: true },
   },
-} as const;
+} satisfies Prisma.InvoiceSelect;
 
 export class CustomerOrderReader {
   constructor(private readonly prisma: PrismaService, private readonly allowedOrganizationId: string) {}
