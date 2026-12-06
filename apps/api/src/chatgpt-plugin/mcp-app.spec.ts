@@ -1,0 +1,67 @@
+import { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import { createMcpApp } from './mcp-app';
+import type { BrowserAuthorization } from './browser-authorization';
+import type { CustomerOAuthGrants } from './customer-oauth-grants';
+import type { CustomerOrderReader } from './customer-order-reader';
+
+describe('Sourcing Center MCP HTTP transport', () => {
+  const config = { origin:'https://chatgpt.sourcing.center', clientId:'https://chatgpt.com/oauth/client.json',
+    redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect',resource:'https://chatgpt.sourcing.center/mcp',profileSecret:'test-secret' };
+  const subject = { organizationId:'org-a', customerId:'customer-a' };
+  const verifyAccess = jest.fn(), list = jest.fn(), get = jest.fn(), limit = jest.fn(), begin = jest.fn(), requestCode = jest.fn();
+  const approve = jest.fn(), exchange = jest.fn(), refresh = jest.fn(), revoke = jest.fn(), validateClient = jest.fn();
+  const deps = { browser:{limit,begin,requestCode,approve} as unknown as BrowserAuthorization,
+    grants:{verifyAccess,exchange,refresh,revoke} as unknown as CustomerOAuthGrants,
+    orders:{list,get} as unknown as CustomerOrderReader,validateClient };
+  let server: Server, base: string;
+  beforeAll(async () => {
+    server=createMcpApp(config,deps).listen(0,'127.0.0.1');
+    await new Promise<void>(resolve=>server.once('listening',resolve));
+    base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
+  });
+  afterAll(async () => {await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));});
+  beforeEach(()=>{jest.resetAllMocks(); verifyAccess.mockRejectedValue(new Error('Invalid'));});
+  const call=async(method:string,params?:object,token?:string)=>{
+    const response=await fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+    return response.json();
+  };
+  it('publishes matching resource and authorization discovery metadata',async()=>{
+    const resource=await (await fetch(base+'/.well-known/oauth-protected-resource/mcp')).json();
+    const authorization=await (await fetch(base+'/.well-known/oauth-authorization-server')).json();
+    expect(resource.resource).toBe(config.resource);
+    expect(resource.authorization_servers).toEqual([authorization.issuer]);
+    expect(authorization.code_challenge_methods_supported).toEqual(['S256']);
+  });
+  it('discovers only read-only tools and challenges unauthorized calls',async()=>{
+    const listing=await call('tools/list');
+    expect(listing.result.tools).toHaveLength(3);
+    expect(listing.result.tools.every((t:{annotations:{readOnlyHint:boolean}})=>t.annotations.readOnlyHint)).toBe(true);
+    const response=await call('tools/call',{name:'list_my_orders',arguments:{}});
+    expect(response.result.isError).toBe(true);
+    expect(response.result._meta['mcp/www_authenticate'][0]).toContain(config.origin);
+    expect(list).not.toHaveBeenCalled();
+  });
+  it('derives customer identity from validated credentials only',async()=>{
+    verifyAccess.mockResolvedValue(subject);
+    list.mockResolvedValue({orders:[{number:'1'}],nextOffset:null});
+    const result=await call('tools/call',{name:'list_my_orders',arguments:{}},'x'.repeat(43));
+    expect(result.result.structuredContent.orders).toEqual([{number:'1'}]);
+    expect(list).toHaveBeenCalledWith(subject,0);
+    list.mockClear();
+    const rejected=await call('tools/call',{name:'list_my_orders',arguments:{customerId:'other'}},'x'.repeat(43));
+    expect(rejected.error.code).toBe(-32602);
+    expect(list).not.toHaveBeenCalled();
+  });
+  it('rejects invalid authorization redirects and cross-origin browser submissions',async()=>{
+    const query=new URLSearchParams({client_id:config.clientId,redirect_uri:'https://attacker.example',resource:config.resource,
+      response_type:'code',code_challenge_method:'S256',code_challenge:'x'.repeat(43),scope:'orders:read',state:'state'});
+    const rejected=await fetch(base+'/authorize?'+query);
+    expect(rejected.status).toBe(400);
+    expect(begin).not.toHaveBeenCalled();
+    const cross=await fetch(base+'/authorize/verify',{method:'POST',headers:{Origin:'https://attacker.example','Content-Type':'application/x-www-form-urlencoded'},body:'flow=example&credential=secret'});
+    expect(cross.status).toBe(400);
+    expect(requestCode).not.toHaveBeenCalled();
+  });
+});
