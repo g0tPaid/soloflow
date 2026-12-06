@@ -23,6 +23,8 @@ import { QueueModule } from './queue/queue.module';
 import { ExporterModule } from './exporter/exporter.module';
 import { ExportAccountingModule } from './export-accounting/export-accounting.module';
 
+import { GoogleCalendarModule } from './google-calendar/google-calendar.module';
+
 const queuesEnabled = process.env.ENABLE_QUEUES === 'true';
 
 @Module({
@@ -45,6 +47,7 @@ const queuesEnabled = process.env.ENABLE_QUEUES === 'true';
     AuthModule,
     OrganizationsModule,
     CustomersModule,
+    GoogleCalendarModule,
     VendorsModule,
     ProductsModule,
     InventoryModule,

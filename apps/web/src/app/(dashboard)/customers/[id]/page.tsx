@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getOfflineStore } from '@/lib/offline/store';
 import { api } from '@/lib/api';
 import { useOrganizationId } from '@/hooks/use-organization';
+import { CustomerMeetings } from '@/components/customers/customer-meetings';
 import { CustomerView } from '@/components/customers/customer-view';
 
 export default function CustomerViewPage() {
@@ -134,6 +135,8 @@ export default function CustomerViewPage() {
   }
 
   return (
+    <div className="space-y-4">
+    {(organization?.role === 'OWNER' || organization?.role === 'ADMIN') && <CustomerMeetings token={token} org={organizationId} id={id} />}
     <CustomerView
       customer={customerQuery.data}
       onSendWelcome={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? () => welcomeMutation.mutate() : undefined}
@@ -168,5 +171,6 @@ export default function CustomerViewPage() {
       }
       invoiceTotal={invoicesQuery.data?.pagination.total}
     />
+    </div>
   );
 }
