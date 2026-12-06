@@ -4,6 +4,7 @@ import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { useOrganizationId } from '@/hooks/use-organization';
 
 type Metrics = { impressions: number; clicks: number; spend: number; conversions: number; conversionValue: number };
 type Campaign = Metrics & { id: string; name: string; status: string };
@@ -14,15 +15,16 @@ const ratio = (n: number, d: number) => d > 0 ? n / d : null;
 export default function AdvertisingPage() {
   const { data: session, status } = useSession();
   const [days, setDays] = useState('30');
-  const allowed = !!session?.user?.isSuperAdmin;
+  const { organizationId, organization, isReady } = useOrganizationId();
+  const allowed = !!organizationId && ['OWNER','ADMIN'].includes(organization?.role ?? '');
   const reporting = useQuery({
-    queryKey: ['google-ads-report', days, session?.user?.id],
+    queryKey: ['google-ads-report', days, session?.user?.id, organizationId],
     enabled: allowed && !!session?.accessToken,
-    queryFn: () => apiFetch<Report>('/admin/google-ads?days=' + days, { token: session!.accessToken! }),
+    queryFn: () => apiFetch<Report>('/google-ads/report?days=' + days, { token: session!.accessToken!, organizationId: organizationId! }),
     staleTime: 300_000,
     retry: false,
   });
-  if (status === 'loading') return <p>Loading…</p>;
+  if (status === 'loading' || !isReady) return <p>Loading…</p>;
   if (!allowed) return <p>Advertising reports are restricted to SoloFlow administrators.</p>;
   const data = reporting.data;
   const money = (n: number | null) => n == null ? '—' : data?.configured && data.currency ? new Intl.NumberFormat(undefined, { style: 'currency', currency: data.currency }).format(n) : count(n);
