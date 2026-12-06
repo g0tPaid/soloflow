@@ -459,6 +459,35 @@ $$`);
 
     });
     this.logger.log('QC photo database table verified');
+    // The production migration history can skip newly introduced tables. Ensure
+    // both meeting tables exist on the actual runtime connection before readiness.
+    await this.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('soloflow-google-calendar-schema-v1',0))::text AS locked`;
+      await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "google_calendar_connections" (
+ "organizationId" TEXT NOT NULL REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+ "userId" TEXT NOT NULL REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+ "encryptedRefreshToken" TEXT NOT NULL,
+ "updatedAt" TIMESTAMP(3) NOT NULL,
+ PRIMARY KEY ("organizationId","userId")
+)`);
+      await tx.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "customer_meetings" (
+ "id" TEXT PRIMARY KEY,
+ "organizationId" TEXT NOT NULL REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+ "customerId" TEXT NOT NULL REFERENCES "customers"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+ "hostUserId" TEXT NOT NULL REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+ "startsAt" TIMESTAMP(3) NOT NULL,
+ "endsAt" TIMESTAMP(3) NOT NULL,
+ "timeZone" TEXT NOT NULL,
+ "status" TEXT NOT NULL DEFAULT 'PENDING',
+ "meetUrl" TEXT,
+ "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ "updatedAt" TIMESTAMP(3) NOT NULL
+)`);
+      await tx.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "customer_meetings_organizationId_customerId_startsAt_idx" ON "customer_meetings"("organizationId","customerId","startsAt")`);
+      await tx.googleCalendarConnection.findFirst({select:{organizationId:true,userId:true,encryptedRefreshToken:true,updatedAt:true}});
+      await tx.customerMeeting.findFirst({select:{id:true,organizationId:true,customerId:true,hostUserId:true,startsAt:true,endsAt:true,timeZone:true,status:true,meetUrl:true,createdAt:true,updatedAt:true}});
+    });
+    this.logger.log('Google Calendar database tables verified');
   }
 
   async onModuleDestroy() {
