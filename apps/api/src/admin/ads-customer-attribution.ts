@@ -16,19 +16,22 @@ export async function adsCustomerAttribution(prisma: PrismaService, organization
   const settings = await prisma.organizationSettings.findUnique({ where:{organizationId},select:{fxEnabled:true,fxRates:true} });
   const rates = parseFxRates(settings?.fxRates);
   const fxEnabled = settings?.fxEnabled !== false;
+  type Attribution = { state?:string; clickDate?:string; capturedAt?:string; campaignId?:string;campaignName?:string };
+  const logs = await prisma.auditLog.findMany({ where:{organizationId,entityType:'customer',action:{in:['ads.attribution.captured','ads.attribution.result']},createdAt:{gte:new Date(start.getTime()-86400000)}},select:{entityId:true,action:true,metadata:true},orderBy:{createdAt:'asc'} });
+  const evidence = new Map<string,Attribution>();
+  for (const log of logs) {
+    if (!log.entityId || !log.metadata || typeof log.metadata !== 'object' || Array.isArray(log.metadata)) continue;
+    if (log.action === 'ads.attribution.captured') evidence.set(log.entityId,{...log.metadata as Attribution,state:'PENDING'});
+    else if (evidence.has(log.entityId)) evidence.set(log.entityId,log.metadata as Attribution);
+  }
   const customers = await prisma.customer.findMany({
-    where: { organizationId, createdAt: {gte:new Date(start.getTime()-86400000)}, OR: [
-      {customFields:{path:['adsAttribution','state'],equals:'VERIFIED'}},
-      {customFields:{path:['adsAttribution','state'],equals:'PENDING'}},
-      {customFields:{path:['adsAttribution','state'],equals:'UNMATCHED'}},
-    ] },
-    select: {customFields:true,invoices:{where:{organizationId,status:{in:['PAID','PARTIAL']}},select:{status:true,currency:true,total:true,amountPaid:true,totalCost:true}}},
+    where: { organizationId, id:{in:[...evidence.keys()]} },
+    select: {id:true,invoices:{where:{organizationId,status:{in:['PAID','PARTIAL']}},select:{status:true,currency:true,total:true,amountPaid:true,totalCost:true}}},
   });
   const totals = empty(), campaigns = new Map<string,Row>();
   let unverified = 0;
   for (const customer of customers) {
-    const metadata = customer.customFields as { adsAttribution?: { state?:string; clickDate?:string; capturedAt?:string; campaignId?:string;campaignName?:string } } | null;
-    const a = metadata?.adsAttribution;
+    const a = evidence.get(customer.id);
     if (!a) continue;
     let day = a.clickDate;
     if (!day && a.capturedAt) { const d = new Date(a.capturedAt); if (Number.isFinite(d.valueOf())) day = dateKey(d,timezone); }
