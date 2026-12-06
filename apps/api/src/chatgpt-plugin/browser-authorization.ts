@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, createHmac, timingSafeEqual } from 
 import type Redis from 'ioredis';
 import type { PrismaClient } from '@flowbooks/database';
 import type { CustomerLinkIdentity, LinkedCustomer } from './customer-link-identity';
+import type { ReviewerDemo } from './reviewer-demo';
 import type { CustomerOAuthGrants } from './customer-oauth-grants';
 
 export type AuthorizationRequest = {
@@ -20,7 +21,7 @@ function equal(a: string, b: string) {
 export class BrowserAuthorization {
   constructor(private readonly redis: Redis, private readonly prisma: Pick<PrismaClient, 'customer'>,
     private readonly identity: CustomerLinkIdentity, private readonly grants: CustomerOAuthGrants,
-    private readonly secret: string, private readonly sendCode: (email: string, code: string) => Promise<void>) {
+    private readonly secret: string, private readonly sendCode: (email: string, code: string) => Promise<void>, private readonly demo?: ReviewerDemo) {
     if (secret.length < 32) throw new Error('Account linking requires a dedicated secret.');
   }
 
@@ -81,6 +82,20 @@ export class BrowserAuthorization {
       1, k, raw, next);
     if (updated !== 1) throw invalid();
     try { await this.sendCode(email, otp); console.info('ChatGPT verification: email accepted by delivery provider.'); } catch { console.warn('ChatGPT verification: email provider rejected request.'); await this.redis.del(k); throw invalid(); }
+  }
+
+  async approveDemo(id:string,browser:string,username:string,password:string) {
+    if(!this.demo) throw invalid();
+    const {k,raw,record}=await this.load(id,browser);
+    if(record.linked) throw invalid();
+    await this.limit('demo-attempts',id,5,600);
+    await this.limit('demo-global','all',60,600);
+    const linked=this.demo.authenticate(username,password);
+    const removed=await this.redis.eval(
+      "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",1,k,raw);
+    if(removed!==1) throw invalid();
+    const code=await this.grants.issueCodeAfterConsent({...record.request,linked,scope:'orders:read',challengeMethod:'S256'});
+    return {code,request:record.request};
   }
 
   async approve(id: string, browser: string, otp: string) {
