@@ -3,7 +3,7 @@ import { sign } from 'node:crypto';
 
 type AccountKey = { client_email: string; private_key: string };
 type AdsMetrics = { impressions?: string; clicks?: string; costMicros?: string; conversions?: number; conversionsValue?: number };
-type AdsRow = { campaign?: { id?: string; name?: string; status?: string }; customer?: { currencyCode?: string }; metrics?: AdsMetrics; searchTermView?: { searchTerm?: string } };
+type AdsRow = { campaign?: { id?: string; name?: string; status?: string }; customer?: { currencyCode?: string; timeZone?: string }; metrics?: AdsMetrics; searchTermView?: { searchTerm?: string } };
 type StreamPage = { results?: AdsRow[] };
 
 const scope = 'https://www.googleapis.com/auth/adwords';
@@ -53,8 +53,8 @@ async function loadReport(customer: string, key: AccountKey, period: string) {
   const rows = await search(customer, token, 'SELECT campaign.id, campaign.name, campaign.status, customer.currency_code, ' + fields + ' FROM campaign WHERE segments.date DURING ' + period);
   const campaigns = rows.map(row => ({ id: row.campaign?.id ?? '', name: row.campaign?.name ?? '', status: row.campaign?.status ?? '', ...summarizeMetrics(row.metrics) })).sort((a, b) => b.spend - a.spend);
   const totals = campaigns.reduce((sum, row) => ({ impressions: sum.impressions + row.impressions, clicks: sum.clicks + row.clicks, spend: sum.spend + row.spend, conversions: sum.conversions + row.conversions, conversionValue: sum.conversionValue + row.conversionValue }), summarizeMetrics());
-  const account = await search(customer, token, 'SELECT customer.currency_code FROM customer LIMIT 1');
-  return { currency: account[0]?.customer?.currencyCode ?? rows[0]?.customer?.currencyCode ?? null, totals, campaigns, fetchedAt: new Date().toISOString() };
+  const account = await search(customer, token, 'SELECT customer.currency_code, customer.time_zone FROM customer LIMIT 1');
+  return { currency: account[0]?.customer?.currencyCode ?? rows[0]?.customer?.currencyCode ?? null, timeZone: account[0]?.customer?.timeZone ?? 'Asia/Shanghai', totals, campaigns, fetchedAt: new Date().toISOString() };
 }
 
 export async function googleAdsReport(days: unknown = '30') {
@@ -94,8 +94,8 @@ export async function findAdsClickCampaign(gclid: string, capturedAt: number) {
     for (const date of dates) {
       // Validate the day and click ID before inserting into the fixed query.
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
-      if (date > new Date().toISOString().slice(0, 10)) continue;
-      const rows = await search(customer, token, "SELECT campaign.id, campaign.name FROM click_view WHERE segments.date = '" + date + "' AND click_view.gclid = '" + gclid + "' LIMIT 1");
+      let rows: AdsRow[];
+      try { rows = await search(customer, token, "SELECT campaign.id, campaign.name FROM click_view WHERE segments.date = '" + date + "' AND click_view.gclid = '" + gclid + "' LIMIT 1"); } catch { continue; }
       const campaign = rows[0]?.campaign;
       if (campaign?.id && /^\d+$/.test(campaign.id)) return { campaignId: campaign.id, campaignName: campaign.name ?? '', clickDate: date };
     }
