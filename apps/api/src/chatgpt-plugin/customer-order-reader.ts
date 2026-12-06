@@ -1,6 +1,6 @@
 import { ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '@flowbooks/database';
-import { PrismaService } from '../prisma/prisma.service';
+import type { PrismaClient } from '@flowbooks/database';
 
 // Internal data boundary only. The future OAuth resource server must derive
 // this identity from a validated access token, never from MCP tool arguments.
@@ -17,7 +17,7 @@ export const orderStatusSelect = {
 } satisfies Prisma.InvoiceSelect;
 
 export class CustomerOrderReader {
-  constructor(private readonly prisma: PrismaService, private readonly allowedOrganizationId: string) {}
+  constructor(private readonly prisma: Pick<PrismaClient, 'invoice'>, private readonly allowedOrganizationId: string) {}
 
   private scope(subject: VerifiedCustomerSubject) {
     if (!subject?.customerId || !subject.organizationId || !this.allowedOrganizationId ||
