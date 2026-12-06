@@ -5,6 +5,7 @@ on:
     paths:
       - 'apps/api/src/google-calendar/**'
       - 'apps/api/src/app.module.ts'
+      - 'apps/api/src/prisma/prisma.service.ts'
       - 'apps/web/src/components/customers/customer-meetings.tsx'
       - 'apps/web/src/app/(dashboard)/customers/**'
       - 'packages/database/prisma/**'
@@ -25,6 +26,6 @@ jobs:
       - run: pnpm --filter @flowbooks/database generate
       - run: pnpm --filter @flowbooks/database build
       - run: pnpm --filter @flowbooks/shared build
-      - run: pnpm --filter @flowbooks/api exec jest --runInBand google-calendar-crypto
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand google-calendar-crypto schema-repair
       - run: pnpm --filter @flowbooks/api lint
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
