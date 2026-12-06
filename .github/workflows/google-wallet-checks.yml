@@ -1,0 +1,28 @@
+name: Google Wallet membership checks
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'apps/api/src/customers/**'
+      - 'apps/web/src/components/customers/customer-wallet.tsx'
+      - 'apps/web/src/app/(dashboard)/customers/**'
+      - '.github/workflows/google-wallet-checks.yml'
+permissions:
+  contents: read
+jobs:
+  wallet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @flowbooks/database generate
+      - run: pnpm --filter @flowbooks/database build
+      - run: pnpm --filter @flowbooks/shared build
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand google-wallet.spec.ts customers.tier.spec.ts google-calendar-crypto
+      - run: pnpm --filter @flowbooks/api lint
+      - run: pnpm --filter @flowbooks/web exec tsc --noEmit
