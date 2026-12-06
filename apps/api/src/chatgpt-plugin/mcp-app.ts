@@ -88,10 +88,13 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
     res.type('html').send(html('<h2>Connect your account</h2><p>Enter the private dashboard link you received from Sourcing Center. We’ll send a verification code to the email on your account.</p><form action="/authorize/verify" method="post">'+hidden(flow.id)+'<label>Private dashboard link or code<input name="credential" type="password" required maxlength="2048" autocomplete="off" placeholder="Paste your private link or code"></label><p class="hint">Enter your link only on this secure page, never in a chat.</p><button type="submit">Send verification code</button></form>'));
   }));
   app.post('/authorize/verify',wrap(async (req,res) => {
-    if (req.get('origin') !== config.origin) throw Error();
+    if (req.get('origin') !== config.origin) {console.warn('ChatGPT verification: origin validation failed.');throw Error();}
     const id = text(req.body?.flow), raw = text(req.body?.credential);
     if (!raw || raw.length > 2048) throw Error();
-    await deps.browser.requestCode(id, readCookie(req), credential(raw.trim()));
+    const parsedCredential=credential(raw.trim());
+    if(!parsedCredential){console.warn('ChatGPT verification: private dashboard link format rejected.');throw Error();}
+    if(!readCookie(req)){console.warn('ChatGPT verification: browser cookie absent.');throw Error();}
+    await deps.browser.requestCode(id, readCookie(req), parsedCredential);
     res.type('html').send(html('<h2>Verify &amp; connect</h2><p>A six-digit code was sent to the email address on your customer account. The code expires in five minutes.</p><form action="/authorize/approve" method="post">'+hidden(id)+'<label>Verification code<input class="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{6}" maxlength="6" placeholder="000000"></label><div class="permissions"><strong>By connecting, you allow ChatGPT to:</strong><span>View your order status, order history and shipment tracking.</span></div><button type="submit">Authorize read-only access</button></form>','verify'));
   }));
   app.post('/authorize/approve',wrap(async (req,res) => {
@@ -126,7 +129,7 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
   app.delete('/mcp',(_req,res) => {res.sendStatus(405);});
   app.post('/mcp',async (req,res) => {
     const message = req.body;
-    if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string' || Array.isArray(message)) { res.status(400).json({jsonrpc:'2.0',id:null,error:{code:-32600,message:'Invalid request'}}); return; }
+    if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string' || Array.isArray(message)) { console.warn('MCP request rejected: invalid JSON-RPC envelope.'); res.status(400).json({jsonrpc:'2.0',id:null,error:{code:-32600,message:'Invalid request'}}); return; }
     const id = message.id;
     if (id === undefined) { res.sendStatus(202); return; }
     if (typeof id !== 'number' && typeof id !== 'string') {res.sendStatus(400);return;}
