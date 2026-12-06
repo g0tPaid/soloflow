@@ -11,6 +11,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AdminService, SuperAdminGuard } from './admin.service';
+import { googleAdsReport } from './google-ads-reporting';
 
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -18,6 +19,11 @@ import { AdminService, SuperAdminGuard } from './admin.service';
 @Controller('admin')
 export class AdminController {
   constructor(private admin: AdminService) {}
+
+  @Get('google-ads')
+  googleAds(@Query('days') days?: string) {
+    return googleAdsReport(days);
+  }
 
   @Get('overview')
   getOverview() {
