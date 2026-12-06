@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma, InvoiceStatus } from '@flowbooks/database';
 import { BALANCE_EXCLUDED_STATUSES, balanceGroupsFromSums, CUSTOMER_TIERS, customerTierFromFields } from '@flowbooks/shared';
 import { randomUUID } from 'node:crypto';
+import { walletDemo, syncMemberWallet } from './google-wallet';
 import { notifyTelegramTierUpgrade } from '../telegram-notifications';
 import { authorizeMembershipWhatsApp, membershipConsentAction, membershipEventAction, membershipPhone, membershipPhoneDigest, sendMembershipWhatsApp } from './whatsapp-membership';
 import { newPortalLink, shortCodeForHash } from './dropship-portal-token';
@@ -268,6 +269,10 @@ export class CustomersService {
         if (upgrade) await tx.auditLog.create({data:{organizationId,userId,entityType:'customer',entityId:id,action:membershipEventAction,metadata:upgrade}});
         return {customer,upgrade};
       });
+      // Wallet failures never block customer updates or WhatsApp workflows.
+      if(customerTier!==undefined||dto.name!==undefined||dropshipperNumber!==undefined) {
+        await syncMemberWallet(this.prisma,organizationId,id).catch(()=>this.logger.warn('Google Wallet membership sync not confirmed for '+id));
+      }
       if(saved.upgrade) {
         const [,whatsapp] = await Promise.allSettled([
           notifyTelegramTierUpgrade(this.prisma,organizationId,id,saved.upgrade.from,saved.upgrade.to,saved.upgrade.eventKey),
@@ -279,6 +284,12 @@ export class CustomersService {
     } catch (error) {
       this.rethrowCustomerError(error);
     }
+  }
+
+  async demoWallet(organizationId:string,userId:string,tier:unknown) {
+    const member=await this.prisma.organizationMember.findUnique({where:{organizationId_userId:{organizationId,userId}},select:{role:true,user:{select:{suspendedAt:true}}}});
+    if(!member||member.user.suspendedAt||!['OWNER','ADMIN'].includes(member.role))throw new ForbiddenException('Only organization administrators can create Wallet test passes.');
+    return walletDemo(organizationId,userId,tier);
   }
 
   async sendMembershipUpgrade(organizationId:string,userId:string,id:string,consent:unknown,expectedPhone:unknown) {
