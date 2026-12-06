@@ -149,6 +149,8 @@ model User {
   memberships   OrganizationMember[]
   invitesSent   OrganizationInvite[] @relation("OrganizationInviteInviter")
   auditLogs     AuditLog[]
+  googleCalendarConnections GoogleCalendarConnection[]
+  hostedMeetings CustomerMeeting[]
 
   @@map("users")
 }
@@ -231,6 +233,8 @@ model Organization {
   operatingExpenses OperatingExpense[]
   exportAccountingWorkspace ExportAccountingWorkspace?
   exportAccountingHistory ExportAccountingHistory[]
+  googleCalendarConnections GoogleCalendarConnection[]
+  customerMeetings CustomerMeeting[]
 
   @@map("organizations")
 }
@@ -366,6 +370,7 @@ model Customer {
   quotes       Quote[]
   dropshipPortal DropshipPortal?
   dropshipStocks DropshipStock[]
+  meetings CustomerMeeting[]
   importedShipments DropshipImportedShipment?
 
   @@index([organizationId])
@@ -848,4 +853,35 @@ model OperatingExpense {
 
   @@index([organizationId, category, expenseDate])
   @@map("operating_expenses")
+}
+
+
+model GoogleCalendarConnection {
+  organizationId String
+  userId String
+  encryptedRefreshToken String
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([organizationId, userId])
+  @@map("google_calendar_connections")
+}
+
+model CustomerMeeting {
+  id String @id
+  organizationId String
+  customerId String
+  hostUserId String
+  startsAt DateTime
+  endsAt DateTime
+  timeZone String
+  status String @default("PENDING")
+  meetUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  host User @relation(fields: [hostUserId], references: [id], onDelete: Restrict)
+  @@index([organizationId, customerId, startsAt])
+  @@map("customer_meetings")
 }
