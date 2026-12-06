@@ -5,6 +5,7 @@ import type { LinkedCustomer, CustomerLinkIdentity } from './customer-link-ident
 const SCOPE = 'orders:read';
 const CODE_TTL = 120;
 const ACCESS_TTL = 900;
+const REFRESH_TTL = 30 * 24 * 60 * 60;
 const digest = (value: string) => createHash('sha256').update(value).digest('base64url');
 const random = () => randomBytes(32).toString('base64url');
 const safeEqual = (a: string, b: string) => {
@@ -14,7 +15,7 @@ const safeEqual = (a: string, b: string) => {
 type Grant = {
   linked: LinkedCustomer; clientId: string; redirectUri: string; resource: string; challenge: string;
 };
-type Access = { linked: LinkedCustomer; clientId: string; resource: string; scope: typeof SCOPE };
+type Access = { linked: LinkedCustomer; clientId: string; resource: string; scope: typeof SCOPE; family: string };
 type Settings = { clientId: string; redirectUri: string; resource: string };
 
 export class InvalidGrantError extends Error {
@@ -63,11 +64,46 @@ export class CustomerOAuthGrants {
       1, key, raw,
     );
     if (consumed !== 1) throw new InvalidGrantError();
-    const accessToken = random();
-    const access: Access = { linked: grant.linked, clientId: grant.clientId, resource: grant.resource, scope: SCOPE };
-    const saved = await this.redis.set(this.key('access', accessToken), JSON.stringify(access), 'EX', ACCESS_TTL, 'NX');
+    const family = random();
+    if (await this.redis.set(this.key('family', family), 'active', 'EX', REFRESH_TTL, 'NX') !== 'OK') throw new InvalidGrantError();
+    return this.mint({ linked: grant.linked, clientId: grant.clientId, resource: grant.resource, scope: SCOPE, family });
+  }
+
+  private async mint(access: Access) {
+    const accessToken = random(), refreshToken = random();
+    const remaining = await this.redis.ttl(this.key('family', access.family));
+    if (remaining <= 0) throw new InvalidGrantError();
+    const ttl = Math.min(ACCESS_TTL, remaining);
+    const saved = await this.redis.set(this.key('access', accessToken), JSON.stringify(access), 'EX', ttl, 'NX');
     if (saved !== 'OK') throw new InvalidGrantError();
-    return { access_token: accessToken, token_type: 'Bearer', expires_in: ACCESS_TTL, scope: SCOPE };
+    if (await this.redis.set(this.key('refresh', refreshToken), JSON.stringify(access), 'EX', remaining, 'NX') !== 'OK') {
+      await this.redis.del(this.key('access', accessToken)); throw new InvalidGrantError();
+    }
+    return { access_token: accessToken, refresh_token: refreshToken, token_type: 'Bearer', expires_in: ttl, scope: SCOPE };
+  }
+
+  async refresh(input: { refreshToken: string; clientId: string; resource: string }) {
+    if (input.clientId !== this.settings.clientId || input.resource !== this.settings.resource ||
+        !/^[A-Za-z0-9_-]{43}$/.test(input.refreshToken)) throw new InvalidGrantError();
+    const key = this.key('refresh', input.refreshToken);
+    const raw = await this.redis.get(key);
+    if (!raw) {
+      // A spent token is retained as a replay marker for the lifetime of its family.
+      const family = await this.redis.get(this.key('spent', input.refreshToken));
+      if (family) await this.redis.del(this.key('family', family));
+      throw new InvalidGrantError();
+    }
+    const access = JSON.parse(raw) as Access;
+    if (access.clientId !== input.clientId || access.resource !== input.resource ||
+        access.scope !== SCOPE || !access.family) throw new InvalidGrantError();
+    await this.identity.revalidate(access.linked);
+    const remaining = await this.redis.ttl(this.key('family', access.family));
+    if (remaining <= 0) throw new InvalidGrantError();
+    const consumed = await this.redis.eval(
+      "if redis.call('GET',KEYS[1])==ARGV[1] then redis.call('SET',KEYS[2],ARGV[2],'EX',ARGV[3]); redis.call('DEL',KEYS[1]); return 1 end return 0",
+      2, key, this.key('spent', input.refreshToken), raw, access.family, String(remaining));
+    if (consumed !== 1) { await this.redis.del(this.key('family', access.family)); throw new InvalidGrantError(); }
+    return this.mint(access);
   }
 
   async verifyAccess(token: string) {
@@ -77,13 +113,19 @@ export class CustomerOAuthGrants {
     const access = JSON.parse(raw) as Access;
     if (!this.settings.resource || !this.settings.clientId ||
         access.clientId !== this.settings.clientId || access.resource !== this.settings.resource ||
-        access.scope !== SCOPE) throw new InvalidGrantError();
+        access.scope !== SCOPE || !access.family ||
+        await this.redis.get(this.key('family', access.family)) !== 'active') throw new InvalidGrantError();
     return this.identity.revalidate(access.linked);
   }
 
   async revoke(token: string) {
     if (typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token)) {
-      await this.redis.del(this.key('access', token));
+      const raw = await this.redis.get(this.key('access', token)) ?? await this.redis.get(this.key('refresh', token));
+      if (raw) {
+        const access = JSON.parse(raw) as Access;
+        if (access.family) await this.redis.del(this.key('family', access.family));
+      }
+      await this.redis.del(this.key('access', token), this.key('refresh', token));
     }
   }
 }
