@@ -30,6 +30,12 @@ export class CustomersController {
     return this.customersService.suggestDropshipperNumber(orgId);
   }
 
+  @Post('wallet-demo')
+  @Header('Cache-Control', 'private, no-store')
+  walletDemo(@Headers(TENANT_HEADER) orgId:string,@Req() req:{user:{sub:string}},@Body('tier') tier:unknown) {
+    return this.customersService.demoWallet(orgId,req.user.sub,tier);
+  }
+
   @Get(':id/activity')
   @ApiOperation({ summary: 'Customer balances by currency and their quotes' })
   activity(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string) {
