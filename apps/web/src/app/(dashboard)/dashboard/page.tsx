@@ -150,6 +150,12 @@ export default function DashboardPage() {
         <MobileHubActions />
       </div>
 
+      {session?.user?.isSuperAdmin && (
+        <a href="/advertising" className="flex items-center justify-between rounded-xl border bg-card p-4 hover:bg-accent">
+          <div><p className="font-semibold">Google Ads</p><p className="text-sm text-muted-foreground">Advertising spend, clicks and conversion performance</p></div><TrendingUp className="h-5 w-5 text-muted-foreground" />
+        </a>
+      )}
+
       {!orgId && (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12">
