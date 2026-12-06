@@ -181,7 +181,7 @@ async function meetingSchema(auth){
       if(buttons.length!==1||buttons[0].type!=='URL'||buttons[0].url!=='https://meet.google.com/{{1}}')continue;
       button=true;
     }
-    if(!button&&fourth!=='link')continue;
+    if(!button&&fourth!=='link'&&!(fourth==='type'&&vars.length===4))continue;
     return {name:t.name,language:t.language,fourth:vars.length===4?fourth:null,button,sampleUrl:header.example?.header_handle?.[0]};
   }
   console.warn('MEETING_TEMPLATE_SCHEMA_MISMATCH '+JSON.stringify(j.data.map(t=>({name:t.name,status:t.status,language:t.language,components:t.components?.map(c=>({type:c.type,format:c.format,text:c.type==='BODY'?c.text:undefined,buttons:c.buttons?.map(b=>({type:b.type,url:b.url})),hasSample:!!c.example?.header_handle?.[0]}))}))));
@@ -206,7 +206,7 @@ async function meetingScheduled(x,reply){
   if(!schema)return reply(409,{state:'template_not_ready'});
   try{media=await meetingMedia(schema,auth);}catch{return reply(409,{state:'media_not_ready'});}
   const values=[x.name,x.date,x.time];
-  if(schema.fourth)values.push(schema.fourth==='link'?x.meetUrl:'Online meeting (Google Meet)');
+  if(schema.fourth)values.push(schema.fourth==='link'?x.meetUrl:('Online via Google Meet: '+x.meetUrl));
   const components=[{type:'header',parameters:[{type:'image',image:media}]},{type:'body',parameters:values.map(text=>({type:'text',text}))}];
   if(schema.button)components.push({type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:x.meetUrl.split('/').pop()}]});
   try{
