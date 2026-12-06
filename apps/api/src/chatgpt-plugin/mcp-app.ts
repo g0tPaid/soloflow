@@ -1,0 +1,163 @@
+import express, { type Request, type Response, type Express } from 'express';
+import helmet from 'helmet';
+import { createHmac } from 'node:crypto';
+import type { BrowserAuthorization, AuthorizationRequest } from './browser-authorization';
+import type { CustomerOAuthGrants } from './customer-oauth-grants';
+import type { CustomerOrderReader } from './customer-order-reader';
+
+const scope = 'orders:read';
+const cookie = '__Host-sc-chatgpt';
+const text = (v: unknown) => typeof v === 'string' ? v : '';
+const escapes: Record<string,string> = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+const safe = (v: string) => v.replace(/[&<>"']/g, c => escapes[c] ?? c);
+const versions = ['2025-11-25','2025-06-18','2025-03-26'];
+type Config = { origin: string; clientId: string; redirectUri: string; resource: string; profileSecret: string };
+type Dependencies = { browser: BrowserAuthorization; grants: CustomerOAuthGrants; orders: CustomerOrderReader;
+  validateClient: () => Promise<void> };
+const schemes = [{ type: 'oauth2', scopes: [scope] }];
+const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
+const tool = (name: string, title: string, description: string, inputSchema: object, meta = {}) => ({
+  name, title, description, inputSchema, annotations, securitySchemes: schemes,
+  _meta: { securitySchemes: schemes, ...meta },
+});
+const empty = { type: 'object', properties: {}, additionalProperties: false };
+const tools = [
+  tool('list_my_orders', 'My Sourcing Center orders', 'Use when the customer asks where their orders are or wants their order history. Returns only the authenticated customer’s orders. Never ask for a portal credential in chat.',
+    { type: 'object', properties: { offset: { type: 'integer', minimum: 0, maximum: 10000, description: 'Pagination offset from the preceding result.' } }, additionalProperties: false }),
+  tool('get_my_order_status', 'Check my order status', 'Use when the customer asks about a specific Sourcing Center order. The order number is not proof of ownership; the connected account determines access.',
+    { type: 'object', properties: { order_number: { type: 'string', minLength: 1, maxLength: 128 } }, required: ['order_number'], additionalProperties: false }),
+  { ...tool('get_profile', 'Connected customer account', 'Identify the authenticated account using an opaque identifier.', empty, { 'openai/profile': true }),
+    outputSchema: { type: 'object', properties: { id: { type: 'string', minLength: 1 } }, required: ['id'], additionalProperties: false } },
+];
+function html(body: string, step: 'link'|'verify'|'error' = 'link') {
+  const first = step === 'verify' ? 'step done' : 'step active';
+  const second = step === 'verify' ? 'step active' : 'step';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Sourcing Center | Connect to ChatGPT</title><link rel="stylesheet" href="/assets/authorization.css"></head><body><div class="shell"><header class="top"><a class="brand" href="https://sourcing.center/" rel="noreferrer"><img src="https://sourcing.center/_next/image?q=75&amp;url=%2Fseven-color-mark-clear.png&amp;w=128" alt="Seven Color" width="46" height="46"><div><span class="wordmark">sourcing<b>.</b>center</span><small>by Seven Color Trading Co Ltd · China</small></div></a><span class="secure"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg> Secure connection</span></header><main class="layout"><section class="intro"><div class="eyebrow">Sourcing Center × ChatGPT</div><h1>Your orders.<br><span>One conversation.</span></h1><p>Connect your customer account to check your Sourcing Center orders directly in ChatGPT, without switching between apps.</p><ul class="features"><li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5v8l-9 5-9-5V8l9-5Z M3 8l9 5 9-5 M12 13v8"/></svg></span> View your own order history</li><li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span> Check warehouse and order progress</li><li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h12v12H3z M15 10h4l3 4v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></span> Find shipment tracking details</li></ul></section><section class="panel" aria-label="Connect your account"><div class="steps" aria-label="Connection progress"><span class="${first}"><span class="step-num">1</span> Link account</span><span class="step-line"></span><span class="${second}"><span class="step-num">2</span> Verify &amp; connect</span></div>${body}<div class="notice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><div><strong>Read-only access.</strong> ChatGPT can retrieve your order information. It cannot modify orders, make payments or access another customer’s account.</div></div><p class="support">Need help? <a href="https://sourcing.center/" rel="noreferrer">Visit Sourcing Center</a></p></section></main><footer class="footer"><span>© Seven Color Trading Co Ltd · China</span><a href="https://sourcing.center/" rel="noreferrer">sourcing.center</a></footer></div></body></html>`;
+}
+const authorizationCss = ":root{color-scheme:light;--ink:#181b22;--muted:#656a75;--red:#e31b3d;--border:#e6e8ed;font-family:Inter,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 12% 10%,#fce9ec 0,transparent 42%),radial-gradient(ellipse at 90% 85%,#e8edf4 0,transparent 45%),#f7f8fa;color:var(--ink);-webkit-font-smoothing:antialiased}a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}.shell{max-width:1080px;margin:auto;padding:32px 28px 18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 0 34px}.brand{display:flex;align-items:center;gap:12px}.brand img{width:46px;height:46px;object-fit:contain}.wordmark{display:block;font-size:24px;font-weight:750;letter-spacing:-1.2px;line-height:1.1}.wordmark b{color:var(--red)}.brand small{font-size:10px;letter-spacing:.02em;color:var(--muted)}.secure{display:flex;align-items:center;gap:6px;color:#536159;font-size:12px;font-weight:600;white-space:nowrap}.secure svg{width:15px;height:15px}.layout{display:grid;grid-template-columns:1fr 1.04fr;align-items:start;gap:34px}.intro{padding:35px 12px 20px 0}.eyebrow{font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:1.7px;color:#a90e2b}.intro h1{font-size:clamp(35px,4.1vw,52px);line-height:1.06;letter-spacing:-2px;margin:18px 0}.intro h1 span{color:var(--red)}.intro>p{font-size:16px;line-height:1.7;color:var(--muted);max-width:430px}.features{list-style:none;margin:28px 0;padding:0;display:grid;gap:17px}.features li{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600}.feature-icon{display:grid;place-items:center;width:34px;height:34px;border:1px solid #f2cfd6;background:#fff6f7;border-radius:10px;color:#bb1531;flex-shrink:0}.feature-icon svg{width:19px;height:19px}.panel{background:rgba(255,255,255,.94);border:1px solid #fff;border-radius:24px;padding:32px;box-shadow:0 18px 60px #26344b14,0 0 0 1px #dce1e9}.steps{display:flex;align-items:center;gap:10px;font-size:11px;font-weight:650;color:#777e89;margin:0 0 24px}.step{display:flex;align-items:center;gap:6px}.step-num{width:23px;height:23px;display:grid;place-items:center;border:1px solid #dfe3e8;border-radius:50%;font-size:11px}.step.active{color:#b91130}.active .step-num{background:#e31b3d;border-color:#e31b3d;color:#fff}.step.done .step-num{background:#eff6f1;color:#25643e;border-color:#d2e5d8}.step-line{flex:1;height:1px;background:#e6e8ed;max-width:40px}.panel h2{font-size:25px;line-height:1.2;letter-spacing:-.8px;margin:0 0 9px}.panel p{font-size:14px;line-height:1.65;color:var(--muted);margin:0 0 21px}.panel form{margin:0}.panel label{display:block;font-size:13px;font-weight:650;color:#272b33}.panel input:not([type=hidden]){display:block;width:100%;font:inherit;font-weight:400;font-size:16px;border:1px solid #d9dde5;border-radius:11px;background:#fff;padding:14px;margin:8px 0 17px;min-height:52px;color:var(--ink);outline:none}.panel input:focus{border-color:var(--red);box-shadow:0 0 0 3px #e31b3d18}.panel button,.back{display:block;width:100%;border:0;border-radius:11px;background:var(--red);color:#fff;font:inherit;font-size:14px;font-weight:700;padding:15px 16px;text-align:center;cursor:pointer;min-height:48px;transition:background .15s}.panel button:hover,.back:hover{background:#bf1431;text-decoration:none}.panel button:focus-visible,.back:focus-visible,a:focus-visible{outline:3px solid #8a1531;outline-offset:3px}.notice{display:flex;gap:10px;align-items:flex-start;background:#f5f7f9;border:1px solid #e8ebef;border-radius:12px;padding:13px;margin-top:20px;color:#575e68;font-size:12px;line-height:1.55}.notice svg{width:16px;height:16px;flex:none;margin-top:2px;color:#526879}.notice strong{color:#343b44}.panel .hint{font-size:12px;margin:-7px 0 19px}.permissions{margin:0 0 20px;padding:14px 15px;border:1px solid #e6e8ed;background:#fbfcfd;border-radius:12px;font-size:13px;line-height:1.6}.permissions strong{display:block;margin-bottom:4px}.permissions span{display:block;color:var(--muted)}.error{color:#a51630!important}.footer{margin-top:38px;border-top:1px solid #dfe3e9;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 0;color:#6c727c;font-size:11px}.footer a{font-weight:600}.otp{letter-spacing:.25em}.panel .support{margin:20px 0 0;text-align:center;font-size:12px}.support a{color:#b91130;font-weight:650}@media(max-width:740px){.shell{padding:20px 16px}.top{padding-bottom:16px}.brand img{width:37px;height:37px}.wordmark{font-size:20px}.brand small{font-size:9px}.secure{font-size:10px}.layout{grid-template-columns:1fr;gap:16px}.intro{padding:15px 4px 0}.intro h1{font-size:34px;letter-spacing:-1.2px;margin:10px 0}.intro>p{font-size:14px;margin:0}.features{display:none}.panel{padding:23px 19px;border-radius:19px}.footer{margin-top:25px}.steps{margin-bottom:20px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}";
+
+function hidden(id: string) { return '<input type="hidden" name="flow" value="'+safe(id)+'">'; }
+function readCookie(req: Request) {
+  return (req.headers.cookie ?? '').split(';').map(x => x.trim()).find(x => x.startsWith(cookie+'='))?.slice(cookie.length+1) ?? '';
+}
+function credential(value: string) {
+  // Accept only the opaque credential, or the final path segment of a first-party HTTPS link.
+  if (/^[A-Za-z0-9_-]{22}$|^[A-Za-z0-9_-]{43}$/.test(value)) return value;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.hostname !== 'sourcing.center' || url.username || url.password || url.port) return '';
+    const segment = url.pathname.split('/').filter(Boolean).pop() ?? '';
+    return /^[A-Za-z0-9_-]{22}$|^[A-Za-z0-9_-]{43}$/.test(segment) ? segment : '';
+  } catch { return ''; }
+}
+
+export function createMcpApp(config: Config, deps: Dependencies): Express {
+  const app = express();
+  const metadata = config.origin+'/.well-known/oauth-protected-resource/mcp';
+  const challenge = 'Bearer resource_metadata="'+metadata+'", scope="'+scope+'", error="invalid_token", error_description="Connect your Sourcing Center account to continue"';
+  app.disable('x-powered-by');
+  app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'","https://sourcing.center"],scriptSrc:["'none'"],formAction:["'self'","https://chatgpt.com"],frameAncestors:["'none'"],baseUri:["'none'"]}}}));
+  app.get('/assets/authorization.css',(_req,res)=>{res.type('text/css').set('Cache-Control','public, max-age=300').send(authorizationCss);});
+  app.use(express.json({ limit: '32kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '8kb' }));
+  app.use((_req, res, next) => { res.setHeader('Cache-Control','no-store'); res.setHeader('Referrer-Policy','no-referrer'); next(); });
+  const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) => {
+    void fn(req,res).catch(() => { if (!res.headersSent) res.status(400).type('html').send(html('<h2>Connection unsuccessful</h2><p class="error">We couldn’t complete your request. Return to ChatGPT and start the connection again, or contact Sourcing Center for help.</p>','error')); });
+  };
+  app.get('/health', (_req,res) => { res.json({ status: 'ok' }); });
+  const resourceMetadata = (_req: Request,res: Response) => { res.json({ resource: config.resource, authorization_servers: [config.origin], scopes_supported: [scope], bearer_methods_supported: ['header'] }); };
+  app.get('/.well-known/oauth-protected-resource',resourceMetadata);
+  app.get('/.well-known/oauth-protected-resource/mcp',resourceMetadata);
+  app.get('/.well-known/oauth-authorization-server',(_req,res) => { res.json({
+    issuer: config.origin, authorization_endpoint: config.origin+'/authorize', token_endpoint: config.origin+'/token',
+    revocation_endpoint: config.origin+'/revoke', response_types_supported: ['code'], grant_types_supported: ['authorization_code','refresh_token'],
+    token_endpoint_auth_methods_supported: ['none'], revocation_endpoint_auth_methods_supported: ['none'],
+    code_challenge_methods_supported: ['S256'], scopes_supported: [scope],
+    authorization_response_iss_parameter_supported: true, client_id_metadata_document_supported: true,
+  }); });
+  app.get('/authorize',wrap(async (req,res) => {
+    await deps.browser.limit('authorize-global','all',300,60);
+    const input: AuthorizationRequest = { clientId: text(req.query.client_id), redirectUri: text(req.query.redirect_uri),
+      resource: text(req.query.resource), challenge: text(req.query.code_challenge), state: text(req.query.state) };
+    if (input.clientId !== config.clientId || input.redirectUri !== config.redirectUri || input.resource !== config.resource ||
+      text(req.query.response_type) !== 'code' || text(req.query.code_challenge_method) !== 'S256' ||
+      text(req.query.scope) !== scope || !/^[A-Za-z0-9_-]{43}$/.test(input.challenge) || !input.state || input.state.length > 2048) throw Error();
+    await deps.validateClient();
+    const flow = await deps.browser.begin(input);
+    res.cookie(cookie,flow.browser,{ secure:true,httpOnly:true,sameSite:'lax',path:'/',maxAge:600000 });
+    res.type('html').send(html('<h2>Connect your account</h2><p>Enter the private dashboard link you received from Sourcing Center. We’ll send a verification code to the email on your account.</p><form action="/authorize/verify" method="post">'+hidden(flow.id)+'<label>Private dashboard link or code<input name="credential" type="password" required maxlength="2048" autocomplete="off" placeholder="Paste your private link or code"></label><p class="hint">Enter your link only on this secure page, never in a chat.</p><button type="submit">Send verification code</button></form>'));
+  }));
+  app.post('/authorize/verify',wrap(async (req,res) => {
+    if (req.get('origin') !== config.origin) throw Error();
+    const id = text(req.body?.flow), raw = text(req.body?.credential);
+    if (!raw || raw.length > 2048) throw Error();
+    await deps.browser.requestCode(id, readCookie(req), credential(raw.trim()));
+    res.type('html').send(html('<h2>Verify &amp; connect</h2><p>A six-digit code was sent to the email address on your customer account. The code expires in five minutes.</p><form action="/authorize/approve" method="post">'+hidden(id)+'<label>Verification code<input class="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{6}" maxlength="6" placeholder="000000"></label><div class="permissions"><strong>By connecting, you allow ChatGPT to:</strong><span>View your order status, order history and shipment tracking.</span></div><button type="submit">Authorize read-only access</button></form>','verify'));
+  }));
+  app.post('/authorize/approve',wrap(async (req,res) => {
+    if (req.get('origin') !== config.origin) throw Error();
+    const result = await deps.browser.approve(text(req.body?.flow),readCookie(req),text(req.body?.otp));
+    const redirect = new URL(result.request.redirectUri);
+    redirect.searchParams.set('code',result.code); redirect.searchParams.set('state',result.request.state); redirect.searchParams.set('iss',config.origin);
+    res.clearCookie(cookie,{secure:true,httpOnly:true,sameSite:'lax',path:'/'});
+    res.redirect(303,redirect.toString());
+  }));
+  app.post('/token',async (req,res) => {
+    try {
+      await deps.browser.limit('token-global','all',300,60);
+      const b = req.body ?? {}, clientId = text(b.client_id), resource = text(b.resource);
+      if (clientId !== config.clientId || resource !== config.resource || req.get('authorization') || b.client_secret || b.client_assertion) {
+        res.status(400).json({error:'invalid_client'}); return;
+      }
+      if (b.grant_type === 'authorization_code') {
+        res.json(await deps.grants.exchange({code:text(b.code),verifier:text(b.code_verifier),redirectUri:text(b.redirect_uri),clientId,resource}));
+      } else if (b.grant_type === 'refresh_token' && (!b.scope || b.scope === scope)) {
+        res.json(await deps.grants.refresh({refreshToken:text(b.refresh_token),clientId,resource}));
+      } else res.status(400).json({error:'unsupported_grant_type'});
+    } catch { res.status(400).json({error:'invalid_grant'}); }
+  });
+  app.post('/revoke',async (req,res) => {
+    try {
+      if (text(req.body?.client_id) !== config.clientId) { res.status(400).json({error:'invalid_client'}); return; }
+      await deps.grants.revoke(text(req.body?.token)); res.sendStatus(200);
+    } catch { res.status(503).json({error:'temporarily_unavailable'}); }
+  });
+  app.get('/mcp',(_req,res) => {res.sendStatus(405);});
+  app.delete('/mcp',(_req,res) => {res.sendStatus(405);});
+  app.post('/mcp',async (req,res) => {
+    const message = req.body;
+    if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string' || Array.isArray(message)) { res.status(400).json({jsonrpc:'2.0',id:null,error:{code:-32600,message:'Invalid request'}}); return; }
+    const id = message.id;
+    if (id === undefined) { res.sendStatus(202); return; }
+    if (typeof id !== 'number' && typeof id !== 'string') {res.sendStatus(400);return;}
+    const result = (value: unknown) => res.json({jsonrpc:'2.0',id,result:value});
+    const error = (code: number, message: string) => res.json({jsonrpc:'2.0',id,error:{code,message}});
+    if (message.method === 'initialize') {
+      const version = versions.includes(message.params?.protocolVersion) ? message.params.protocolVersion : versions[0];
+      result({protocolVersion:version,capabilities:{tools:{}},serverInfo:{name:'sourcing-center',version:'0.1.0'},
+        instructions:'Read-only order tracking for the connected Sourcing Center customer. Never ask users for private links or verification codes in chat. Do not infer delivery estimates or claim live carrier tracking.'}); return;
+    }
+    if (message.method === 'ping') {result({});return;}
+    if (message.method === 'tools/list') {result({tools});return;}
+    if (message.method !== 'tools/call') {error(-32601,'Method not found');return;}
+    let subject;
+    try {
+      const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1] ?? '';
+      subject = await deps.grants.verifyAccess(bearer);
+    } catch {
+      result({isError:true,content:[{type:'text',text:'Connect your Sourcing Center account to continue.'}],_meta:{'mcp/www_authenticate':[challenge]}});return;
+    }
+    try {
+      await deps.browser.limit('mcp-customer',subject.customerId,60,60);
+      const name = message.params?.name, args = message.params?.arguments ?? {};
+      if (!args || typeof args !== 'object' || Array.isArray(args)) {error(-32602,'Invalid arguments');return;}
+      let data: object;
+      if (name === 'list_my_orders' && Object.keys(args).every(k=>k==='offset')) data = await deps.orders.list(subject,args.offset ?? 0);
+      else if (name === 'get_my_order_status' && Object.keys(args).length === 1 && typeof args.order_number === 'string') data = await deps.orders.get(subject,args.order_number);
+      else if (name === 'get_profile' && Object.keys(args).length === 0) data = {id:createHmac('sha256',config.profileSecret).update(subject.organizationId+':'+subject.customerId).digest('base64url')};
+      else {error(-32602,'Unknown tool or invalid arguments');return;}
+      result({structuredContent:data,content:[{type:'text',text:JSON.stringify(data)}]});
+    } catch {result({isError:true,content:[{type:'text',text:'Order not available or request could not be completed. Please check your order number and try again.'}]});}
+  });
+  return app;
+}
