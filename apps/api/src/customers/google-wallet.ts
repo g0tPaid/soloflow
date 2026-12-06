@@ -34,7 +34,7 @@ function classId(issuer:string,test:boolean){return issuer+(test?'.sc_membership
 export function buildWalletPass(issuer:string,org:string,member:WalletMember,test=false){
  const artwork=process.env.GOOGLE_WALLET_ARTWORK_READY==='true';
  return {id:walletObjectId(issuer,org,member.id,test),classId:classId(issuer,test),genericType:'GENERIC_LOYALTY_CARD',state:member.active?'ACTIVE':'INACTIVE',
-  cardTitle:localized('Sourcing Center'),header:localized(member.tier+' MEMBER'),subheader:localized('Membership'),
+  cardTitle:localized(test?'Sourcing Center · Demo':'Sourcing Center'),header:localized(member.tier+' MEMBER'),subheader:localized('Membership'),
   hexBackgroundColor:colors[member.tier],
   logo:picture(origin+'/seven-color-mark-clear.png','Sourcing Center logo'),
   ...(artwork?{wideLogo:picture(origin+'/wallet-membership/wordmark.png','sourcing.center by Seven Color Trading Co Ltd'),heroImage:picture(origin+'/wallet-membership/'+member.tier.toLowerCase()+'.png',member.tier+' membership pattern')}:{}),
@@ -94,9 +94,9 @@ export async function walletDemo(org:string,user:string,tier:unknown){
  return issue(org,{id:'demo:'+user+':'+tier,name:'Alex Morgan',memberNumber:'SC-DEMO-'+tier,tier:tier as CustomerTier,active:true},true);
 }
 export async function walletMember(prisma:PrismaService,org:string,id:string){
- const customer=await prisma.customer.findFirst({where:{organizationId:org,id},select:{id:true,name:true,isActive:true,customFields:true}});
+ const customer=await prisma.customer.findFirst({where:{organizationId:org,id},select:{id:true,name:true,isActive:true,customFields:true,dropshipperNumber:true,dropshipperPrefix:true}});
  if(!customer)return null;
- return {id:customer.id,name:customer.name,memberNumber:walletMemberId(org,customer.id),tier:customerTierFromFields(customer.customFields),active:customer.isActive};
+ return {id:customer.id,name:customer.name,memberNumber:customer.dropshipperNumber?((customer.dropshipperPrefix??'')+customer.dropshipperNumber):walletMemberId(org,customer.id),tier:customerTierFromFields(customer.customFields),active:customer.isActive};
 }
 export async function issueMemberWallet(prisma:PrismaService,org:string,id:string){
  if(!walletPublishingEnabled(org))throw new ServiceUnavailableException('Google Wallet membership cards are not available yet.');
