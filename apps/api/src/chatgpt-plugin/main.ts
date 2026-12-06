@@ -158,7 +158,7 @@ async function main() {
         text:'Your Sourcing Center verification code is '+code+'. It expires in five minutes. Enter it only on the Sourcing Center authorization page. If you did not request this code, ignore this email.'}),
       redirect:'error',signal:AbortSignal.timeout(10000),
     });
-    if (!response.ok) throw new Error('Verification email failed.');
+    if (!response.ok) { console.warn('ChatGPT email delivery HTTP status: '+response.status); throw new Error('Verification email failed.'); }
   });
   let verifiedUntil = 0;
   const validateClient = async () => {
