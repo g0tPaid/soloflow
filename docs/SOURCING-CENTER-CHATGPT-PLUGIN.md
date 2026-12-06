@@ -22,3 +22,7 @@ References:
 - https://developers.openai.com/plugins/build/mcp-server
 - https://developers.openai.com/plugins/build/auth
 - https://developers.openai.com/plugins/deploy/submission
+
+## Account-linking foundation added
+
+The internal identity resolver checks the existing private dashboard credential only inside a future first-party authorization page and revalidates active customer and portal hash on every authenticated request. A separate trusted-channel verification step and explicit consent are still required before enabling account linking. The Redis-backed grant primitive uses exact preconfigured client, redirect and resource identifiers, S256 PKCE, two-minute one-time codes, and 15-minute read-only access tokens. It does not yet support refresh tokens, OAuth metadata, a consent page, public HTTP endpoints or MCP transport. Unit tests are staged but have not been executed. Keep the branch undeployed until the remaining release gates are met.
