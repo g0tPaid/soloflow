@@ -24,7 +24,7 @@ function safeErrorCode(error: unknown): string {
   return 'UNKNOWN';
 }
 
-async function preflight(prisma: PrismaClient, redis: Redis, organizationId: string) {
+async function preflight(prisma: PrismaClient, redis: Redis, organizationId: string, testEmail?: string) {
   stage('database role verification');
   const roles = await prisma.$queryRaw<Array<{role: string; safe: boolean}>>`
     SELECT current_user::text AS role,
@@ -49,7 +49,9 @@ async function preflight(prisma: PrismaClient, redis: Redis, organizationId: str
   `;
   if (unsafe.length !== 1 || unsafe[0].unsafe) throw new Error('Unexpected database permissions.');
   stage('restricted customer query');
-  const customer = await prisma.customer.findFirst({where:{organizationId,isActive:true},select:{id:true,email:true}});
+  const matches = await prisma.customer.findMany({where:{organizationId,isActive:true,...(testEmail?{email:{equals:testEmail,mode:'insensitive' as const},dropshipPortal:{isNot:null}}:{})},select:{id:true},take:2});
+  if(testEmail && matches.length!==1) throw new Error('Test account must match exactly one active customer with a private portal.');
+  const customer=matches[0];
   stage('restricted portal query');
   await prisma.dropshipPortal.findFirst({where:{customer:{organizationId,isActive:true}},select:{customerId:true,tokenHash:true}});
   if (!customer) throw new Error('No active customer for configured organization.');
@@ -79,6 +81,8 @@ async function main() {
     server.listen(Number(process.env.PORT || 3000), '0.0.0.0');
     return;
   }
+  const testEmail = enabled ? required('SOURCING_CHATGPT_TEST_EMAIL').toLowerCase() : undefined;
+  if(testEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testEmail)) throw new Error('Invalid test email configuration.');
   const origin = required('SOURCING_CHATGPT_PUBLIC_ORIGIN');
   const parsed = new URL(origin);
   if (parsed.protocol !== 'https:' || parsed.origin !== origin ||
@@ -114,7 +118,7 @@ async function main() {
   await redis.ping();
   stage('restricted PostgreSQL connection');
   await prisma.$connect();
-  await preflight(prisma,redis,organizationId);
+  await preflight(prisma,redis,organizationId,testEmail);
   if (checkOnly) {
     await Promise.all([prisma.$disconnect(),redis.quit()]);
     createServer((req,res)=>{
@@ -125,7 +129,27 @@ async function main() {
     console.log('ChatGPT preflight passed. Customer authorization remains disabled.');
     return;
   }
-  const identity = new CustomerLinkIdentity(prisma,organizationId);
+  // Test mode only: exactly one existing customer, checked on every authorization
+  // and token use. Never modify a customer record or log account identifiers.
+  const allowedEmail=testEmail!;
+  const allowedCustomer=await prisma.customer.findFirst({where:{organizationId,isActive:true,email:{equals:allowedEmail,mode:'insensitive'},dropshipPortal:{isNot:null}},select:{id:true}});
+  if(!allowedCustomer) throw new Error('Test account unavailable.');
+  const allowedCustomerId=allowedCustomer.id;
+  class TestIdentity extends CustomerLinkIdentity {
+    override async revalidate(link: Parameters<CustomerLinkIdentity['revalidate']>[0]) {
+      const subject=await super.revalidate(link);
+      if(subject.customerId!==allowedCustomerId) throw new Error('Account unavailable.');
+      const current=await prisma.customer.findFirst({where:{id:allowedCustomerId,organizationId,isActive:true,email:{equals:allowedEmail,mode:'insensitive'}},select:{id:true}});
+      if(!current) throw new Error('Account unavailable.');
+      return subject;
+    }
+    override async verifyPortalCredential(credential: unknown) {
+      const link=await super.verifyPortalCredential(credential);
+      await this.revalidate(link);
+      return link;
+    }
+  }
+  const identity = new TestIdentity(prisma,organizationId);
   const grants = new CustomerOAuthGrants(redis,identity,{clientId,redirectUri,resource});
   const browser = new BrowserAuthorization(redis,prisma,identity,grants,otpSecret,async (email,code)=>{
     const response = await fetch('https://api.resend.com/emails',{
@@ -154,7 +178,7 @@ async function main() {
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
 }
 void main().catch((error: unknown)=>{
-  const allowed = ['Malformed database URL.','Invalid restricted database URL or unresolved Railway reference.','Malformed Redis URL.','Invalid Redis URL or unresolved Railway reference.','Independent secrets of at least 32 characters are required.','Restricted database login check failed.','Unexpected database permissions.','No active customer for configured organization.','Session storage check failed.'];
+  const allowed = ['Malformed database URL.','Invalid restricted database URL or unresolved Railway reference.','Malformed Redis URL.','Invalid Redis URL or unresolved Railway reference.','Independent secrets of at least 32 characters are required.','Restricted database login check failed.','Unexpected database permissions.','No active customer for configured organization.','Session storage check failed.','Test account must match exactly one active customer with a private portal.','Invalid test email configuration.','Test account unavailable.'];
   const detail=error instanceof Error && allowed.includes(error.message)?error.message:'Check database, Redis and service configuration.';
   console.error('Sourcing Center MCP startup failed. Stage: '+startupStage+'; code: '+safeErrorCode(error)+'; '+detail);process.exit(1);
 });
