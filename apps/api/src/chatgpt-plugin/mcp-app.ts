@@ -56,11 +56,11 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
   const metadata = config.origin+'/.well-known/oauth-protected-resource/mcp';
   const challenge = 'Bearer resource_metadata="'+metadata+'", scope="'+scope+'", error="invalid_token", error_description="Connect your Sourcing Center account to continue"';
   app.disable('x-powered-by');
-  app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'","https://sourcing.center"],scriptSrc:["'none'"],formAction:["'self'","https://chatgpt.com"],frameAncestors:["'none'"],baseUri:["'none'"]}}}));
+  app.use(helmet({referrerPolicy:{policy:'strict-origin'},contentSecurityPolicy:{directives:{defaultSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'","https://sourcing.center"],scriptSrc:["'none'"],formAction:["'self'","https://chatgpt.com"],frameAncestors:["'none'"],baseUri:["'none'"]}}}));
   app.get('/assets/authorization.css',(_req,res)=>{res.type('text/css').set('Cache-Control','public, max-age=300').send(authorizationCss);});
   app.use(express.json({ limit: '32kb' }));
   app.use(express.urlencoded({ extended: false, limit: '8kb' }));
-  app.use((_req, res, next) => { res.setHeader('Cache-Control','no-store'); res.setHeader('Referrer-Policy','no-referrer'); next(); });
+  app.use((_req, res, next) => { res.setHeader('Cache-Control','no-store'); res.setHeader('Referrer-Policy','strict-origin'); next(); });
   const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) => {
     void fn(req,res).catch(() => { if (!res.headersSent) res.status(400).type('html').send(html('<h2>Connection unsuccessful</h2><p class="error">We couldn’t complete your request. Return to ChatGPT and start the connection again, or contact Sourcing Center for help.</p>','error')); });
   };
@@ -88,7 +88,7 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
     res.type('html').send(html('<h2>Connect your account</h2><p>Enter the private dashboard link you received from Sourcing Center. We’ll send a verification code to the email on your account.</p><form action="/authorize/verify" method="post">'+hidden(flow.id)+'<label>Private dashboard link or code<input name="credential" type="password" required maxlength="2048" autocomplete="off" placeholder="Paste your private link or code"></label><p class="hint">Enter your link only on this secure page, never in a chat.</p><button type="submit">Send verification code</button></form>'));
   }));
   app.post('/authorize/verify',wrap(async (req,res) => {
-    if (req.get('origin') !== config.origin) {console.warn('ChatGPT verification: origin validation failed.');throw Error();}
+    if (req.get('origin') !== config.origin) {console.warn('ChatGPT verification: origin validation failed ('+(req.get('origin') === 'null' ? 'null' : !req.get('origin') ? 'missing' : 'mismatch')+').');throw Error();}
     const id = text(req.body?.flow), raw = text(req.body?.credential);
     if (!raw || raw.length > 2048) throw Error();
     const parsedCredential=credential(raw.trim());
