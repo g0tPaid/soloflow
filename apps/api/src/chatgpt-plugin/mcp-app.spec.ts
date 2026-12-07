@@ -74,6 +74,25 @@ describe('Sourcing Center MCP HTTP transport', () => {
     expect(location.searchParams.get('state')).toBe('state-value');
     expect(location.searchParams.get('iss')).toBe(config.origin);
   });
+  it('shows an accessible loading state and serves its same-origin assets for reviewer demo submission',async()=>{
+    begin.mockResolvedValue({id:'test-flow',browser:'test-cookie'});
+    const pair=config.additionalClient;
+    const query=new URLSearchParams({client_id:pair.clientId,redirect_uri:pair.redirectUri,
+      response_type:'code',code_challenge_method:'S256',code_challenge:'x'.repeat(43),scope:'orders:read',state:'state'});
+    const response=await fetch(base+'/authorize?'+query);
+    const page=await response.text();
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-security-policy')).toContain("script-src 'self'");
+    expect(page).toContain('<script src="/assets/authorization.js" defer></script>');
+    expect(page).toContain('data-loading-form');
+    expect(page).toContain('data-loading-label="Authorizing…"');
+    const script=await fetch(base+'/assets/authorization.js');
+    expect(script.status).toBe(200);
+    expect(script.headers.get('content-type')).toContain('javascript');
+    expect(await script.text()).toContain("button.setAttribute('aria-busy','true')");
+    const css=await fetch(base+'/assets/authorization.css');
+    expect(await css.text()).toContain('.button-spinner');
+  });
   it('publishes matching resource and authorization discovery metadata',async()=>{
     const resource=await (await fetch(base+'/.well-known/oauth-protected-resource/mcp')).json();
     const authorization=await (await fetch(base+'/.well-known/oauth-authorization-server')).json();
