@@ -1,9 +1,12 @@
 name: Sourcing projects checks
 on:
+  push:
+    branches: [feature/project-product-image-uploads-secure-20261207]
   pull_request:
     branches: [master]
     paths:
       - 'apps/api/src/customers/projects.controller.ts'
+      - 'apps/api/src/customers/projects.controller.spec.ts'
       - 'apps/api/src/customers/project-admin.guard.ts'
       - 'apps/api/src/storage/**'
       - 'apps/api/src/customers/customers.module.ts'
