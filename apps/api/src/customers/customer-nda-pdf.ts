@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { officialNdaSealBase64 } from './nda-official-seal';
+import { writeCompanyLogo } from './nda-company-logo';
 
 export type CustomerNdaSnapshot = {
   number: string;
@@ -46,9 +47,9 @@ function wrap(value: string, max = 94) {
   return lines;
 }
 
-function imageObject(bytes: Buffer, width: number, height: number) {
+function imageObject(bytes: Buffer, width: number, height: number, imageSettings: string) {
   return Buffer.concat([
-    Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`, 'ascii'),
+    Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} ${imageSettings} /BitsPerComponent 8 /Length ${bytes.length} >>\nstream\n`, 'ascii'),
     bytes,
     Buffer.from('\nendstream', 'ascii'),
   ]);
@@ -65,10 +66,9 @@ export function createCustomerNdaPdf(snapshot: CustomerNdaSnapshot, signatureDat
       commands.push('0.38 0.41 0.47 rg BT /F1 8 Tf 1 0 0 1 48 27 Tm (Sourcing Center - Confidential) Tj ET');
       pages.push(commands.join('\n') + '\n');
     }
-    commands = ['0.89 0.07 0.20 rg 0 826 595 16 re f'];
+    commands = ['0.89 0.07 0.20 rg 0 826 595 16 re f', 'q 156 0 0 38.1 48 781 cm /Logo Do Q'];
     y = 790;
-    text('SOURCING CENTER', 10, true, 48, '0.55 0.12 0.21');
-    text('MUTUAL NON-DISCLOSURE AGREEMENT', 8, true, 360, '0.38 0.41 0.47');
+    text('CONFIDENTIAL LEGAL DOCUMENT', 9, true, 221, '0.55 0.12 0.21');
     y -= 10;
   };
 
@@ -153,7 +153,9 @@ export function createCustomerNdaPdf(snapshot: CustomerNdaSnapshot, signatureDat
   const signatureBytes = signatureData ? Buffer.from(signatureData.slice('data:image/jpeg;base64,'.length), 'base64') : null;
   const firstImageId = 5 + pages.length * 2;
   const sealId = firstImageId;
-  const customerSignatureId = signatureBytes ? sealId + 1 : null;
+  const logoId = sealId + 1;
+  const logoMaskId = logoId + 1;
+  const customerSignatureId = signatureBytes ? logoMaskId + 1 : null;
   const objects: Buffer[] = [
     Buffer.from('<< /Type /Catalog /Pages 2 0 R >>', 'ascii'),
     Buffer.from('', 'ascii'),
@@ -164,8 +166,8 @@ export function createCustomerNdaPdf(snapshot: CustomerNdaSnapshot, signatureDat
   pages.forEach((content) => {
     const pageId = objects.length + 1;
     const xobjects = customerSignatureId
-      ? `/XObject << /Seal ${sealId} 0 R /CustomerSig ${customerSignatureId} 0 R >>`
-      : `/XObject << /Seal ${sealId} 0 R >>`;
+      ? `/XObject << /Seal ${sealId} 0 R /Logo ${logoId} 0 R /CustomerSig ${customerSignatureId} 0 R >>`
+      : `/XObject << /Seal ${sealId} 0 R /Logo ${logoId} 0 R >>`;
     objects.push(Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> ${xobjects} >> /Contents ${pageId + 1} 0 R >>`, 'ascii'));
     const contentBytes = Buffer.from(content, 'ascii');
     objects.push(Buffer.concat([
@@ -176,8 +178,11 @@ export function createCustomerNdaPdf(snapshot: CustomerNdaSnapshot, signatureDat
   });
 
   objects[1] = Buffer.from(`<< /Type /Pages /Kids [${Array.from({ length: pages.length }, (_, index) => 5 + index * 2 + ' 0 R').join(' ')}] /Count ${pages.length} >>`, 'ascii');
-  objects.push(imageObject(sealBytes, 360, 173));
-  if (signatureBytes) objects.push(imageObject(signatureBytes, 900, 240));
+  objects.push(imageObject(sealBytes, 360, 173, '/ColorSpace /DeviceRGB /Filter /DCTDecode'));
+  writeCompanyLogo((id, base64, width, height, imageSettings) => {
+    objects.push(imageObject(Buffer.from(base64, 'base64'), width, height, imageSettings));
+  }, logoId, logoMaskId);
+  if (signatureBytes) objects.push(imageObject(signatureBytes, 900, 240, '/ColorSpace /DeviceRGB /Filter /DCTDecode'));
 
   const parts: Buffer[] = [Buffer.from('%PDF-1.4\n', 'ascii')];
   const offsets = [0];
