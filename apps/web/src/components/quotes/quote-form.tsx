@@ -83,6 +83,7 @@ interface DraftFormExtras {
   /** Signed-in user and organization. Drafts are stored only when both are present. */
   draftIdentity?: { userId: string; organizationId: string } | null;
   draftRepository?: FormDraftRepository;
+  draftDocumentId?: string;
   onSaved?: () => void | Promise<void>;
 }
 
@@ -175,7 +176,7 @@ export function QuoteForm(props: QuoteFormProps) {
           userId: identity.userId,
           organizationId: identity.organizationId,
           kind: 'quote' as const,
-          documentId: props.mode === 'edit' ? props.quote.id : NEW_DOCUMENT_DRAFT_ID,
+          documentId: props.mode === 'edit' ? props.quote.id : props.draftDocumentId ?? NEW_DOCUMENT_DRAFT_ID,
         }
       : null;
   const draft = useDocumentDraft({
