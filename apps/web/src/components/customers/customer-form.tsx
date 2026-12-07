@@ -432,7 +432,7 @@ export function CustomerForm({
           {errorMessage && <p className="text-sm text-destructive">{errorMessage}</p>}
 
           <div className="flex gap-2 pt-2">
-            <Button type="submit" value={canSendWelcome ? 'save-and-send' : 'save-only'} disabled={loading} className={canSendWelcome ? 'bg-[#128C7E] text-white hover:bg-[#075E54]' : undefined}>
+            <Button type="submit" value={canSendWelcome ? 'save-and-send' : 'save-only'} disabled={loading} loading={loading} className={canSendWelcome ? 'bg-[#128C7E] text-white hover:bg-[#075E54]' : undefined}>
               {loading ? 'Saving...' : isEdit ? 'Save changes' : canSendWelcome ? 'Save & send WhatsApp' : 'Save customer'}
             </Button>
             {canSendWelcome && <Button type="submit" value="save-only" variant="outline" disabled={loading}>Save only</Button>}
