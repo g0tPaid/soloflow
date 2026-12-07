@@ -165,9 +165,9 @@ describe('private partner shipment view', () => {
     expect(upstream).toHaveBeenCalledWith(expect.stringContaining('/dropship-portal/invoice-download'), expect.objectContaining({ body: JSON.stringify({ token, number: 'INV-OTHER' }), cache: 'no-store' }));
   });
 
-  it('prioritizes outstanding payment over stored fulfillment checkpoints in customer cards', async () => {
+  it('prioritizes payment for entirely unpaid invoices but retains partially paid fulfillment checkpoints', async () => {
     const invoice = (status: string, amountPaid: string) => ({ number: 'INV-1', status, currency: 'USD', total: '25', amountPaid, subtotal: '25', shipping: '0', discount: '0', taxAmount: '0', fulfillmentStatus: 'QC_COMPLETED', items: [] });
-    for (const [status, amount] of [['SENT','0'], ['PARTIAL','10'], ['DRAFT','0']]) {
+    for (const [status, amount] of [['SENT','0'], ['PARTIAL','0'], ['DRAFT','0']]) {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [invoice(status, amount)] })));
       const html = await (await GET(new Request(path), params)).text();
       expect(html).toContain('<span class="badge awaiting">Awaiting payment</span>');
@@ -177,6 +177,16 @@ describe('private partner shipment view', () => {
     const paid = await (await GET(new Request(path), params)).text();
     expect(paid).not.toContain('<strong>Awaiting payment</strong>');
     expect(paid).toContain('Payment completed');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, portalPaymentsEnabled: true, shipments: [{...invoice('PARTIAL','10'),fulfillmentStatus:'SHIPPED_INTERNATIONAL',shippingMethod:'AIR'}] })));
+    const partial = await (await GET(new Request(path), params)).text();
+    expect(partial).toContain('Awaiting reception');
+    expect(partial).toContain('5 of 8 completed');
+    expect(partial).toContain('International shipment dispatched');
+    expect(partial).toContain('Partially paid');
+    expect(partial).toMatch(/USD\s15\.00 due/);
+    expect(partial).not.toContain('Payment completed');
+    expect(partial).not.toContain('href="?receipt=INV-1"');
+    expect(partial).toContain('href="?payWise=INV-1"');
   });
 
   it('never advances a new unpaid invoice just because its calculated balance is zero', async () => {
