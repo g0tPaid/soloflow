@@ -116,7 +116,7 @@ describe('DropshipPortalService', () => {
     expect(prisma.invoice.findFirst).toHaveBeenCalledTimes(1);
   });
 
-  it('returns the authenticated Silver customer's wallet and one-time welcome gift to the private link', async () => {
+  it("returns the authenticated Silver customer wallet and one-time welcome gift to the private link", async () => {
     prisma.dropshipPortal.findFirst.mockResolvedValue({
       customer: { id: 'buyer', organizationId: 'org', name: 'Buyer', customFields: { customerTier: 'SILVER' }, isDropshipper: false },
     });
