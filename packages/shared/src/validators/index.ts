@@ -86,6 +86,8 @@ export const createOrganizationSchema = z.object({
         .optional(),
       showInvoiceLogo: z.boolean().optional(),
       whatsappAutoOnboarding: z.boolean().optional(),
+      portalAnnouncementEnabled: z.boolean().optional(),
+      portalAnnouncement: z.string().max(500).optional(),
     })
     .optional(),
 });
@@ -127,6 +129,8 @@ export const updateOrganizationSchema = z.object({
         .optional(),
       showInvoiceLogo: z.boolean().optional(),
       whatsappAutoOnboarding: z.boolean().optional(),
+      portalAnnouncementEnabled: z.boolean().optional(),
+      portalAnnouncement: z.string().max(500).optional(),
     })
     .optional(),
   fxRates: z.record(z.string(), z.number().positive()).optional(),
