@@ -84,7 +84,7 @@ export function RecordPaymentDialog({
     setError('');
     try {
       if (editingPayment && !window.confirm('Correct this recorded payment? Only do this if the original payment details were incorrect. The original record will be retained as removed.')) return;
-      const payload = { amount: parsed.data.amount, paidAt: parsed.data.paidAt, method: parsed.data.method, note: note.trim() };
+      const payload = { amount: parsed.data.amount, paidAt: parsed.data.paidAt ?? undefined, method: parsed.data.method, note: note.trim() };
       const updated = editingPayment
         ? await api.invoices.correctPayment(session.accessToken, organizationId, invoice.id, editingPayment.id, payload)
         : await api.invoices.recordPayment(
@@ -112,7 +112,7 @@ export function RecordPaymentDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="record-payment-title"
-      onClick={onClose}
+      onClick={submitting ? undefined : onClose}
     >
       <Card className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
         <CardHeader className="pb-3">
@@ -200,7 +200,7 @@ export function RecordPaymentDialog({
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="flex gap-2">
-              <Button type="button" variant="outline" className="flex-1" onClick={onClose}>
+              <Button type="button" variant="outline" className="flex-1" disabled={submitting} onClick={onClose}>
                 Cancel
               </Button>
               <Button type="submit" className="flex-1" disabled={!canSubmit || submitting}>
