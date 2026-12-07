@@ -143,7 +143,7 @@ export class OrganizationsService {
         org.settings?.taxConfig && typeof org.settings.taxConfig === 'object'
           ? (org.settings.taxConfig as Record<string, unknown>)
           : {};
-      settingsUpdate.taxConfig = asJsonValue({ ...currentTaxConfig, ...Object.fromEntries(Object.entries(dto.taxConfig).filter(([,value]) => value !== undefined)) });
+      settingsUpdate.taxConfig = asJsonValue({ ...currentTaxConfig, ...Object.fromEntries(Object.entries(dto.taxConfig ?? {}).filter(([,value]) => value !== undefined)) });
     }
 
     return this.prisma.organization.update({
