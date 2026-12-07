@@ -46,7 +46,7 @@ export default function ProjectsPage() {
   }
   if(!enabled)return <p className="text-sm text-muted-foreground">Sign in as a workspace owner or admin to manage projects.</p>;
   return <div className="space-y-6">
-    <header><h1 className="text-2xl font-semibold">Projects</h1><p className="text-muted-foreground">Custom designs, sourcing and product approvals.</p></header>
+    <header><h1 className="text-2xl font-semibold">Projects</h1><p className="text-muted-foreground">Custom designs, sourcing and product pricing.</p></header>
     {error&&<p role="alert" className="rounded-lg border border-red-400 p-3 text-sm text-red-700">{error}</p>}
     <form onSubmit={create} className="space-y-3 rounded-xl border p-4">
       <h2 className="font-semibold">Create project</h2>
@@ -75,10 +75,10 @@ export default function ProjectsPage() {
         </div>
         <h3 className="font-semibold">Products</h3>
         {current.products.map(p=><div key={p.id} className="rounded-lg border p-3 text-sm">
-          <div className="flex justify-between gap-3"><strong>{p.name}</strong><span>{p.decision.replaceAll('_',' ')}</span></div>
+          <div className="flex justify-between gap-3"><strong>{p.name}</strong></div>
           <p>{p.quantity} pcs · {current.currency} {p.sellingPrice??'Not priced'} / pc</p>
           <p className="text-muted-foreground">Internal purchase cost: {p.purchasePrice??'Not set'}</p>
-          {p.customerComment&&<p>Customer: {p.customerComment}</p>}
+          
           <button className="mt-2 text-primary underline" onClick={()=>setEditing(p)}>Edit proposal</button>
         </div>)}
         <form key={current.id+':'+(editing?.id??'new')} onSubmit={product} className="space-y-3 rounded-lg border p-3">
