@@ -299,7 +299,7 @@ export function CustomerForm({
                 type={isUpgrade?'submit':'button'}
                 value="save-and-notify-membership"
                 className="w-full gap-2 bg-[#128C7E] text-white hover:bg-[#075E54] hover:text-white"
-                disabled={membershipDisabled}
+                disabled={membershipDisabled} loading={membershipSending || loading}
                 onClick={isUpgrade?undefined:()=>{if(window.confirm('Send the latest '+CUSTOMER_TIER_LABELS[savedTier]+' membership upgrade to '+savedPhone+'? Confirm the customer has opted in to WhatsApp membership notifications.'))onSendMembership?.();}}
               ><MessageCircle className="h-4 w-4 shrink-0"/>{membershipSending||loading?'Sending…':isUpgrade?'Save upgrade & send WhatsApp notification':'Send WhatsApp notification'}</Button>}
               {canNotifyMembership&&membershipFeedback&&<p role="status" className="text-xs text-muted-foreground">{membershipFeedback}</p>}
