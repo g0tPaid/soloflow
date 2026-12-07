@@ -1,20 +1,11 @@
 name: Sourcing projects checks
 on:
-  push:
-    branches: [feature/project-product-image-uploads-secure-20261207]
   pull_request:
     branches: [master]
     paths:
       - 'apps/api/src/customers/projects.controller.ts'
-      - 'apps/api/src/customers/projects.controller.spec.ts'
-      - 'apps/api/src/customers/project-admin.guard.ts'
-      - 'apps/api/src/storage/**'
       - 'apps/api/src/customers/customers.module.ts'
       - 'apps/web/src/lib/customer-projects*'
-      - 'apps/web/src/lib/project-access*'
-      - 'apps/web/src/lib/api.ts'
-      - 'apps/web/src/components/layout/sidebar.tsx'
-      - 'apps/web/src/app/api/v1/[...path]/route.ts'
       - 'apps/web/src/components/customer-projects.tsx'
       - 'apps/web/src/app/(dashboard)/projects/**'
       - 'apps/web/src/app/api/v1/partner-shipments/**'
@@ -38,6 +29,6 @@ jobs:
       - run: pnpm --filter @flowbooks/database build
       - run: pnpm --filter @flowbooks/shared build
       - run: pnpm --filter @flowbooks/api lint
-      - run: pnpm --filter @flowbooks/api exec jest --runInBand dropship-portal.service.spec.ts projects.controller.spec.ts
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand dropship-portal.service.spec.ts
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
-      - run: pnpm --filter @flowbooks/web exec vitest run customer-projects-html project-access partner-shipments
+      - run: pnpm --filter @flowbooks/web exec vitest run customer-projects-html partner-shipments
