@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { PrismaClient } from '@flowbooks/database';
 import Redis from 'ioredis';
 import { BrowserAuthorization } from './browser-authorization';
-import { CustomerLinkIdentity } from './customer-link-identity';
+import { CustomerAccessIdentity } from './customer-access-identity';
 import { CustomerOAuthGrants } from './customer-oauth-grants';
 import { CustomerOrderReader } from './customer-order-reader';
 import { ReviewerDemo, demoNamespace, isDemo, demoList, demoGet } from './reviewer-demo';
@@ -82,7 +82,9 @@ async function main() {
     server.listen(Number(process.env.PORT || 3000), '0.0.0.0');
     return;
   }
-  const testEmail = enabled ? required('SOURCING_CHATGPT_TEST_EMAIL').toLowerCase() : undefined;
+  // Default to the single-customer restriction unless explicitly enabled.
+  const publicAccess = process.env.SOURCING_CHATGPT_PUBLIC_ACCESS === 'true';
+  const testEmail = enabled && !publicAccess ? required('SOURCING_CHATGPT_TEST_EMAIL').toLowerCase() : undefined;
   if(testEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testEmail)) throw new Error('Invalid test email configuration.');
   const origin = required('SOURCING_CHATGPT_PUBLIC_ORIGIN');
   const parsed = new URL(origin);
@@ -130,30 +132,19 @@ async function main() {
     console.log('ChatGPT preflight passed. Customer authorization remains disabled.');
     return;
   }
-  // Test mode only: exactly one existing customer, checked on every authorization
-  // and token use. Never modify a customer record or log account identifiers.
+  // Keep the deployed service isolated; public access is opt-in only.
   const demoPassword=process.env.SOURCING_CHATGPT_REVIEWER_PASSWORD;
   const demo=demoPassword?new ReviewerDemo(demoPassword,profileSecret):undefined;
-  const allowedEmail=testEmail!;
-  const allowedCustomer=await prisma.customer.findFirst({where:{organizationId,isActive:true,email:{equals:allowedEmail,mode:'insensitive'},dropshipPortal:{isNot:null}},select:{id:true}});
-  if(!allowedCustomer) throw new Error('Test account unavailable.');
-  const allowedCustomerId=allowedCustomer.id;
-  class TestIdentity extends CustomerLinkIdentity {
-    override async revalidate(link: Parameters<CustomerLinkIdentity['revalidate']>[0]) {
-      if(demoNamespace(link)){if(!demo)throw Error('Demo disabled.');return demo.revalidate(link);}
-      const subject=await super.revalidate(link);
-      if(subject.customerId!==allowedCustomerId) throw new Error('Account unavailable.');
-      const current=await prisma.customer.findFirst({where:{id:allowedCustomerId,organizationId,isActive:true,email:{equals:allowedEmail,mode:'insensitive'}},select:{id:true}});
-      if(!current) throw new Error('Account unavailable.');
-      return subject;
-    }
-    override async verifyPortalCredential(credential: unknown) {
-      const link=await super.verifyPortalCredential(credential);
-      await this.revalidate(link);
-      return link;
-    }
+  let accessOptions: ConstructorParameters<typeof CustomerAccessIdentity>[2];
+  if (publicAccess) {
+    accessOptions = { mode: 'public' };
+  } else {
+    const allowedEmail = testEmail!;
+    const allowedCustomer=await prisma.customer.findFirst({where:{organizationId,isActive:true,email:{equals:allowedEmail,mode:'insensitive'},dropshipPortal:{isNot:null}},select:{id:true}});
+    if(!allowedCustomer) throw new Error('Test account unavailable.');
+    accessOptions = { mode: 'test', customerId: allowedCustomer.id, email: allowedEmail };
   }
-  const identity = new TestIdentity(prisma,organizationId);
+  const identity = new CustomerAccessIdentity(prisma,organizationId,accessOptions,profileSecret,demo);
   const grants = new CustomerOAuthGrants(redis,identity,{clientId,redirectUri,resource});
   const browser = new BrowserAuthorization(redis,prisma,identity,grants,otpSecret,async (email,code)=>{
     const response = await fetch('https://api.resend.com/emails',{
@@ -180,12 +171,12 @@ async function main() {
   const orders={
     list:async(subject:Parameters<CustomerOrderReader['list']>[0],offset?:number)=>{
       if(demoNamespace(subject)){if(!demo||!isDemo(subject))throw Error('Invalid demo subject.');return demoList(subject,offset);}
-      if(subject.organizationId!==organizationId||subject.customerId!==allowedCustomerId)throw Error('Account unavailable.');
+      if(!identity.allowsSubject(subject))throw Error('Account unavailable.');
       return liveOrders.list(subject,offset);
     },
     get:async(subject:Parameters<CustomerOrderReader['get']>[0],number:string)=>{
       if(demoNamespace(subject)){if(!demo||!isDemo(subject))throw Error('Invalid demo subject.');return demoGet(subject,number);}
-      if(subject.organizationId!==organizationId||subject.customerId!==allowedCustomerId)throw Error('Account unavailable.');
+      if(!identity.allowsSubject(subject))throw Error('Account unavailable.');
       return liveOrders.get(subject,number);
     }
   };
