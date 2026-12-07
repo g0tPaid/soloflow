@@ -7,7 +7,7 @@ const project:CustomerProject={
   stage:'Analysis and product development',
   milestoneDates:{contactedDate:'2026-12-01',meetingDate:'2026-12-02',assetsReceivedDate:'2026-12-03'},
   details:{productionExpectedFrom:'2026-12-10',productionExpectedTo:'2026-12-20',presentationMethod:'Video call',trackingUrl:'javascript:alert(1)'},
-  financialRecords:{quote:{number:'QUO-1',status:'ACCEPTED',currency:'USD',total:'125.00'},invoice:{number:'INV-1',status:'PAID',currency:'USD',total:'125.00',amountPaid:'125.00'},payment:{amount:'125.00',paidAt:'2026-12-04T00:00:00.000Z',method:'WISE',invoiceNumber:'INV-1'}},
+  financialRecords:{quote:{number:'QUO-1',status:'ACCEPTED',currency:'USD',total:'125.00'},invoice:{number:'INV-1',status:'PAID',currency:'USD',total:'125.00',amountPaid:'125.00'},payment:{amount:'125.00',paidAt:'2026-12-04T00:00:00.000Z',method:'WISE',currency:'USD',invoiceNumber:'INV-1'}},
   products:[{id:'i1',name:'T-shirt',specifications:'Cotton',quantity:25,sellingPrice:'4.50',revision:1,designUrl:'javascript:alert(1)'}],
 };
 describe('customer projects portal rendering',()=>{
