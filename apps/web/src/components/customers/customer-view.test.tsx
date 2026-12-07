@@ -3,6 +3,8 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { CustomerView } from '@/components/customers/customer-view';
 import type { Customer, Invoice } from '@/lib/api';
 
+vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { accessToken: 'test-token' } }) }));
+
 vi.mock('@/components/customers/customer-balance-wallet', () => ({
   CustomerBalanceWallet: ({ customerId }: { customerId: string }) => (
     <div data-testid="customer-wallet-balance">Wallet for {customerId}</div>
