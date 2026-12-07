@@ -144,7 +144,7 @@ describe('creating private sample quotations for projects', () => {
   let quoteCreate: jest.Mock;
   let service: QuotesService;
   beforeEach(() => {
-    quoteCreate=jest.fn(async ({data})=>({...createdQuote,...data}));
+    quoteCreate=jest.fn(async (args:{data:Record<string,unknown>})=>({...createdQuote,...args.data}));
     const tx={
       quote:{create:quoteCreate},
       organizationSettings:{upsert:jest.fn()},
@@ -155,7 +155,7 @@ describe('creating private sample quotations for projects', () => {
       organizationSettings:{findUnique:jest.fn().mockResolvedValue({quotePrefix:'QUO',quoteNextNum:7,currency:'USD'})},
       quote:{findFirst:jest.fn().mockResolvedValue(null)},
       product:{findMany:jest.fn().mockResolvedValue([])},
-      $transaction:jest.fn(async run=>run(tx)),
+      $transaction:jest.fn(async (run:(transaction:typeof tx)=>unknown)=>run(tx)),
     };
     service=new QuotesService(prisma as never);
   });
