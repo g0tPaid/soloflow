@@ -372,6 +372,7 @@ model Customer {
   dropshipStocks DropshipStock[]
   meetings CustomerMeeting[]
   importedShipments DropshipImportedShipment?
+  sourcingProjects SourcingProject[]
 
   @@index([organizationId])
   @@index([organizationId, email])
@@ -884,4 +885,43 @@ model CustomerMeeting {
   host User @relation(fields: [hostUserId], references: [id], onDelete: Restrict)
   @@index([organizationId, customerId, startsAt])
   @@map("customer_meetings")
+}
+
+model SourcingProject {
+  id          String   @id @default(cuid())
+  customerId  String
+  name        String
+  description String   @default("")
+  currency    String
+  stage       String   @default("Project created")
+  published   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  products    SourcingProjectProduct[]
+
+  @@index([customerId, createdAt])
+  @@map("sourcing_projects")
+}
+
+model SourcingProjectProduct {
+  id              String   @id @default(cuid())
+  projectId       String
+  name            String
+  specifications  String   @default("")
+  designUrl       String?
+  productImageUrl String?
+  quantity        Int
+  sellingPrice    Decimal? @db.Decimal(18, 4)
+  purchasePrice   Decimal? @db.Decimal(18, 4)
+  supplierNotes   String?
+  decision        String   @default("PENDING")
+  revision        Int      @default(1)
+  customerComment String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  project         SourcingProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@map("sourcing_project_products")
 }

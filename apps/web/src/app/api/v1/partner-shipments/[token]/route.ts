@@ -1,3 +1,5 @@
+import { renderCustomerProjects } from '@/lib/customer-projects-html';
+import type { CustomerProject } from '@/lib/customer-projects';
 import { createHash, randomBytes } from 'node:crypto';
 import { shipmentProgress, shipmentProgressLabel, isCustomerTier, CUSTOMER_TIER_LABELS } from '@flowbooks/shared';
 import { getServerApiBaseUrl } from '@/lib/server-api-url';
@@ -851,6 +853,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   }
   try {
     type PortalData = { partner: string; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
+    const projectsPromise: Promise<CustomerProject[]> = process.env.SOURCING_PROJECTS_ENABLED === 'true'
+      ? fetch(getServerApiBaseUrl() + '/dropship-portal/projects', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500)})
+        .then(async r=>r.ok?await r.json() as CustomerProject[]:[]).catch(()=>[])
+      : Promise.resolve([]);
     let lightFallback = false;
     const getOrders = (page: number, light = false) => fetch(getServerApiBaseUrl() + '/dropship-portal/shipments?page=' + page + '&status=all&complete=true' + (light ? '&light=1' : ''), {
       method: 'POST',
@@ -928,6 +934,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     const nav = '<nav aria-label="Shipment layout"><a aria-current="' + (view === 'list') + '" href="' + href('list') +
       '">List</a><a aria-current="' + (view === 'grid') + '" href="' + href('grid') + '">Grid</a></nav>';
     const quotations = paymentOnly ? '' : quoteSection(data.quotes ?? [], imagesDeferred);
+    const projectCards = paymentOnly ? '' : renderCustomerProjects(await projectsPromise);
     const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
       .filter(entry => paymentOnly ? invoiceBalance(entry.shipment)?.paid === (filter === 'paid') : !activeOnly || walletState(entry.shipment).active)
       .map((entry, index) => shipmentCard(entry.shipment, entry.photos, imagesDeferred, index, Boolean(data.sourceCustomer), data.portalPaymentsEnabled === true)).join('');
@@ -937,7 +944,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       (customerId ? '<p class="customer-id">Customer ID <strong>' + escapeHtml(customerId) + '</strong></p>' : '') +
       (data.sourceCustomer ? '<div class="dropship-partner-line"><span class="dropship-partner-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4M12 11v10M7.5 5l9 4"/></svg>Dropshipping Partner</span></div>' : '') +
       vipArrival() + tierBadge(data.customerTier) + '</div></div>' +
-      orderTabs + overview + paymentSummary(data.shipments, filter, view) + quotations +
+      orderTabs + overview + paymentSummary(data.shipments, filter, view) + projectCards + quotations +
       '<p class="partner wallet-update">' + totalOrders + ' orders · Updates automatically every 30 seconds</p>' +
       (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + (filter ? '&amp;orders=' + filter : '') + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
       (live === null ? '<p class="partner">Live staff tracking is temporarily unavailable. Showing saved order history.</p>' : '') +
