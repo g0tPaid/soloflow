@@ -1,9 +1,11 @@
 'use client';
 
 import Link from 'next/link';
+import { Suspense, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { api, apiFetch } from '@/lib/api';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { loadCustomers, loadProducts } from '@/lib/offline/catalog';
 import { offlineQueryOptions } from '@/lib/offline/network';
@@ -11,7 +13,17 @@ import { QuoteForm } from '@/components/quotes/quote-form';
 import { Card, CardContent } from '@/components/ui/card';
 import type { CreateQuoteInput } from '@flowbooks/shared';
 
-export default function NewQuotePage() {
+type ProjectQuoteSource = {
+  id: string;
+  name: string;
+  currency: string;
+  customer: { id: string; name: string };
+  products: { id: string; name: string; specifications: string; quantity: number; sellingPrice: string | null; designUrl?: string | null; productImageUrl?: string | null }[];
+};
+
+function NewQuotePageContent() {
+  const searchParams = useSearchParams();
+  const projectId = searchParams.get('projectId');
   const { data: session } = useSession();
   const { organizationId, businessCurrency, isReady } = useOrganizationId();
 
@@ -36,19 +48,52 @@ export default function NewQuotePage() {
     enabled: !!session?.accessToken && !!organizationId,
   });
 
+  const projectQuery = useQuery({
+    queryKey: ['sourcing-project-quote-prefill', organizationId, projectId],
+    queryFn: async () => {
+      const projects = await apiFetch<ProjectQuoteSource[]>('/projects', {
+        token: session!.accessToken!,
+        organizationId: organizationId!,
+      });
+      const project = projects.find(item => item.id === projectId);
+      if (!project) throw new Error('Project not found or you do not have permission to manage it.');
+      return project;
+    },
+    enabled: !!projectId && !!session?.accessToken && !!organizationId,
+  });
+
   const customers = customersData?.data ?? [];
   const products = productsData?.data ?? [];
-  const isLoading = customersLoading || productsLoading;
+  const project = projectQuery.data;
+  const isLoading = customersLoading || productsLoading || Boolean(projectId && projectQuery.isLoading);
+  const initialValues = useMemo<Partial<CreateQuoteInput> | undefined>(() => {
+    if (!project) return undefined;
+    return {
+      customerId: project.customer.id,
+      currency: project.currency,
+      notes: 'Sample quotation for project: ' + project.name,
+      items: project.products.length ? project.products.map(product => ({
+        name: product.name,
+        description: product.specifications || product.name,
+        quantity: product.quantity,
+        unitPrice: Number(product.sellingPrice ?? 0),
+        taxRate: 0,
+        imageUrl: product.productImageUrl || product.designUrl || undefined,
+      })) : [{ name: '', description: '', quantity: 1, unitPrice: 0, taxRate: 0 }],
+    };
+  }, [project]);
 
   async function handleCreate(data: CreateQuoteInput) {
-    return api.quotes.create(session!.accessToken!, organizationId!, data);
+    return api.quotes.create(session!.accessToken!, organizationId!, data, {
+      ...(projectId ? { portalVisible: false } : {}),
+    });
   }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">New quote</h1>
-        <p className="text-muted-foreground">Fill in the details below</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{projectId ? 'Issue sample quote' : 'New quote'}</h1>
+        <p className="text-muted-foreground">{project ? 'Prepared from project ' + project.name + '. Review the customer, products and prices before issuing.' : 'Fill in the details below'}</p>
       </div>
 
       {isReady && !organizationId && (
@@ -67,6 +112,16 @@ export default function NewQuotePage() {
           {customersLoadError instanceof Error
             ? customersLoadError.message
             : 'Could not load customers or products. You can still open an unsaved draft and discard it.'}
+        </p>
+      )}
+      {projectId && projectQuery.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {projectQuery.error instanceof Error ? projectQuery.error.message : 'Could not load project details.'}
+        </p>
+      )}
+      {project && project.products.some(item => item.sellingPrice === null) && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Some project products have no selling price yet. Enter the correct sample price for each line before creating the quote.
         </p>
       )}
 
@@ -91,13 +146,15 @@ export default function NewQuotePage() {
         </Card>
       )}
 
-      {!isLoading && organizationId && (
+      {!isLoading && organizationId && (!projectId || project) && (
         <QuoteForm
           mode="create"
           customers={customers}
           products={products}
-          defaultCurrency={businessCurrency}
+          defaultCurrency={project?.currency ?? businessCurrency}
           suggestedNumber={nextNumberData?.number}
+          initialValues={initialValues}
+          redirectAfterCreate={projectId ? id => `/quotes/${id}?new=1&projectId=${encodeURIComponent(projectId)}` : undefined}
           draftIdentity={
             session?.user?.id && organizationId
               ? { userId: session.user.id, organizationId }
@@ -108,4 +165,10 @@ export default function NewQuotePage() {
       )}
     </div>
   );
+}
+
+export default function NewQuotePage() {
+  return <Suspense fallback={<div className="mx-auto max-w-3xl p-6"><div className="h-64 animate-pulse rounded-lg bg-muted" /></div>}>
+    <NewQuotePageContent />
+  </Suspense>;
 }
