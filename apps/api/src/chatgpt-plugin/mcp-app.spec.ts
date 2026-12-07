@@ -6,7 +6,7 @@ import type { CustomerOAuthGrants } from './customer-oauth-grants';
 import type { CustomerOrderReader } from './customer-order-reader';
 
 describe('Sourcing Center MCP HTTP transport', () => {
-  const config = { origin:'https://chatgpt.sourcing.center', clientId:'https://chatgpt.com/oauth/client.json',
+  const config = { domainChallengeToken:'example-verification-token', additionalClient: { clientId:'https://chatgpt.com/oauth/review-test/client.json', redirectUri:'https://chatgpt.com/connector/oauth/review-test' }, origin:'https://chatgpt.sourcing.center', clientId:'https://chatgpt.com/oauth/client.json',
     redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect',resource:'https://chatgpt.sourcing.center/mcp',profileSecret:'test-secret' };
   const subject = { organizationId:'org-a', customerId:'customer-a' };
   const verifyAccess = jest.fn(), list = jest.fn(), get = jest.fn(), limit = jest.fn(), begin = jest.fn(), requestCode = jest.fn();
@@ -27,6 +27,22 @@ describe('Sourcing Center MCP HTTP transport', () => {
       body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
     return response.json();
   };
+  it('serves the configured domain verification token as plain text', async () => {
+    const response = await fetch(base+'/.well-known/openai-apps-challenge');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/plain');
+    expect(await response.text()).toBe(config.domainChallengeToken);
+  });
+  it('accepts the explicitly configured review callback with its matching client', async () => {
+    begin.mockResolvedValue({id:'test-flow',browser:'test-cookie'});
+    const pair = config.additionalClient;
+    const query = new URLSearchParams({client_id:pair.clientId,redirect_uri:pair.redirectUri,resource:config.resource,
+      response_type:'code',code_challenge_method:'S256',code_challenge:'x'.repeat(43),scope:'orders:read',state:'state'});
+    const response = await fetch(base+'/authorize?'+query);
+    expect(response.status).toBe(200);
+    expect(validateClient).toHaveBeenCalledWith(pair.clientId,pair.redirectUri);
+    expect(begin).toHaveBeenCalledWith(expect.objectContaining(pair));
+  });
   it('publishes matching resource and authorization discovery metadata',async()=>{
     const resource=await (await fetch(base+'/.well-known/oauth-protected-resource/mcp')).json();
     const authorization=await (await fetch(base+'/.well-known/oauth-authorization-server')).json();
