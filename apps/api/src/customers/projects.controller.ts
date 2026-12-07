@@ -7,7 +7,6 @@ import { TenantMemberGuard } from '../common/tenant-member.guard';
 import { ProjectAdminGuard } from './project-admin.guard';
 import { DropshipPortalService } from './dropship-portal.service';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -268,7 +267,7 @@ export class ProjectsController {
 
   @Post(':id/products/:productId/images')
   @Header('Cache-Control','private, no-store')
-  @UseInterceptors(FileInterceptor('file',{storage:diskStorage({destination:tmpdir(),filename:(_req,_file,callback)=>callback(null,randomUUID())})}))
+  @UseInterceptors(FileInterceptor('file',{dest:tmpdir()}))
   async uploadProductImage(
     @Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string,@Param('productId') productId:string,
     @UploadedFile() file?:{path:string;originalname:string;mimetype:string;size:number},
