@@ -9,6 +9,20 @@ const params = { params: Promise.resolve({ token }) };
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('private partner shipment view', () => {
+  it('shows escaped announcement below the customer card only when supplied', async () => {
+    const payload = {partner:'Buyer',hasMore:false,shipments:[],portalAnnouncement:'New offers • <script>alert(1)</script>'};
+    vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json(payload)));
+    const html=await (await GET(new Request(path),params)).text();
+    expect(html).toContain('class="sc-announcement"');
+    expect(html).toContain('New offers • &lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html.indexOf('class="sc-announcement"')).toBeGreaterThan(html.indexOf('class="top vip-top"'));
+    expect(html.indexOf('class="sc-announcement"')).toBeLessThan(html.indexOf('aria-label="Order overview"'));
+    expect(html).toContain('prefers-reduced-motion:reduce');
+    payload.portalAnnouncement='  ';
+    expect(await (await GET(new Request(path),params)).text()).not.toContain('class="sc-announcement"');
+  });
+
   it('shows branded payment actions beside download only for eligible outstanding invoices', async () => {
     const invoice = (number: string, status: string, currency = 'USD') => ({number,status,currency,total:'25',amountPaid:status==='PAID'?'25':'0',subtotal:'25',shipping:'0',discount:'0',taxAmount:'0',items:[]});
     const payload = {partner:'Buyer',hasMore:false,portalPaymentsEnabled:true,shipments:[invoice('INV-DUE','SENT'),invoice('INV-PAID','PAID'),invoice('INV-DRAFT','DRAFT'),invoice('INV-CNY','SENT','CNY')]};
