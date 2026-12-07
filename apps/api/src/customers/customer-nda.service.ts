@@ -228,10 +228,11 @@ export class CustomerNdaService {
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
     const oldHash = nda.tokenHash;
     const expiresAt = new Date(Date.now() + SIGNING_DAYS * 24 * 60 * 60 * 1000);
-    await this.prisma.customerNda.update({
-      where: { id: ndaId },
+    const claimed = await this.prisma.customerNda.updateMany({
+      where: { id: ndaId, organizationId, customerId, status: nda.status },
       data: { tokenHash, expiresAt },
     });
+    if (!claimed.count) throw new ConflictException('The NDA changed before the notification could be sent. Refresh and try again.');
     const path = code + '/nda/' + rawToken;
     const result = await this.gateway({
       type: 'nda_signature_request',
@@ -243,8 +244,8 @@ export class CustomerNdaService {
 
     if (result.state === 'accepted' || result.state === 'unknown') {
       const now = new Date();
-      await this.prisma.customerNda.update({
-        where: { id: ndaId },
+      const activated = await this.prisma.customerNda.updateMany({
+        where: { id: ndaId, organizationId, customerId, tokenHash, status: { in: [CustomerNdaStatus.DRAFT, CustomerNdaStatus.PENDING] } },
         data: {
           status: CustomerNdaStatus.PENDING,
           sentAt: nda.sentAt ?? now,
@@ -252,6 +253,10 @@ export class CustomerNdaService {
           sentCount: { increment: 1 },
         },
       });
+      if (!activated.count) {
+        await this.event(organizationId, ndaId, 'SEND_REVOKED_BEFORE_CONFIRMATION', 'ADMIN', userId, { recipientSuffix: phone.slice(-4) });
+        return { state: 'cancelled' };
+      }
       await this.event(organizationId, ndaId, result.state === 'accepted' ? (resend ? 'RESENT' : 'SENT') : 'SEND_UNCONFIRMED', 'ADMIN', userId, {
         messageId: result.state === 'accepted' ? result.messageId ?? null : null,
         recipientSuffix: phone.slice(-4),
@@ -261,7 +266,10 @@ export class CustomerNdaService {
       return { state: result.state, signingUrl: 'https://sourcing.center/c/' + path };
     }
 
-    await this.prisma.customerNda.update({ where: { id: ndaId }, data: { tokenHash: oldHash } });
+    await this.prisma.customerNda.updateMany({
+      where: { id: ndaId, organizationId, customerId, tokenHash, status: { in: [CustomerNdaStatus.DRAFT, CustomerNdaStatus.PENDING] } },
+      data: { tokenHash: oldHash },
+    });
     await this.event(organizationId, ndaId, 'SEND_FAILED', 'ADMIN', userId, { state: result.state, recipientSuffix: phone.slice(-4) });
     return { state: result.state };
   }

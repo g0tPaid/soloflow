@@ -246,8 +246,9 @@ async function qcApproval(x,reply){
   }catch{return reply(502,{state:'unknown'});}
 }
 
+
 const ndaTemplateName='soloflow_nda_signature_request_v1';
-const ndaTemplateBody='Your Non-Disclosure Agreement is ready for signature.\\n\\nHello {{1}},\\n\\nTo protect your product ideas, designs and confidential information, we have prepared your NDA. Please review and sign the agreement using the secure link below.\\n\\nSourcing Center\\nSeven Color Trading Co Ltd';
+const ndaTemplateBody='Your Non-Disclosure Agreement is ready for signature.\n\nHello {{1}},\n\nTo protect your product ideas, designs and confidential information, we have prepared your NDA. Please review and sign the agreement using the secure link below.\n\nSourcing Center\nSeven Color Trading Co Ltd';
 async function ndaTemplateSchema(auth,createIfMissing=true){
   const q=new URLSearchParams({name:ndaTemplateName,fields:'name,language,status,category,parameter_format,components',limit:'20'});
   const response=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_WABA_ID+'/message_templates?'+q,{headers:auth,signal:AbortSignal.timeout(7000)});
@@ -258,8 +259,8 @@ async function ndaTemplateSchema(auth,createIfMissing=true){
     if(existing.status!=='APPROVED')return {state:existing.status==='PENDING'?'template_pending':'template_not_ready'};
     const body=existing.components?.find(c=>c.type==='BODY');
     const buttons=existing.components?.find(c=>c.type==='BUTTONS')?.buttons;
-    const normalized=typeof body?.text==='string'?body.text.replace(/\\s+/g,' ').trim():'';
-    const expected=ndaTemplateBody.replace(/\\s+/g,' ').trim();
+    const normalized=typeof body?.text==='string'?body.text.replace(/\s+/g,' ').trim():'';
+    const expected=ndaTemplateBody.replace(/\s+/g,' ').trim();
     const button=buttons?.length===1&&buttons[0].type==='URL'&&buttons[0].text==='Review & Sign NDA'&&buttons[0].url==='https://sourcing.center/c/{{1}}';
     if(normalized!==expected||!button||existing.category!=='UTILITY')return {state:'template_not_ready'};
     return {state:'ready',name:existing.name,language:existing.language};
@@ -281,23 +282,21 @@ async function ndaTemplateSchema(auth,createIfMissing=true){
   });
   const createdResult=await created.json().catch(()=>({}));
   if(created.ok)return {state:'template_pending'};
-  if(createdResult.error?.code===2388024||String(createdResult.error?.message||'').toLowerCase().includes('already exists')){
-    return {state:'template_pending'};
-  }
+  if(createdResult.error?.code===2388024||String(createdResult.error?.message||'').toLowerCase().includes('already exists'))return {state:'template_pending'};
   console.warn('NDA_TEMPLATE_CREATE_FAILED '+JSON.stringify({http:created.status,code:createdResult.error?.code,subcode:createdResult.error?.error_subcode}));
   return {state:'template_not_ready'};
 }
 async function ndaSignatureRequest(x,reply){
   if(!E.WHATSAPP_WABA_ID||!E.WHATSAPP_PHONE_NUMBER_ID||!E.WHATSAPP_ACCESS_TOKEN)return reply(409,{state:'not_configured'});
   if(x.action!=='check'&&x.action!=='send')return reply(422,{state:'rejected'});
-  if(x.action==='send'&&(!/^[1-9]\\d{6,14}$/.test(x.to||'')||typeof x.name!=='string'||!x.name.trim()||x.name.length>150||/[\\r\\n\\t]/.test(x.name)||typeof x.path!=='string'||! /^[A-Za-z0-9_-]{22}\\/nda\\/[A-Za-z0-9_-]{43}$/.test(x.path)))return reply(422,{state:'rejected'});
+  if(x.action==='send'&&(!/^[1-9]\d{6,14}$/.test(x.to||'')||typeof x.name!=='string'||!x.name.trim()||x.name.length>150||/[\r\n\t]/.test(x.name)||typeof x.path!=='string'||!/^[A-Za-z0-9_-]{22}\/nda\/[A-Za-z0-9_-]{43}$/.test(x.path)))return reply(422,{state:'rejected'});
   const auth={Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN};
   let schema;
   try{schema=await ndaTemplateSchema(auth,true);}catch{return reply(409,{state:'template_not_ready'});}
   if(schema.state!=='ready')return reply(409,{state:schema.state});
   if(x.action==='check')return reply(200,{state:'ready'});
   const components=[
-    {type:'body',parameters:[{type:'text',text:x.name.replace(/\\s+/g,' ').trim()}]},
+    {type:'body',parameters:[{type:'text',text:x.name.replace(/\s+/g,' ').trim()}]},
     {type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:x.path}]}
   ];
   try{

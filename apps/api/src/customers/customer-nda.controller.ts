@@ -67,9 +67,9 @@ export class PublicNdaController {
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Robots-Tag', 'noindex, nofollow')
-  read(@Body('portalToken') portalToken: unknown, @Body('ndaToken') ndaToken: unknown, @Req() req: Request) {
+  read(@Body('portalToken') portalToken: unknown, @Body('ndaToken') ndaToken: unknown, @Body('clientIp') clientIp: unknown, @Body('userAgent') userAgent: unknown, @Req() req: Request) {
     const meta = this.metadata(req);
-    return this.ndas.readPublic(portalToken, ndaToken, meta.ip, meta.userAgent);
+    return this.ndas.readPublic(portalToken, ndaToken, typeof clientIp === 'string' ? clientIp : meta.ip, typeof userAgent === 'string' ? userAgent : meta.userAgent);
   }
 
   @Post('sign')
