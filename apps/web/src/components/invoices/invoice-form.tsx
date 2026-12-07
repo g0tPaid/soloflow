@@ -630,7 +630,7 @@ function InvoiceFormEditor(
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         <div className="flex flex-col gap-3 sm:flex-row">
-          <Button type="submit" disabled={submitting} size="lg" className="bg-[#E40046] text-white hover:bg-[#c4003c]">
+          <Button type="submit" disabled={submitting} loading={submitting} size="lg" className="bg-[#E40046] text-white hover:bg-[#c4003c]">
             {submitting ? 'Saving...' : 'Save changes'}
           </Button>
           <Button type="button" variant="outline" asChild>
@@ -867,7 +867,7 @@ function InvoiceFormEditor(
       {error && <p className="text-sm text-destructive">{error}</p>}
 
       <div className="flex flex-col gap-3 sm:flex-row">
-        <Button type="submit" disabled={submitting}>
+        <Button type="submit" disabled={submitting} loading={submitting}>
           {submitting ? 'Creating...' : 'Create invoice'}
         </Button>
         <Button type="button" variant="outline" asChild>

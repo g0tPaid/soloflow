@@ -183,7 +183,7 @@ export function VendorForm({
           {errorMessage && <p className="text-sm text-destructive">{errorMessage}</p>}
 
           <div className="flex gap-2 pt-2">
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading} loading={loading}>
               {loading ? 'Saving...' : isEdit ? 'Save changes' : 'Save vendor'}
             </Button>
             <Button type="button" variant="outline" asChild>

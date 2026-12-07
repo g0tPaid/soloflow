@@ -497,7 +497,7 @@ export function ExpenseForm({
           {saved && !error && <p className="mt-3 text-sm text-green-700">Costs saved</p>}
 
           <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-            <Button type="button" onClick={handleSave} disabled={submitting}>
+            <Button type="button" onClick={handleSave} disabled={submitting} loading={submitting}>
               {submitting ? 'Saving...' : 'Save costs'}
             </Button>
             <Button type="button" variant="outline" onClick={openPrint}>

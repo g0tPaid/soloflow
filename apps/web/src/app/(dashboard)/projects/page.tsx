@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition, type FormEvent, type ChangeEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { LoaderCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { apiFetch, apiUpload, apiFetchBlob, type Customer, type PaginatedResult } from '@/lib/api';
@@ -199,7 +200,7 @@ export default function ProjectsPage() {
         <label className="text-sm">Requirements<textarea className={field} name="description" maxLength={5000}/></label>
       </div>
       <div className="space-y-3 rounded-lg border p-3">
-        <div className="flex items-center justify-between"><h3 className="font-semibold">Product requirements</h3><button type="button" className={action} disabled={busy||requirements.length>=100} onClick={addRequirement}>+ Add product</button></div>
+        <div className="flex items-center justify-between"><h3 className="font-semibold">Product requirements</h3><button type="button" className={action} disabled={busy||requirements.length>=100} aria-busy={busy} onClick={addRequirement}>{busy&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}+ Add product</button></div>
         {requirements.map((p,i)=><div key={p.key} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-2">
           <div className="flex justify-between sm:col-span-2"><strong>Product {i+1}</strong><button type="button" className="text-sm text-red-600" onClick={()=>setRequirements(r=>r.filter(x=>x.key!==p.key))}>Remove</button></div>
           <label className="text-sm">Product name<input className={field} value={p.name} maxLength={200} required onChange={e=>updateRequirement(p.key,'name',e.target.value)}/></label>
@@ -214,7 +215,7 @@ export default function ProjectsPage() {
         </div>)}
         <p className="text-xs text-muted-foreground">Upload the original images directly to each product. No app-level file-size cap or image compression is applied.</p>
       </div>
-      <button className={action} disabled={busy}>Create project</button>
+      <button className={action} disabled={busy} aria-busy={busy}>{busy&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}Create project</button>
     </form>
     {projects.isError&&<p role="alert">Could not load projects. <button onClick={()=>void projects.refetch()}>Retry</button></p>}
     <div className="grid gap-4 lg:grid-cols-[minmax(240px,1fr)_2fr]">
@@ -228,12 +229,12 @@ export default function ProjectsPage() {
         <h2 className="text-xl font-semibold">{current.name}</h2>
         <div className="flex flex-wrap gap-2">
           {current.sampleQuoteId ? (
-            <button type="button" className={action} disabled={quoteLoading||busy||uploading} aria-busy={quoteLoading} onClick={openProjectQuote}>
-              {quoteLoading?'Opening quote…':'Open sample quote'}
+            <button type="button" className={action} disabled={quoteLoading||busy||uploading} aria-busy={quoteLoading||busy||uploading} onClick={openProjectQuote}>
+              {(quoteLoading||busy||uploading)&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}{quoteLoading?'Opening quote…':'Open sample quote'}
             </button>
           ) : (
-            <button type="button" className={action} disabled={quoteLoading||busy||uploading||current.products.length===0} aria-busy={quoteLoading} onClick={openProjectQuote}>
-              {quoteLoading?'Preparing quote…':'Issue sample quote'}
+            <button type="button" className={action} disabled={quoteLoading||busy||uploading||current.products.length===0} aria-busy={quoteLoading||busy||uploading} onClick={openProjectQuote}>
+              {(quoteLoading||busy||uploading)&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}{quoteLoading?'Preparing quote…':'Issue sample quote'}
             </button>
           )}
           {current.sampleQuoteId && <span className="self-center text-xs text-muted-foreground">A sample quote is linked to this project.</span>}
@@ -241,7 +242,7 @@ export default function ProjectsPage() {
         <ProjectProgress stage={current.stage} completedStages={currentCompletedStages}/>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm">Current stage: <strong>{currentStage}</strong></p>
-          <button className={action} disabled={busy} onClick={()=>void save('/projects/'+current.id,'PATCH',{published:!current.published})}>{current.published?'Hide from customer':'Publish to customer'}</button>
+          <button className={action} disabled={busy} aria-busy={busy} onClick={()=>void save('/projects/'+current.id,'PATCH',{published:!current.published})}>{busy&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}{current.published?'Hide from customer':'Publish to customer'}</button>
         </div>
         <section className="space-y-3 rounded-lg border p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -278,7 +279,7 @@ export default function ProjectsPage() {
             <label className="block text-sm">Receipt / payment<select name="samplePaymentId" className={field} defaultValue={current.samplePaymentId??''}><option value="">Not linked</option>{financialRecords.data?.payments.map(p=><option key={p.id} value={p.id}>{p.invoiceNumber} · {p.currency} {p.amount} · {new Date(p.paidAt).toLocaleDateString()} · {p.method}</option>)}</select></label>
             {financialRecords.isError&&<p className="text-xs text-red-600">Could not load existing financial records. <button type="button" className="underline" onClick={()=>void financialRecords.refetch()}>Retry</button></p>}
           </div>
-          <button className={action} disabled={busy}>Save project details</button>
+          <button className={action} disabled={busy} aria-busy={busy}>{busy&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}Save project details</button>
         </form>
         <label className="block text-sm">Project currency<select className={field} value={current.currency} disabled={busy} onChange={e=>{if(window.confirm('Change the currency label for this project? Existing prices will not be converted.'))void save('/projects/'+current.id,'PATCH',{currency:e.target.value});}}>{!CURRENCIES.some(c=>c.code===current.currency)&&<option>{current.currency}</option>}{CURRENCIES.map(c=><option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
         <div className="space-y-3 rounded-xl border border-dashed p-4">
@@ -340,7 +341,7 @@ export default function ProjectsPage() {
             {productFiles.length>0&&<div className="space-y-1">{productFiles.map((file,index)=><div key={file.name+':'+index} className="flex items-center justify-between gap-2 rounded-md bg-muted px-2 py-1 text-xs"><span className="truncate">{file.name}</span><button type="button" className="text-red-600" onClick={()=>setProductFiles(files=>files.filter((_,i)=>i!==index))}>Remove</button></div>)}</div>}
           </div>
           {editing&&<div className="space-y-2"><h4 className="text-sm font-medium">Uploaded product images ({productImages.data?.length??0})</h4>{productImages.isLoading&&<p className="text-xs text-muted-foreground">Loading images…</p>}{productImages.isError&&<p className="text-xs text-red-600">Could not load product images. <button type="button" className="underline" onClick={()=>void productImages.refetch()}>Retry</button></p>}<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{productImages.data?.map(image=><ProductImagePreview key={image.id} image={image} endpoint={'/projects/'+current.id+'/products/'+editing.id+'/images/'+image.id+'/file'} token={token} organizationId={organizationId??undefined} disabled={busy} onRemove={()=>{if(window.confirm('Remove this product image?'))void apiFetch('/projects/'+current.id+'/products/'+editing.id+'/images/'+image.id,{...auth,method:'DELETE'}).then(()=>productImages.refetch()).catch(e=>setError(e instanceof Error?e.message:'Could not remove image'));}}/>)}</div></div>}
-          <button className={action} disabled={busy}>{editing?'Save revision':'Add product'}</button>
+          <button className={action} disabled={busy} aria-busy={busy}>{busy&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}{editing?'Save revision':'Add product'}</button>
           {editing&&<button type="button" className="ml-3 text-sm underline" onClick={()=>{setEditing(null);setProductFiles([]);}}>Cancel editing</button>}
         </form>
       </section>}
