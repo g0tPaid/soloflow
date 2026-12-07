@@ -373,6 +373,7 @@ model Customer {
   meetings CustomerMeeting[]
   importedShipments DropshipImportedShipment?
   sourcingProjects SourcingProject[]
+  ndaDocuments CustomerNdaDocument[]
 
   @@index([organizationId])
   @@index([organizationId, email])
@@ -961,4 +962,19 @@ model SourcingProjectImage {
   project SourcingProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
   @@index([projectId, createdAt])
   @@map("sourcing_project_images")
+}
+
+model CustomerNdaDocument {
+  id String @id @default(cuid())
+  customerId String
+  filename String
+  sha256 String
+  sizeBytes Int
+  pdf Bytes
+  uploadedBy String
+  createdAt DateTime @default(now())
+  customer Customer @relation(fields:[customerId], references:[id], onDelete:Restrict)
+  @@unique([customerId,sha256])
+  @@index([customerId,createdAt])
+  @@map("customer_nda_documents")
 }
