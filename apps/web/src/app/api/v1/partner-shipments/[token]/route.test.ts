@@ -367,7 +367,7 @@ describe('private partner shipment view', () => {
       expect(html.indexOf('class="customer-wallet"')).toBeLessThan(html.indexOf('class="sc-announcement"') === -1 ? html.indexOf('aria-label="Order overview"') : html.indexOf('class="sc-announcement"'));
     }
 
-    payload.customerWallet = undefined;
+    delete payload.customerWallet;
     const olderCustomerHtml = await (await GET(new Request(path), params)).text();
     expect(olderCustomerHtml).not.toContain('class="customer-wallet"');
   });
