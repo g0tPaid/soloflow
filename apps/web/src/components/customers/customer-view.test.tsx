@@ -84,30 +84,22 @@ describe('CustomerView', () => {
     } finally { confirm.mockRestore(); }
   });
 
-  it('shows the wallet only for Platinum customers in an admin profile view', () => {
-    const platinum = renderCustomerView(
-      <CustomerView
-        customer={{ ...customer, customFields: { customerTier: 'PLATINUM' } }}
-        portalOrganizationId="org_1"
-        invoices={[]}
-      />,
-    );
-    expect(screen.getByTestId('customer-wallet-balance')).toHaveTextContent('cus_1');
-    platinum.unmount();
-
-    const gold = renderCustomerView(
-      <CustomerView
-        customer={{ ...customer, customFields: { customerTier: 'GOLD' } }}
-        portalOrganizationId="org_1"
-        invoices={[]}
-      />,
-    );
-    expect(screen.queryByTestId('customer-wallet-balance')).not.toBeInTheDocument();
-    gold.unmount();
+  it('shows the wallet in every customer tier profile when an organization is selected', () => {
+    for (const tier of ['BRONZE', 'SILVER', 'GOLD', 'PLATINUM']) {
+      const view = renderCustomerView(
+        <CustomerView
+          customer={{ ...customer, customFields: { customerTier: tier } }}
+          portalOrganizationId="org_1"
+          invoices={[]}
+        />,
+      );
+      expect(screen.getByTestId('customer-wallet-balance')).toHaveTextContent('cus_1');
+      view.unmount();
+    }
 
     renderCustomerView(
       <CustomerView
-        customer={{ ...customer, customFields: { customerTier: 'PLATINUM' } }}
+        customer={{ ...customer, customFields: { customerTier: 'SILVER' } }}
         invoices={[]}
       />,
     );
