@@ -233,6 +233,7 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
             {linkedProject ? (
               <p className="text-sm">Project: <strong>{linkedProject.name}</strong> · {linkedProject.customer.name}</p>
             ) : null}
+            {projectQuery.isError ? <p role="alert" className="text-sm text-destructive">{projectQuery.error instanceof Error ? projectQuery.error.message : 'Could not load project.'}</p> : null}
             {linkedProject?.sampleQuoteId===quote.id ? (
               <p className="text-xs text-emerald-700">This quotation is linked to the project.</p>
             ) : null}
