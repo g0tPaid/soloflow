@@ -1,7 +1,4 @@
-DO $ BEGIN
-  CREATE TYPE "CustomerNdaStatus" AS ENUM ('DRAFT', 'PENDING', 'SIGNED', 'CANCELLED');
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $;
+CREATE TYPE "CustomerNdaStatus" AS ENUM ('DRAFT', 'PENDING', 'SIGNED', 'CANCELLED');
 
 CREATE TABLE IF NOT EXISTS "customer_ndas" (
   "id" TEXT NOT NULL,
