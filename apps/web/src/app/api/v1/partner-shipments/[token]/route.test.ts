@@ -326,7 +326,17 @@ describe('private partner shipment view', () => {
   });
 
   it('shows the My Wallet welcome gift card for every customer tier', async () => {
-    const payload: Record<string, any> = {
+    const payload: {
+      partner: string;
+      customerTier: string;
+      customerWallet?: {
+        balance: string;
+        currency: string;
+        welcomeGift: { amount: string; currency: string; description: string; createdAt: string };
+      };
+      hasMore: boolean;
+      shipments: never[];
+    } = {
       partner: 'New Buyer',
       customerTier: 'SILVER',
       customerWallet: {
