@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { CustomerNdaStatus, Prisma } from '@flowbooks/database';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,7 +7,6 @@ import { newPortalLink, shortCodeForHash } from './dropship-portal-token';
 import { createCustomerNdaPdf, type CustomerNdaSnapshot } from './customer-nda-pdf';
 
 const CONSENT_TEXT = 'I accept this agreement and consent to electronic signing. I understand that my electronic signature will be attached to this agreement and recorded with the signing time and available audit information.';
-const NDA_TEMPLATE = 'soloflow_nda_signature_request_v1';
 const SIGNING_DAYS = 30;
 
 const clauses = [
@@ -30,8 +29,6 @@ type EventMeta = Record<string, string | number | boolean | null>;
 
 @Injectable()
 export class CustomerNdaService {
-  private readonly logger = new Logger(CustomerNdaService.name);
-
   constructor(private readonly prisma: PrismaService, private readonly portals: DropshipPortalService) {}
 
   private async requireAdmin(organizationId: string, userId: string) {
@@ -292,24 +289,28 @@ export class CustomerNdaService {
     const nda = await this.prisma.customerNda.findFirst({ where: { id: ndaId, organizationId, customerId } });
     if (!nda) throw new NotFoundException('NDA not found.');
     await this.event(organizationId, ndaId, 'DOWNLOADED_BY_ADMIN', 'ADMIN', userId);
-    const pdf = nda.signedPdf ?? createCustomerNdaPdf(nda.snapshot as unknown as CustomerNdaSnapshot);
+    const pdf = nda.signedPdf ? Buffer.from(nda.signedPdf) : createCustomerNdaPdf(nda.snapshot as unknown as CustomerNdaSnapshot);
+    if (nda.status === CustomerNdaStatus.SIGNED && nda.signedPdfSha256 && createHash('sha256').update(pdf).digest('hex') !== nda.signedPdfSha256) {
+      throw new InternalServerErrorException('Signed NDA integrity check failed.');
+    }
     return { filename: nda.number + (nda.status === CustomerNdaStatus.SIGNED ? '-signed' : '-draft') + '.pdf', pdf };
   }
 
   private async resolvePublic(portalToken: unknown, ndaToken: unknown) {
     if (typeof ndaToken !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ndaToken)) throw new NotFoundException();
-    const portalHash = await this.portals.resolveTokenHash(portalToken);
-    const portal = await this.prisma.dropshipPortal.findFirst({
-      where: { tokenHash: portalHash, customer: { isActive: true } },
-      select: { customerId: true },
-    });
-    if (!portal) throw new NotFoundException();
     const tokenHash = createHash('sha256').update(ndaToken).digest('hex');
-    const nda = await this.prisma.customerNda.findFirst({
-      where: { tokenHash, customerId: portal.customerId },
-    });
+    const nda = await this.prisma.customerNda.findFirst({ where: { tokenHash } });
     if (!nda || nda.status === CustomerNdaStatus.CANCELLED || nda.status === CustomerNdaStatus.DRAFT) throw new NotFoundException();
-    if (nda.status === CustomerNdaStatus.PENDING && nda.expiresAt && nda.expiresAt.getTime() <= Date.now()) throw new NotFoundException();
+    if (nda.status === CustomerNdaStatus.PENDING) {
+      const portalHash = await this.portals.resolveTokenHash(portalToken);
+      const portal = await this.prisma.dropshipPortal.findFirst({
+        where: { tokenHash: portalHash, customer: { isActive: true } },
+        select: { customerId: true },
+      });
+      if (!portal || portal.customerId !== nda.customerId || !nda.expiresAt || nda.expiresAt.getTime() <= Date.now()) throw new NotFoundException();
+    }
+    // Once signed, the high-entropy NDA token remains sufficient to retrieve the immutable signed copy,
+    // even if the customer's general private-link token is later rotated.
     return { nda, tokenHash };
   }
 
@@ -389,10 +390,17 @@ export class CustomerNdaService {
     return { state: 'signed', signedAt, pdfSha256: pdfHash };
   }
 
-  async downloadPublic(portalToken: unknown, ndaToken: unknown) {
+  async downloadPublic(portalToken: unknown, ndaToken: unknown, clientIp?: string, userAgent?: string) {
     const { nda } = await this.resolvePublic(portalToken, ndaToken);
     if (nda.status !== CustomerNdaStatus.SIGNED || !nda.signedPdf) throw new NotFoundException();
-    await this.event(nda.organizationId, nda.id, 'DOWNLOADED_BY_CUSTOMER', 'CUSTOMER');
-    return { filename: nda.number + '-signed.pdf', pdf: Buffer.from(nda.signedPdf) };
+    const pdf = Buffer.from(nda.signedPdf);
+    if (nda.signedPdfSha256 && createHash('sha256').update(pdf).digest('hex') !== nda.signedPdfSha256) {
+      throw new InternalServerErrorException('Signed NDA integrity check failed.');
+    }
+    await this.event(nda.organizationId, nda.id, 'DOWNLOADED_BY_CUSTOMER', 'CUSTOMER', null, {
+      clientIp: (clientIp ?? '').slice(0, 80),
+      userAgent: (userAgent ?? '').slice(0, 300),
+    });
+    return { filename: nda.number + '-signed.pdf', pdf };
   }
 }

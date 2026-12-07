@@ -85,7 +85,7 @@ export class PublicNdaController {
   @Header('Content-Type', 'application/pdf')
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Robots-Tag', 'noindex, nofollow')
-  download(@Body('portalToken') portalToken: unknown, @Body('ndaToken') ndaToken: unknown) {
-    return this.ndas.downloadPublic(portalToken, ndaToken).then(result => result.pdf);
+  download(@Body('portalToken') portalToken: unknown, @Body('ndaToken') ndaToken: unknown, @Body('clientIp') clientIp: unknown, @Body('userAgent') userAgent: unknown) {
+    return this.ndas.downloadPublic(portalToken, ndaToken, typeof clientIp === 'string' ? clientIp : undefined, typeof userAgent === 'string' ? userAgent : undefined).then(result => result.pdf);
   }
 }
