@@ -363,7 +363,7 @@ export class DropshipPortalService {
     const tokenHash = await this.resolveTokenHash(token);
     const portal = await this.prisma.dropshipPortal.findFirst({
       where: { tokenHash, customer: { isActive: true } },
-      select: { customer: { select: { id: true, name: true, address: true, customFields: true, organizationId: true, isDropshipper: true, dropshipperNumber: true, dropshipperPrefix: true } } },
+      select: { customer: { select: { id: true, name: true, address: true, customFields: true, organizationId: true, isDropshipper: true, dropshipperNumber: true, dropshipperPrefix: true, organization: { select: { settings: { select: { branding: true } } } } } } },
     });
     if (!portal) throw new NotFoundException();
     const { customer } = portal;
@@ -433,11 +433,14 @@ export class DropshipPortalService {
         },
       }) : Promise.resolve([]),
     ]);
+    const branding = customer.organization?.settings?.branding;
+    const portalAnnouncement = branding && typeof branding === 'object' && !Array.isArray(branding) && branding.portalAnnouncementEnabled === true && typeof branding.portalAnnouncement === 'string' ? branding.portalAnnouncement.trim().slice(0, 500) : '';
     const sourcingEnabled = Boolean(anchor);
     const stockByProduct = new Map(stock.map((row) => [row.id, row]));
     return {
       ...(light ? { imagesDeferred: invoices.some(invoice => invoice.items.length > 0) || quotes.length > 0 || stock.length > 0 } : {}),
       partner: customer.name,
+      ...(portalAnnouncement ? { portalAnnouncement } : {}),
       portalPaymentsEnabled: customer.organizationId === 'cmrem7stc0002o30ltqmas7oh',
       customerTier: customerTierFromFields(customer.customFields),
       customerCountry: customer.address && typeof customer.address === 'object' && !Array.isArray(customer.address) && typeof customer.address.country === 'string' ? customer.address.country.trim() || null : null,
