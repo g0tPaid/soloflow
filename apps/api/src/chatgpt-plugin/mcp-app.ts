@@ -107,11 +107,13 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
     res.type('html').send(html('<h2>Connect your account</h2><p>Enter the private dashboard link you received from Sourcing Center. We’ll send a verification code to the email on your account.</p><form action="/authorize/verify" method="post">'+hidden(flow.id)+'<label>Private dashboard link or code<input name="credential" type="password" required maxlength="2048" autocomplete="off" placeholder="Paste your private link or code"></label><p class="hint">Enter your link only on this secure page, never in a chat.</p><button type="submit">Send verification code</button></form>'+(config.demoEnabled?'<div class="permissions"><strong>Reviewer demo</strong><span>Fictional orders only. No access to real customer information.</span></div><form action="/authorize/demo" method="post">'+hidden(flow.id)+'<label>Reviewer username<input name="username" autocomplete="username" required maxlength="80"></label><label>Reviewer password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label><button type="submit">Authorize demo access</button></form>':'')));
   }));
   app.post('/authorize/demo',wrap(async(req,res)=>{
-    if(!config.demoEnabled||req.get('origin')!==config.origin)throw Error();
+    if(!config.demoEnabled){console.warn('ChatGPT reviewer demo rejected: demo is disabled.');throw Error();}
+    if(req.get('origin')!==config.origin){console.warn('ChatGPT reviewer demo rejected: origin mismatch.');throw Error();}
     const result=await deps.browser.approveDemo(text(req.body?.flow),readCookie(req),text(req.body?.username),text(req.body?.password));
     const redirect=new URL(result.request.redirectUri);
     redirect.searchParams.set('code',result.code);redirect.searchParams.set('state',result.request.state);redirect.searchParams.set('iss',config.origin);
     res.clearCookie(cookie,{secure:true,httpOnly:true,sameSite:'lax',path:'/'});
+    console.info('ChatGPT reviewer demo: authorization response issued; redirect host='+redirect.host+' path='+redirect.pathname+'; code/state/iss present.');
     res.redirect(303,redirect.toString());
   }));
   app.post('/authorize/verify',wrap(async (req,res) => {
@@ -133,10 +135,12 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
     res.redirect(303,redirect.toString());
   }));
   app.post('/token',async (req,res) => {
+    const b = req.body ?? {}, grantType = text(b.grant_type);
+    console.info('ChatGPT OAuth token endpoint: request received; grant='+ (grantType==='authorization_code'?'authorization_code':grantType==='refresh_token'?'refresh_token':'other') + '.');
     try {
       await deps.browser.limit('token-global','all',300,60);
       // This server exposes one resource; default an omitted token resource to it.
-      const b = req.body ?? {}, clientId = text(b.client_id), resource = text(b.resource) || config.resource;
+      const clientId = text(b.client_id), resource = text(b.resource) || config.resource;
       if (!approvedClient(config, clientId) || resource !== config.resource || req.get('authorization') || b.client_secret || b.client_assertion) {
         res.status(400).json({error:'invalid_client'}); return;
       }
@@ -145,7 +149,10 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
       } else if (b.grant_type === 'refresh_token' && (!b.scope || b.scope === scope)) {
         res.json(await deps.grants.refresh({refreshToken:text(b.refresh_token),clientId,resource}));
       } else res.status(400).json({error:'unsupported_grant_type'});
-    } catch { res.status(400).json({error:'invalid_grant'}); }
+    } catch {
+      console.warn('ChatGPT OAuth token endpoint: authorization grant rejected.');
+      res.status(400).json({error:'invalid_grant'});
+    }
   });
   app.post('/revoke',async (req,res) => {
     try {

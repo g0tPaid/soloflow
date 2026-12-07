@@ -85,16 +85,28 @@ export class BrowserAuthorization {
   }
 
   async approveDemo(id:string,browser:string,username:string,password:string) {
-    if(!this.demo) throw invalid();
-    const {k,raw,record}=await this.load(id,browser);
-    if(record.linked) throw invalid();
-    await this.limit('demo-attempts',id,5,600);
-    await this.limit('demo-global','all',60,600);
-    const linked=this.demo.authenticate(username,password);
-    const removed=await this.redis.eval(
-      "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",1,k,raw);
-    if(removed!==1) throw invalid();
-    const code=await this.grants.issueCodeAfterConsent({...record.request,linked,scope:'orders:read',challengeMethod:'S256'});
+    if(!this.demo){console.warn('ChatGPT reviewer demo failed: demo credentials are not configured.');throw invalid();}
+    let loaded: Awaited<ReturnType<BrowserAuthorization['load']>>;
+    try { loaded=await this.load(id,browser); }
+    catch { console.warn('ChatGPT reviewer demo failed: browser flow expired or cookie did not match.');throw invalid(); }
+    const {k,raw,record}=loaded;
+    if(record.linked){console.warn('ChatGPT reviewer demo failed: browser flow was already linked.');throw invalid();}
+    try {
+      await this.limit('demo-attempts',id,5,600);
+      await this.limit('demo-global','all',60,600);
+    } catch { console.warn('ChatGPT reviewer demo failed: rate limit or session store check.');throw invalid(); }
+    let linked: LinkedCustomer;
+    try { linked=this.demo.authenticate(username,password); }
+    catch { console.warn('ChatGPT reviewer demo failed: reviewer username or password rejected.');throw invalid(); }
+    let removed: unknown;
+    try {
+      removed=await this.redis.eval(
+        "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",1,k,raw);
+    } catch { console.warn('ChatGPT reviewer demo failed: could not consume browser flow.');throw invalid(); }
+    if(removed!==1){console.warn('ChatGPT reviewer demo failed: browser flow was already used or changed.');throw invalid();}
+    let code: string;
+    try { code=await this.grants.issueCodeAfterConsent({...record.request,linked,scope:'orders:read',challengeMethod:'S256'}); }
+    catch { console.warn('ChatGPT reviewer demo failed: OAuth authorization code could not be issued.');throw invalid();}
     return {code,request:record.request};
   }
 

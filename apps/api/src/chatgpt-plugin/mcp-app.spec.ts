@@ -7,11 +7,11 @@ import type { CustomerOrderReader } from './customer-order-reader';
 
 describe('Sourcing Center MCP HTTP transport', () => {
   const config = { domainChallengeToken:'example-verification-token', additionalClient: { clientId:'https://chatgpt.com/oauth/review-test/client.json', redirectUri:'https://chatgpt.com/connector/oauth/review-test' }, origin:'https://chatgpt.sourcing.center', clientId:'https://chatgpt.com/oauth/client.json',
-    redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect',resource:'https://chatgpt.sourcing.center/mcp',profileSecret:'test-secret' };
+    redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect',resource:'https://chatgpt.sourcing.center/mcp',profileSecret:'test-secret',demoEnabled:true };
   const subject = { organizationId:'org-a', customerId:'customer-a' };
-  const verifyAccess = jest.fn(), list = jest.fn(), get = jest.fn(), limit = jest.fn(), begin = jest.fn(), requestCode = jest.fn();
+  const verifyAccess = jest.fn(), list = jest.fn(), get = jest.fn(), limit = jest.fn(), begin = jest.fn(), requestCode = jest.fn(), approveDemo = jest.fn();
   const approve = jest.fn(), exchange = jest.fn(), refresh = jest.fn(), revoke = jest.fn(), validateClient = jest.fn();
-  const deps = { browser:{limit,begin,requestCode,approve} as unknown as BrowserAuthorization,
+  const deps = { browser:{limit,begin,requestCode,approve,approveDemo} as unknown as BrowserAuthorization,
     grants:{verifyAccess,exchange,refresh,revoke} as unknown as CustomerOAuthGrants,
     orders:{list,get} as unknown as CustomerOrderReader,validateClient };
   let server: Server, base: string;
@@ -61,6 +61,18 @@ describe('Sourcing Center MCP HTTP transport', () => {
     expect(response.status).toBe(200);
     expect(validateClient).toHaveBeenCalledWith(pair.clientId,pair.redirectUri);
     expect(begin).toHaveBeenCalledWith(expect.objectContaining(pair));
+  });
+  it('redirects a successful reviewer demo approval to the exact callback and includes issuer',async()=>{
+    approveDemo.mockResolvedValue({code:'c'.repeat(43),request:{redirectUri:config.additionalClient.redirectUri,state:'state-value'}});
+    const response=await fetch(base+'/authorize/demo',{method:'POST',redirect:'manual',
+      headers:{Origin:config.origin,Cookie:'__Host-sc-chatgpt='+'b'.repeat(43),'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({flow:'f'.repeat(43),username:'sc-reviewer',password:'not-a-real-password'}).toString()});
+    expect(response.status).toBe(303);
+    const location=new URL(response.headers.get('location')!);
+    expect(location.origin+location.pathname).toBe(config.additionalClient.redirectUri);
+    expect(location.searchParams.get('code')).toBe('c'.repeat(43));
+    expect(location.searchParams.get('state')).toBe('state-value');
+    expect(location.searchParams.get('iss')).toBe(config.origin);
   });
   it('publishes matching resource and authorization discovery metadata',async()=>{
     const resource=await (await fetch(base+'/.well-known/oauth-protected-resource/mcp')).json();
