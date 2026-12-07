@@ -116,38 +116,60 @@ describe('DropshipPortalService', () => {
     expect(prisma.invoice.findFirst).toHaveBeenCalledTimes(1);
   });
 
-  it('returns the authenticated Platinum wallet balance to the private link and defaults to zero USD', async () => {
+  it('returns the authenticated Silver customer's wallet and one-time welcome gift to the private link', async () => {
     prisma.dropshipPortal.findFirst.mockResolvedValue({
-      customer: { id: 'buyer', organizationId: 'org', name: 'Buyer', customFields: { customerTier: 'PLATINUM' }, isDropshipper: false },
+      customer: { id: 'buyer', organizationId: 'org', name: 'Buyer', customFields: { customerTier: 'SILVER' }, isDropshipper: false },
     });
     prisma.invoice.findMany.mockResolvedValue([]);
-    prisma.customerWallet.findUnique.mockResolvedValue({ balance: new Prisma.Decimal('125.50'), currency: 'AED' });
+    prisma.customerWallet.findUnique.mockResolvedValue({
+      balance: new Prisma.Decimal('5.00'),
+      currency: 'USD',
+      transactions: [{
+        amount: new Prisma.Decimal('5.00'),
+        currency: 'USD',
+        description: 'Sourcing Center welcome gift',
+        createdAt: new Date('2026-12-07T10:00:00.000Z'),
+      }],
+    });
 
     const result = await service.shipments(token, 0, 'all', true);
     expect(result).toMatchObject({
-      customerTier: 'PLATINUM',
-      customerWallet: { balance: '125.50', currency: 'AED' },
+      customerTier: 'SILVER',
+      customerWallet: {
+        balance: '5.00',
+        currency: 'USD',
+        welcomeGift: {
+          amount: '5.00',
+          currency: 'USD',
+          description: 'Sourcing Center welcome gift',
+        },
+      },
     });
     expect(prisma.customerWallet.findUnique).toHaveBeenCalledWith({
       where: { customerId: 'buyer' },
-      select: { balance: true, currency: true },
-    });
-
-    prisma.customerWallet.findUnique.mockResolvedValue(null);
-    await expect(service.shipments(token, 0, 'all', true)).resolves.toMatchObject({
-      customerWallet: { balance: '0.00', currency: 'USD' },
+      select: {
+        balance: true,
+        currency: true,
+        transactions: {
+          where: { type: 'WELCOME_GIFT' },
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+          select: { amount: true, currency: true, description: true, createdAt: true },
+        },
+      },
     });
   });
 
-  it('does not load or expose a wallet balance for non-Platinum private-link customers', async () => {
+  it('does not expose a wallet when an older customer has no wallet row', async () => {
     prisma.dropshipPortal.findFirst.mockResolvedValue({
       customer: { id: 'buyer', organizationId: 'org', name: 'Buyer', customFields: { customerTier: 'GOLD' }, isDropshipper: false },
     });
     prisma.invoice.findMany.mockResolvedValue([]);
+    prisma.customerWallet.findUnique.mockResolvedValue(null);
 
     const result = await service.shipments(token, 0, 'all', true);
     expect(result).not.toHaveProperty('customerWallet');
-    expect(prisma.customerWallet.findUnique).not.toHaveBeenCalled();
+    expect(prisma.customerWallet.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { customerId: 'buyer' } }));
   });
 
   it('returns only enabled announcement text from the authenticated customer organization', async () => {
