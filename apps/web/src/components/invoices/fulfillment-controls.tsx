@@ -187,10 +187,17 @@ export function FulfillmentControls({
   const validPhone=/^\\+[1-9]\\d{6,14}$/.test(verifiedPhone);
   const crossingArrival=fulfillmentRank(status)<fulfillmentRank('WAREHOUSE_RECEIVED');
   function completeStage(value: FulfillmentStatus | null) {
-    if(value==='SHIPPED_INTERNATIONAL'){setPackageFile(null);setPackageWeight('');setPackageError('');setPackageOpen(true);return;}
+    if(value==='SHIPPED_INTERNATIONAL'){
+      setPackageOpen(false);setPackageFile(null);setPackageError('');
+      void onStatusChange(value);
+      return;
+    }
     if (value !== 'QC_COMPLETED') { void onStatusChange(value); return; }
     setArrivalConsent(false);setArrivalSkip(false);
     setQcFiles([]); setQcError(''); setRequireApproval(Boolean(qcApprovalState)); setQcOpen(true);
+  }
+  function openPackageDetails(){
+    setPackageFile(null);setPackageWeight('');setPackageError('');setPackageOpen(true);
   }
   async function savePackage(){
     const weight=Number(packageWeight);
@@ -279,13 +286,13 @@ export function FulfillmentControls({
       {qcApprovalState && <div className="rounded-xl border p-3 space-y-1 text-xs"><strong>{qcApprovalState==='APPROVED'?'Customer QC approved':qcApprovalState==='ISSUE'?'QC issue reported — shipment on hold':'Awaiting customer QC approval — shipment on hold'}</strong>{qcApprovalReason&&<p className="whitespace-pre-wrap break-words">{qcApprovalReason}</p>}{qcApprovalDecidedAt&&<p className="text-muted-foreground">{formatFulfillmentHistoryTimestamp(qcApprovalDecidedAt,timeZone)}</p>}{status==='QC_COMPLETED'&&<Button type="button" size="sm" variant="outline" disabled={disabled||saving} onClick={()=>completeStage('QC_COMPLETED')}>Request new approval</Button>}</div>}
       {qcNotification}
       {packageOpen && <section role="dialog" aria-label="International shipping package" className="space-y-3 rounded-xl border border-primary/30 bg-background p-3 shadow-md">
-        <div><p className="text-sm font-semibold">International shipping package</p><p className="text-xs text-muted-foreground">Upload a photo of the packed order and enter its actual weight before marking it shipped. These details will be visible in the customer's private link.</p></div>
+        <div><p className="text-sm font-semibold">International shipping package</p><p className="text-xs text-muted-foreground">Optional: upload a photo of the packed order and its actual weight. You can mark international shipping done without uploading anything. Saved details will appear in the customer's private link.</p></div>
         <Label htmlFor={idPrefix+'-package-photo'}>Package photo</Label>
         <Input id={idPrefix+'-package-photo'} type="file" accept="image/*" disabled={packageBusy||saving} onChange={e=>setPackageFile(e.target.files?.[0]??null)}/>
         <Label htmlFor={idPrefix+'-package-weight'}>Weight (kg)</Label>
         <Input id={idPrefix+'-package-weight'} type="number" inputMode="decimal" min=".001" max="9999999" step=".001" value={packageWeight} onChange={e=>setPackageWeight(e.target.value)} disabled={packageBusy||saving}/>
         {packageError&&<p role="alert" className="text-xs text-destructive">{packageError}</p>}
-        <div className="flex flex-wrap gap-2"><Button type="button" size="sm" disabled={packageBusy||saving||!packageFile||!packageWeight} onClick={()=>void savePackage()}>{packageBusy?'Saving…':'Upload & mark shipped'}</Button><Button type="button" variant="outline" size="sm" disabled={packageBusy||saving} onClick={()=>setPackageOpen(false)}>Cancel</Button></div>
+        <div className="flex flex-wrap gap-2"><Button type="button" size="sm" disabled={packageBusy||saving||!packageFile||!packageWeight} onClick={()=>void savePackage()}>{packageBusy?'Saving…':status==='SHIPPED_INTERNATIONAL'?'Save package details':'Upload & mark shipped'}</Button>{status!=='SHIPPED_INTERNATIONAL'&&<Button type="button" size="sm" variant="outline" disabled={disabled||packageBusy||saving} onClick={()=>completeStage('SHIPPED_INTERNATIONAL')}>Done without upload</Button>}<Button type="button" variant="outline" size="sm" disabled={packageBusy||saving} onClick={()=>setPackageOpen(false)}>Cancel</Button></div>
       </section>}
       {qcOpen && <section role="dialog" aria-label="Complete QC" className="space-y-3 rounded-xl border border-primary/30 bg-background p-3 shadow-md">
         <div><p className="text-sm font-semibold">QC completed</p><p className="text-xs text-muted-foreground">Upload up to 25 QC photos for this invoice, or complete QC without photos. Uploading replaces previous QC photos for this invoice.</p></div>
@@ -321,6 +328,7 @@ export function FulfillmentControls({
             >
               <div className="min-w-0"><div className="flex min-w-0 items-center gap-1 font-medium">{stage.state==='completed' ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : stage.state==='in-progress' ? <LoaderCircle className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" aria-hidden/> : <span className="h-3.5 w-3.5 shrink-0 rounded border" aria-hidden />}{index+1}. {stage.label}</div><details className="ml-[18px] text-[10px] leading-tight opacity-90"><summary className="w-fit cursor-pointer text-[10px]" aria-label={`Details for ${stage.label}`}>Details</summary><p className="mt-0.5">{stageDetails[stage.value]}</p>{stageUpdates.has(stage.value) ? <p className="mt-0.5">Last recorded: {stageUpdates.get(stage.value)!.action === 'ON' ? 'completed' : 'cleared'} · {formatFulfillmentHistoryTimestamp(stageUpdates.get(stage.value)!.createdAt, timeZone)}</p> : <p className="mt-0.5">No recorded stage update.</p>}</details></div>
               {stage.value==='AWAITING_PAYMENT'?<span className="text-[10px] text-muted-foreground" title="Updates automatically when the invoice is paid">Automatic</span>:<div className="flex shrink-0 flex-wrap gap-1 sm:justify-end"><Button className="h-7 rounded-md px-1.5 text-[10px] sm:h-6" size="sm" variant="outline" type="button" aria-label={`${stage.progressLabel} — In progress`} disabled={disabled||saving||packageBusy||stage.state==='in-progress'||(index===1&&invoiceStatus!=='PAID')} onClick={()=>onStatusChange(stage.previous)}>In progress</Button><Button className="h-7 rounded-md px-1.5 text-[10px] sm:h-6" size="sm" variant="outline" type="button" aria-label={`${stage.completedLabel} — Completed`} disabled={disabled||saving||packageBusy||stage.state==='completed'||(Boolean(qcApprovalState)&&qcApprovalState!=='APPROVED'&&['SHIPPED_TO_CHINA_CENTER','SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED'].includes(stage.value))} onClick={()=>completeStage(stage.value)}>Done</Button></div>}
+              {stage.value==='SHIPPED_INTERNATIONAL'&&stage.state!=='pending'&&invoiceStatus==='PAID'&&fulfillmentRank(status)<=fulfillmentRank('SHIPPED_INTERNATIONAL')&&(!qcApprovalState||qcApprovalState==='APPROVED')&&<div className="col-span-full mt-1"><Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[10px]" disabled={disabled||saving||packageBusy||packageOpen} onClick={openPackageDetails}>Add package photo &amp; weight (optional)</Button></div>}
               {whatsappRecipient && <div className="col-span-full mt-1"><Button type="button" variant="outline" size="sm" className="h-7 gap-1 rounded-md border-emerald-500/50 bg-background px-2 text-[10px] text-emerald-700 dark:text-emerald-300" disabled={disabled || saving || notifyBusy || !validRecipient || !session?.accessToken || stage.state === 'pending' || ['DRAFT','CANCELLED','VOID'].includes(invoiceStatus ?? '')} title={!validRecipient ? 'Save an international customer phone number first' : stage.state === 'pending' ? 'Update this stage before notifying' : 'Prepare a WhatsApp order update'} onClick={() => void prepareNotification(stage)}><MessageCircle className="h-3 w-3"/>Notify via WhatsApp</Button></div>}
               {stage.value === 'WAREHOUSE_RECEIVED' && warehouseNotification ? <div className="col-span-full mt-1">{warehouseNotification}</div> : null}
             </div>
