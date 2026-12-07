@@ -52,6 +52,9 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
   const [showInvoiceLogo, setShowInvoiceLogo] = useState(branding.showInvoiceLogo !== false);
   const [whatsappAutoOnboarding, setWhatsappAutoOnboarding] = useState(branding.whatsappAutoOnboarding !== false);
   const [whatsappOnboardingChanged, setWhatsappOnboardingChanged] = useState(false);
+  const [portalAnnouncementEnabled, setPortalAnnouncementEnabled] = useState(branding.portalAnnouncementEnabled === true);
+  const [portalAnnouncement, setPortalAnnouncement] = useState(typeof branding.portalAnnouncement === 'string' ? branding.portalAnnouncement.slice(0, 500) : '');
+  const [portalAnnouncementChanged, setPortalAnnouncementChanged] = useState(false);
   const [costCurrency, setCostCurrency] = useState(
     (organization.settings?.costCurrency || 'CNY').toUpperCase(),
   );
@@ -143,6 +146,7 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
           invoiceAccent: normalizeInvoiceAccent(invoiceAccent),
           showInvoiceLogo,
           ...(whatsappOnboardingChanged ? { whatsappAutoOnboarding } : {}),
+          ...(portalAnnouncementChanged ? { portalAnnouncementEnabled, portalAnnouncement: portalAnnouncement.trim() } : {}),
         },
         costCurrency: entryCode,
         dashboardCurrency: dashboardCurrency.toUpperCase(),
@@ -165,6 +169,19 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
   return (
     <form onSubmit={handleSubmit(handleSave)} className="space-y-6">
       <Card><CardHeader><CardTitle>WhatsApp customer onboarding</CardTitle><CardDescription>On by default for the uniquely identified platform-owner organization when the server integration is enabled.</CardDescription></CardHeader><CardContent><label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-red-600" checked={whatsappAutoOnboarding} onChange={e => { setWhatsappAutoOnboarding(e.target.checked); setWhatsappOnboardingChanged(true); }} /><span><span className="font-medium">Automatically register WhatsApp customers</span><span className="block text-muted-foreground">Existing customers and unknown phone numbers are not automatically sent private links. The phone country is an estimate, not a shipping address. Save settings to apply.</span></span></label></CardContent></Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Customer dashboard announcements</CardTitle>
+          <CardDescription>Manage the small scrolling news and offers banner below the customer card on every private dashboard in this organization.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <label className="flex items-center gap-3 text-sm font-medium"><input type="checkbox" className="h-4 w-4 accent-red-600" checked={portalAnnouncementEnabled} onChange={e=>{setPortalAnnouncementEnabled(e.target.checked);setPortalAnnouncementChanged(true);}}/> Show announcement banner</label>
+          <Label htmlFor="portal-announcement">News / offers text</Label>
+          <textarea id="portal-announcement" rows={3} maxLength={500} className={textareaClassName} value={portalAnnouncement} onChange={e=>{setPortalAnnouncement(e.target.value);setPortalAnnouncementChanged(true);}} placeholder="Example: New arrivals this week • Ask us about our latest sourcing offers"/>
+          <p className="text-xs text-muted-foreground">{portalAnnouncement.length}/500 · Use a bullet (•) to separate multiple updates. Save settings to publish. Blank or disabled announcements are hidden.</p>
+          {portalAnnouncementEnabled && portalAnnouncement.trim() && <div className="flex items-center gap-2 overflow-hidden rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-900"><strong className="shrink-0 text-[10px]">NEWS</strong><span className="truncate">{portalAnnouncement}</span></div>}
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>Company profile</CardTitle>
