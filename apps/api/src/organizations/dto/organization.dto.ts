@@ -8,6 +8,9 @@ import {
   IsObject,
   IsBoolean,
   IsIn,
+  IsInt,
+  Min,
+  Max,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
@@ -144,6 +147,12 @@ class BrandingDto {
   @IsString()
   @MaxLength(500)
   portalAnnouncement?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  portalAnnouncementSpeed?: number;
 }
 
 export class CreateOrganizationDto {
