@@ -16,7 +16,7 @@ describe('customer projects portal rendering',()=>{
     const result=renderCustomerProjects([project]);
     expect(result).toContain('My Projects');
     expect(result).toContain('aria-current="step"');
-    expect(result).toContain('aria-valuenow="31"');
+    expect(result).toContain('aria-valuenow="23"');
     expect(result).toContain('2026-12-01');
     expect(result).toContain('2026-12-20');
     expect(result).toContain('Sample quotation');
@@ -27,5 +27,28 @@ describe('customer projects portal rendering',()=>{
     expect(result).toContain('&lt;script&gt;');
     expect(result).not.toContain('javascript:');
     for(const stage of PROJECT_STAGES)expect(result).toContain(stage.replace(/&/g,'&amp;'));
+  });
+
+  it('renders independently completed stages rather than assuming every earlier stage is complete',()=>{
+    const independentlyCompleted:CustomerProject={
+      ...project,
+      stage:PROJECT_STAGES[0],
+      details:{completedStages:[PROJECT_STAGES[0],PROJECT_STAGES[2]]},
+    };
+    const result=renderCustomerProjects([independentlyCompleted]);
+    expect(result).toContain('aria-valuenow="15"');
+    expect(result).toContain('Current stage: Meeting scheduled');
+    expect(result).toContain('data-stage-index="0" data-completed="true"');
+    expect(result).toContain('data-stage-index="1" data-completed="false" aria-current="step"');
+    expect(result).toContain('data-stage-index="2" data-completed="true"');
+    expect(result).not.toMatch(/approve|reject|request changes/i);
+  });
+
+  it('shows 100 percent only after all 13 stages are marked complete',()=>{
+    const complete:CustomerProject={...project,details:{completedStages:[...PROJECT_STAGES]}};
+    const result=renderCustomerProjects([complete]);
+    expect(result).toContain('aria-valuenow="100"');
+    expect(result).toContain('Current stage: All stages completed');
+    expect(result.match(/data-completed="true"/g)).toHaveLength(13);
   });
 });
