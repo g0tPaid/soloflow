@@ -8,7 +8,7 @@ import { use, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileInput, Pencil, Banknote, Send, Printer } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, type InvoicePayment } from '@/lib/api';
 import { loadCustomers, loadProducts } from '@/lib/offline/catalog';
 import { offlineQueryOptions } from '@/lib/offline/network';
 import { loadInvoiceScreen, type InvoiceScreenData } from '@/lib/offline/load-invoice';
@@ -53,6 +53,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
   const [converting, setConverting] = useState(false);
   const [convertError, setConvertError] = useState('');
   const [showPayment, setShowPayment] = useState(false);
+  const [editingPayment, setEditingPayment] = useState<InvoicePayment | null>(null);
   const [voidingPaymentId, setVoidingPaymentId] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState('');
 
@@ -126,6 +127,11 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (window.location.hash === '#edit-receipt') {
+      const el = document.getElementById('edit-receipt');
+      if (el) window.setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+      return;
+    }
     if (window.location.hash !== '#edit-line-items' && window.location.hash !== '#edit-invoice') {
       return;
     }
@@ -144,6 +150,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
     await queryClient.invalidateQueries({ queryKey: ['invoice', id, organizationId] });
     await queryClient.invalidateQueries({ queryKey: ['invoices', organizationId] });
     await queryClient.invalidateQueries({ queryKey: ['receipts', organizationId] });
+    await queryClient.invalidateQueries({ queryKey: ['receipt-print', id, organizationId] });
     await queryClient.invalidateQueries({ queryKey: ['dashboard-metrics', organizationId] });
   }
 
@@ -432,13 +439,13 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
               />
             </CardContent>
           </Card>
-          <Card>
+          <Card id="edit-receipt" className="scroll-mt-20">
             <CardContent className="space-y-4 py-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <p className="text-sm font-medium">Payments</p>
                   <p className="text-sm text-muted-foreground">
-                    Record a partial payment when a customer pays some of the invoice, not all of it.
+                    Receipts use the current saved invoice and active payments. Edit a payment only to correct its actual recorded details.
                   </p>
                 </div>
                 <div className="text-sm sm:text-right">
@@ -477,6 +484,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                           </p>
                         </div>
                         {!removed && invoice.status !== 'VOID' ? (
+                          <div className="flex flex-wrap items-center gap-1">{invoice.status!=='CANCELLED'&&<Button type="button" size="sm" variant="outline" disabled={!!voidingPaymentId} onClick={()=>setEditingPayment(payment)}><Pencil className="h-3 w-3"/>Edit payment</Button>}
                           <Button
                             type="button"
                             size="sm"
@@ -501,7 +509,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                             }}
                           >
                             {voidingPaymentId === payment.id ? 'Removing…' : 'Remove'}
-                          </Button>
+                          </Button></div>
                         ) : null}
                       </li>
                     );
@@ -541,13 +549,17 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
               onSaved={refreshInvoice}
             />
           </div>
-          {showPayment && (
+          {(showPayment || editingPayment) && (
             <RecordPaymentDialog
+              key={editingPayment?.id ?? 'new-payment'}
+              editingPayment={editingPayment ?? undefined}
               invoice={invoice}
               organizationId={organizationId}
-              onClose={() => setShowPayment(false)}
+              onClose={() => { setShowPayment(false); setEditingPayment(null); }}
               onRecorded={async () => {
                 setShowPayment(false);
+                setEditingPayment(null);
+                await queryClient.invalidateQueries({ queryKey: ['receipt-print', id, organizationId] });
                 await queryClient.invalidateQueries({ queryKey: ['invoice', id, organizationId] });
                 await queryClient.invalidateQueries({ queryKey: ['invoices', organizationId] });
                 await queryClient.invalidateQueries({ queryKey: ['receipts', organizationId] });
