@@ -697,7 +697,7 @@ export class InvoicesService {
     const alreadyPaid = this.ledgerPaid(existing);
     if (alreadyPaid > total + 0.005) {
       throw new BadRequestException(
-        'Invoice total cannot be less than the amount already paid. Increase the total, or wait until payments match.',
+        'Invoice total cannot be less than the amount already paid. If a recorded payment was incorrect, use Edit receipt → Edit payment first. Otherwise retain the actual payment and handle any overpayment separately.',
       );
     }
 
@@ -733,7 +733,7 @@ export class InvoicesService {
     }
 
     if (dto.status && !markingPaid) {
-      updateData.status = dto.status as InvoiceStatus;
+      updateData.status = dto.status === existing.status && nextStatusFromLedger && existing.status !== InvoiceStatus.CANCELLED && existing.status !== InvoiceStatus.VOID ? nextStatusFromLedger : dto.status as InvoiceStatus;
     } else if (!dto.status && nextStatusFromLedger) {
       updateData.status = nextStatusFromLedger;
     }
@@ -1117,6 +1117,30 @@ export class InvoicesService {
    * Keep the payment row and mark it voided. amountPaid and status are
    * recomputed from the payments that are still active. Other payments stay.
    */
+  async correctPayment(organizationId: string, invoiceId: string, paymentId: string, dto: CreatePaymentDto) {
+    const amount = toMoneyNumber(dto.amount);
+    if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('Payment amount must be greater than zero.');
+    const result = await this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.invoice.findFirst({ where: { id: invoiceId, organizationId }, include: invoiceDetailInclude });
+      if (!invoice) throw new NotFoundException('Invoice not found');
+      if (invoice.status === InvoiceStatus.VOID || invoice.status === InvoiceStatus.CANCELLED) throw new BadRequestException('Cannot correct payments on a cancelled or void invoice.');
+      const payment = invoice.payments.find(p => p.id === paymentId && p.organizationId === organizationId && !p.voidedAt);
+      if (!payment) throw new BadRequestException('This payment is no longer active. Refresh the receipt.');
+      const otherPaid = this.sumActivePayments(invoice.payments.filter(p => p.id !== paymentId));
+      const nextPaid = toMoneyNumber(otherPaid + amount);
+      if (nextPaid > toMoneyNumber(invoice.total) + 0.005) throw new BadRequestException('Corrected payments cannot exceed the current invoice total. Edit the invoice first if increasing its price.');
+      const nextStatus = this.statusForLedger(invoice.status, toMoneyNumber(invoice.total), nextPaid);
+      const removed = await tx.payment.updateMany({ where: { id: paymentId, organizationId, invoiceId, voidedAt: null }, data: { voidedAt: new Date() } });
+      if (removed.count !== 1) throw new BadRequestException('This payment was already changed. Refresh the receipt.');
+      const replacement = await tx.payment.create({ data: { organizationId, invoiceId, amount, paidAt: dto.paidAt ? this.parsePaidAt(dto.paidAt) : payment.paidAt, method: dto.method ?? payment.method, note: dto.note === undefined ? payment.note : dto.note?.trim() || null } });
+      const saved = await tx.invoice.update({ where: { id: invoiceId }, data: { amountPaid: nextPaid, status: nextStatus }, include: invoiceDetailInclude });
+      await tx.auditLog.create({ data: { organizationId, action: 'invoice.payment_corrected', entityType: 'invoice', entityId: invoiceId, metadata: { previousPaymentId: paymentId, replacementPaymentId: replacement.id, previousAmount: toMoneyNumber(payment.amount), correctedAmount: amount, previousStatus: invoice.status, nextStatus } } });
+      return { saved, previousStatus: invoice.status };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (result.saved.status !== result.previousStatus) await this.syncSaleStock(organizationId, result.previousStatus, result.saved);
+    return result.saved;
+  }
+
   async voidPayment(organizationId: string, invoiceId: string, paymentId: string) {
     const invoice = await this.findOne(organizationId, invoiceId);
     if (invoice.status === InvoiceStatus.VOID) {

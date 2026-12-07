@@ -136,6 +136,12 @@ export class InvoicesController {
     return this.invoicesService.reopenOrder(orgId, id);
   }
 
+  @Patch(':id/payments/:paymentId')
+  @ApiOperation({ summary: 'Correct a recorded payment with an auditable replacement' })
+  correctPayment(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Param('paymentId') paymentId: string, @Body() dto: CreatePaymentDto) {
+    return this.invoicesService.correctPayment(orgId, id, paymentId, dto);
+  }
+
   @Post(':id/payments/:paymentId/void')
   @ApiOperation({ summary: 'Void one recorded payment and recompute the invoice balance' })
   voidPayment(
