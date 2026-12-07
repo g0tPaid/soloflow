@@ -888,20 +888,28 @@ model CustomerMeeting {
 }
 
 model SourcingProject {
-  id          String   @id @default(cuid())
-  customerId  String
-  name        String
-  description String   @default("")
-  currency    String
-  stage       String   @default("Project created")
-  published   Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  products    SourcingProjectProduct[]
-  images      SourcingProjectImage[]
+  id              String   @id @default(cuid())
+  customerId      String
+  name            String
+  description     String   @default("")
+  currency        String
+  stage           String   @default("Contacted Sourcing Center")
+  published       Boolean  @default(false)
+  milestoneDates  Json     @default("{}")
+  details         Json     @default("{}")
+  sampleQuoteId   String?
+  sampleInvoiceId String?
+  samplePaymentId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  customer        Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  products        SourcingProjectProduct[]
+  images          SourcingProjectImage[]
 
   @@index([customerId, createdAt])
+  @@index([sampleQuoteId])
+  @@index([sampleInvoiceId])
+  @@index([samplePaymentId])
   @@map("sourcing_projects")
 }
 
@@ -931,6 +939,8 @@ model SourcingProjectImage {
   id String @id @default(cuid())
   projectId String
   name String
+  category String @default("Other")
+  notes String @default("")
   data String
   createdAt DateTime @default(now())
   project SourcingProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
