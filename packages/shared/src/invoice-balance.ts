@@ -86,5 +86,6 @@ export function statusAfterPayment(total: number, amountPaid: number): 'PARTIAL'
 }
 
 export function paymentMethodLabel(method?: string | null): string {
+  if (method === 'WALLET') return 'From wallet';
   return PAYMENT_METHODS.find((item) => item.value === method)?.label ?? method ?? 'Payment';
 }
