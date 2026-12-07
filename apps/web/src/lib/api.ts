@@ -234,6 +234,35 @@ export interface Customer {
   } | null;
 }
 
+export interface CustomerNdaEvent {
+  id: string;
+  action: string;
+  actorType: string;
+  actorId?: string | null;
+  metadata?: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface CustomerNdaRecord {
+  id: string;
+  number: string;
+  status: 'DRAFT' | 'PENDING' | 'SIGNED' | 'CANCELLED';
+  customerId: string;
+  customer?: { id: string; name: string; phone?: string | null; email?: string | null };
+  createdAt: string;
+  sentAt?: string | null;
+  lastSentAt?: string | null;
+  signedAt?: string | null;
+  expiresAt?: string | null;
+  cancelledAt?: string | null;
+  sentCount: number;
+  signerName?: string | null;
+  signerEmail?: string | null;
+  signerPhone?: string | null;
+  signedPdfSha256?: string | null;
+  events?: CustomerNdaEvent[];
+}
+
 export type Vendor = Customer;
 
 export interface Product {
@@ -936,6 +965,28 @@ export const api = {
         token,
         organizationId,
       }),
+  },
+  customerNdas: {
+    listAll: (token: string, organizationId: string) =>
+      apiFetch<CustomerNdaRecord[]>('/customer-ndas', { token, organizationId }),
+    listForCustomer: (token: string, organizationId: string, customerId: string) =>
+      apiFetch<CustomerNdaRecord[]>(`/customers/${encodeURIComponent(customerId)}/ndas`, { token, organizationId }),
+    create: (token: string, organizationId: string, customerId: string) =>
+      apiFetch<CustomerNdaRecord>(`/customers/${encodeURIComponent(customerId)}/ndas`, { method: 'POST', token, organizationId }),
+    send: (token: string, organizationId: string, customerId: string, ndaId: string, consent: boolean) =>
+      apiFetch<{ state: string; signingUrl?: string }>(`/customers/${encodeURIComponent(customerId)}/ndas/${encodeURIComponent(ndaId)}/send`, {
+        method: 'POST', token, organizationId, body: JSON.stringify({ consent }),
+      }),
+    resend: (token: string, organizationId: string, customerId: string, ndaId: string, consent: boolean) =>
+      apiFetch<{ state: string; signingUrl?: string }>(`/customers/${encodeURIComponent(customerId)}/ndas/${encodeURIComponent(ndaId)}/resend`, {
+        method: 'POST', token, organizationId, body: JSON.stringify({ consent }),
+      }),
+    cancel: (token: string, organizationId: string, customerId: string, ndaId: string) =>
+      apiFetch<{ cancelled: boolean }>(`/customers/${encodeURIComponent(customerId)}/ndas/${encodeURIComponent(ndaId)}/cancel`, {
+        method: 'POST', token, organizationId,
+      }),
+    download: (token: string, organizationId: string, customerId: string, ndaId: string) =>
+      apiFetchBlob(`/customers/${encodeURIComponent(customerId)}/ndas/${encodeURIComponent(ndaId)}/download`, { token, organizationId }),
   },
   vendors: {
     list: (token: string, organizationId: string, params?: { page?: number; limit?: number }) =>
