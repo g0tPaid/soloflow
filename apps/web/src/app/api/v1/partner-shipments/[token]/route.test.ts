@@ -325,6 +325,30 @@ describe('private partner shipment view', () => {
     expect(html).toContain(tier[0]+tier.slice(1).toLowerCase()+' Tier Customer');
   });
 
+  it('shows the Platinum wallet balance in the private dashboard and hides it for other tiers', async () => {
+    const payload = {
+      partner: 'Platinum Buyer',
+      customerTier: 'PLATINUM',
+      customerWallet: { balance: '125.50', currency: 'AED' },
+      hasMore: false,
+      shipments: [],
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(payload)));
+    const html = await (await GET(new Request(path), params)).text();
+    expect(html).toContain('class="platinum-wallet" aria-label="Platinum wallet balance"');
+    expect(html).toContain('Platinum wallet');
+    expect(html).toContain('Current balance');
+    expect(html).toContain('AED');
+    expect(html).toContain('125.50');
+    expect(html.indexOf('class="platinum-wallet"')).toBeGreaterThan(html.indexOf('class="top vip-top"'));
+    expect(html.indexOf('class="platinum-wallet"')).toBeLessThan(html.indexOf('class="sc-announcement"') === -1 ? html.indexOf('aria-label="Order overview"') : html.indexOf('class="sc-announcement"'));
+
+    payload.customerTier = 'GOLD';
+    const goldHtml = await (await GET(new Request(path), params)).text();
+    expect(goldHtml).not.toContain('class="platinum-wallet"');
+    expect(goldHtml).not.toContain('125.50');
+  });
+
   it('shows the Dropshipping Partner badge only for actual dropship customers, including without a customer number', async () => {
     for (const sourceCustomer of [undefined, { id: 'partner', number: null, prefix: null, sourcingEnabled: false }]) {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', sourceCustomer, hasMore: false, shipments: [] })));

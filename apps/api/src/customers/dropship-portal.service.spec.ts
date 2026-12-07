@@ -16,6 +16,7 @@ describe('DropshipPortalService', () => {
     invoiceItem: { groupBy: jest.fn() },
     dropshipStock: { findMany: jest.fn() },
     dropshipImportedShipment: { findFirst: jest.fn() },
+    customerWallet: { findUnique: jest.fn() },
     $transaction: jest.fn(),
   };
   const service = new DropshipPortalService(prisma as unknown as PrismaService);
@@ -23,6 +24,7 @@ describe('DropshipPortalService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     prisma.quote.findMany.mockResolvedValue([]);
+    prisma.customerWallet.findUnique.mockResolvedValue(null);
     prisma.$transaction.mockImplementation((callback) => callback(prisma));
   });
 
@@ -112,6 +114,40 @@ describe('DropshipPortalService', () => {
     prisma.dropshipPortal.findFirst.mockResolvedValue(null);
     await expect(service.invoiceDownload(token, 'INV-OTHER')).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.invoice.findFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the authenticated Platinum wallet balance to the private link and defaults to zero USD', async () => {
+    prisma.dropshipPortal.findFirst.mockResolvedValue({
+      customer: { id: 'buyer', organizationId: 'org', name: 'Buyer', customFields: { customerTier: 'PLATINUM' }, isDropshipper: false },
+    });
+    prisma.invoice.findMany.mockResolvedValue([]);
+    prisma.customerWallet.findUnique.mockResolvedValue({ balance: new Prisma.Decimal('125.50'), currency: 'AED' });
+
+    const result = await service.shipments(token, 0, 'all', true);
+    expect(result).toMatchObject({
+      customerTier: 'PLATINUM',
+      customerWallet: { balance: '125.50', currency: 'AED' },
+    });
+    expect(prisma.customerWallet.findUnique).toHaveBeenCalledWith({
+      where: { customerId: 'buyer' },
+      select: { balance: true, currency: true },
+    });
+
+    prisma.customerWallet.findUnique.mockResolvedValue(null);
+    await expect(service.shipments(token, 0, 'all', true)).resolves.toMatchObject({
+      customerWallet: { balance: '0.00', currency: 'USD' },
+    });
+  });
+
+  it('does not load or expose a wallet balance for non-Platinum private-link customers', async () => {
+    prisma.dropshipPortal.findFirst.mockResolvedValue({
+      customer: { id: 'buyer', organizationId: 'org', name: 'Buyer', customFields: { customerTier: 'GOLD' }, isDropshipper: false },
+    });
+    prisma.invoice.findMany.mockResolvedValue([]);
+
+    const result = await service.shipments(token, 0, 'all', true);
+    expect(result).not.toHaveProperty('customerWallet');
+    expect(prisma.customerWallet.findUnique).not.toHaveBeenCalled();
   });
 
   it('returns only enabled announcement text from the authenticated customer organization', async () => {
