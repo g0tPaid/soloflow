@@ -149,6 +149,7 @@ function buildQuoteBaseline(props: QuoteFormProps, today: string): FormDraftCont
     currencyTouched: false,
     items: (initial.items ?? []).map(item => draftLineFromInput({
       ...item,
+      name: item.name ?? '',
       quantity: Number(item.quantity),
       unitPrice: Number(item.unitPrice),
       taxRate: Number(item.taxRate ?? 0),
