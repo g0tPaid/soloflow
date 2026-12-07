@@ -1,13 +1,25 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, Body, Controller, Get, Post, Patch, Delete, Param, Headers, Header, HttpCode, Req, UseGuards } from '@nestjs/common';
-import { TENANT_HEADER } from '@flowbooks/shared';
+import { Prisma } from '@flowbooks/database';
+import { TENANT_HEADER, PROJECT_STAGES, PROJECT_MILESTONES, normalizeProjectStage, type ProjectStage } from '@flowbooks/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TenantMemberGuard } from '../common/tenant-member.guard';
 import { DropshipPortalService } from './dropship-portal.service';
 
-const stages = ["Project created","Designs received","Sourcing in progress","Products & pricing","Quotation ready","Awaiting payment","Production in progress","Quality control","Awaiting shipment","Shipped","Project completed"];
+const stages = PROJECT_STAGES as readonly string[];
+const milestoneDateKeys = PROJECT_MILESTONES.map(item => item.key) as readonly string[];
+const detailKeys = [
+  'meetingTime','meetingLink','productionExpectedFrom','productionExpectedTo',
+  'presentationMethod','presentationNotes','courier','trackingNumber','trackingUrl',
+] as const;
+const assetCategories = ['Logo','Product reference','Artwork / design','Packaging','Sample photo','Other'] as const;
+
 const publicProduct = { id:true, name:true, specifications:true, designUrl:true, productImageUrl:true, quantity:true, sellingPrice:true, revision:true } as const;
-const publicProject = { id:true, name:true, description:true, currency:true, stage:true, products:{select:publicProduct,orderBy:{createdAt:'asc' as const}} } as const;
+const publicProject = {
+  id:true, name:true, description:true, currency:true, stage:true, milestoneDates:true, details:true,
+  sampleQuoteId:true, sampleInvoiceId:true, samplePaymentId:true,
+  products:{select:publicProduct,orderBy:{createdAt:'asc' as const}},
+} as const;
 
 function txt(value:unknown, max:number, required=false):string {
   if (value === undefined && !required) return '';
@@ -21,10 +33,53 @@ function price(value:unknown):string|null {
 }
 function url(value:unknown):string|null {
   if (value === null || value === undefined || value === '') return null;
-  if (typeof value !== 'string' || value.length>2048) throw new BadRequestException('Invalid image URL');
-  let parsed: URL; try { parsed=new URL(value); } catch { throw new BadRequestException('Invalid image URL'); }
+  if (typeof value !== 'string' || value.length>2048) throw new BadRequestException('Invalid URL');
+  let parsed: URL; try { parsed=new URL(value); } catch { throw new BadRequestException('Invalid URL'); }
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new BadRequestException('HTTPS URL required');
   return value;
+}
+function dateOnly(value:unknown):string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('Use a valid YYYY-MM-DD date');
+  const parsed=new Date(value+'T00:00:00.000Z');
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10)!==value) throw new BadRequestException('Use a valid YYYY-MM-DD date');
+  return value;
+}
+function record(value:unknown):Record<string,unknown> {
+  return value && typeof value==='object' && !Array.isArray(value) ? value as Record<string,unknown> : {};
+}
+function mergeMilestoneDates(existing:unknown, input:unknown):Prisma.InputJsonObject {
+  const result={...record(existing)};
+  if(input===undefined)return result as Prisma.InputJsonObject;
+  const values=record(input);
+  for(const [key,value] of Object.entries(values)){
+    if(!milestoneDateKeys.includes(key))throw new BadRequestException('Invalid project milestone date');
+    if(value===null||value==='')result[key]='';
+    else result[key]=dateOnly(value);
+  }
+  return result as Prisma.InputJsonObject;
+}
+function mergeDetails(existing:unknown, input:unknown):Prisma.InputJsonObject {
+  const result={...record(existing)};
+  if(input===undefined)return result as Prisma.InputJsonObject;
+  const values=record(input);
+  for(const [key,value] of Object.entries(values)){
+    if(!detailKeys.includes(key as typeof detailKeys[number]))throw new BadRequestException('Invalid project detail');
+    if(value===null||value===''){result[key]='';continue;}
+    if(typeof value!=='string')throw new BadRequestException('Invalid project detail');
+    if(key==='meetingTime'&&!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))throw new BadRequestException('Use a valid meeting time');
+    if(key==='meetingLink'||key==='trackingUrl')result[key]=url(value)??'';
+    else if(key==='productionExpectedFrom'||key==='productionExpectedTo')result[key]=dateOnly(value);
+    else if(key==='presentationMethod'){
+      if(!['Photos','Video call','Photos and video call'].includes(value))throw new BadRequestException('Invalid presentation method');
+      result[key]=value;
+    }else{
+      const max=key==='presentationNotes'?2000:key==='trackingNumber'?150:key==='courier'?100:100;
+      result[key]=txt(value,max);
+    }
+  }
+  const from=result.productionExpectedFrom, to=result.productionExpectedTo;
+  if(typeof from==='string'&&from&&typeof to==='string'&&to&&from>to)throw new BadRequestException('Production end date must be on or after the start date');
+  return result as Prisma.InputJsonObject;
 }
 function productData(b:Record<string,unknown>) {
   if(typeof b.quantity!=='number'||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>100000000) throw new BadRequestException('Invalid quantity');
@@ -33,6 +88,11 @@ function productData(b:Record<string,unknown>) {
 function bodyObject(value:unknown):Record<string,unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('Invalid request');
   return value as Record<string,unknown>;
+}
+function optionalId(value:unknown):string|null|undefined {
+  if(value===undefined)return undefined;
+  if(value===null||value==='')return null;
+  return txt(value,128,true);
 }
 
 @Controller('projects')
@@ -47,7 +107,8 @@ export class ProjectsController {
   @Header('Cache-Control','private, no-store')
   async list(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}}) {
     await this.manager(org,req.user.sub);
-    return this.prisma.sourcingProject.findMany({where:{customer:{organizationId:org}},include:{customer:{select:{id:true,name:true}},products:{orderBy:{createdAt:'asc'}}},orderBy:{createdAt:'desc'},take:200});
+    const rows=await this.prisma.sourcingProject.findMany({where:{customer:{organizationId:org}},include:{customer:{select:{id:true,name:true}},products:{orderBy:{createdAt:'asc'}}},orderBy:{createdAt:'desc'},take:200});
+    return rows.map(project=>({...project,stage:normalizeProjectStage(project.stage)}));
   }
   @Post()
   @Header('Cache-Control','private, no-store')
@@ -59,7 +120,14 @@ export class ProjectsController {
     if(!customer) throw new NotFoundException();
     const requirements=b.products===undefined?[]:b.products;
     if(!Array.isArray(requirements)||requirements.length>100) throw new BadRequestException('Maximum 100 products per request');
-    return this.prisma.sourcingProject.create({data:{customerId,name:txt(b.name,200,true),description:txt(b.description,5000),currency,products:{create:requirements.map(item=>productData(bodyObject(item)))}}});
+    const milestoneDates=mergeMilestoneDates({},b.milestoneDates??{contactedDate:new Date().toISOString().slice(0,10)});
+    if(!milestoneDates.contactedDate)milestoneDates.contactedDate=new Date().toISOString().slice(0,10);
+    const details=mergeDetails({},b.details);
+    return this.prisma.sourcingProject.create({data:{
+      customerId,name:txt(b.name,200,true),description:txt(b.description,5000),currency,
+      stage:PROJECT_STAGES[0],milestoneDates,details,
+      products:{create:requirements.map(item=>productData(bodyObject(item)))},
+    }});
   }
   @Patch(':id')
   @Header('Cache-Control','private, no-store')
@@ -67,15 +135,61 @@ export class ProjectsController {
     await this.manager(org,req.user.sub); const b=bodyObject(input);
     const current=await this.prisma.sourcingProject.findFirst({where:{id,customer:{organizationId:org,isActive:true}}});
     if(!current) throw new NotFoundException();
-    const stage=b.stage===undefined?current.stage:txt(b.stage,100,true);
+    const stage=b.stage===undefined?normalizeProjectStage(current.stage):txt(b.stage,100,true);
     if(!stages.includes(stage)) throw new BadRequestException('Invalid stage');
     if(b.published!==undefined && typeof b.published!=='boolean') throw new BadRequestException('Invalid publish flag');
     const published=typeof b.published==='boolean'?b.published:current.published;
     const currency=b.currency===undefined?current.currency:txt(b.currency,3,true).toUpperCase();
     if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
-    const result=await this.prisma.sourcingProject.updateMany({where:{id,customer:{organizationId:org,isActive:true},updatedAt:current.updatedAt},data:{stage,published,currency,...(b.name!==undefined?{name:txt(b.name,200,true)}:{}),...(b.description!==undefined?{description:txt(b.description,5000)}:{})}});
+    const milestoneDates=mergeMilestoneDates(current.milestoneDates,b.milestoneDates);
+    if(b.stage!==undefined && normalizeProjectStage(current.stage)!==stage){
+      const milestone=PROJECT_MILESTONES.find(item=>item.label===stage);
+      if(milestone && !milestoneDates[milestone.key])milestoneDates[milestone.key]=new Date().toISOString().slice(0,10);
+    }
+    const details=mergeDetails(current.details,b.details);
+    const sampleQuoteId=optionalId(b.sampleQuoteId)===undefined?current.sampleQuoteId:optionalId(b.sampleQuoteId);
+    const sampleInvoiceId=optionalId(b.sampleInvoiceId)===undefined?current.sampleInvoiceId:optionalId(b.sampleInvoiceId);
+    let samplePaymentId=optionalId(b.samplePaymentId)===undefined?current.samplePaymentId:optionalId(b.samplePaymentId);
+    if(sampleQuoteId){
+      const quote=await this.prisma.quote.findFirst({where:{id:sampleQuoteId,organizationId:org,customerId:current.customerId,deletedAt:null},select:{id:true}});
+      if(!quote)throw new NotFoundException('Choose a quotation belonging to this customer');
+    }
+    if(sampleInvoiceId){
+      const invoice=await this.prisma.invoice.findFirst({where:{id:sampleInvoiceId,organizationId:org,customerId:current.customerId,vendorId:null},select:{id:true}});
+      if(!invoice)throw new NotFoundException('Choose an invoice belonging to this customer');
+    }
+    if(sampleInvoiceId!==current.sampleInvoiceId && b.samplePaymentId===undefined)samplePaymentId=null;
+    if(samplePaymentId){
+      if(!sampleInvoiceId)throw new BadRequestException('Link the sample invoice before selecting its receipt');
+      const payment=await this.prisma.payment.findFirst({where:{id:samplePaymentId,organizationId:org,voidedAt:null,invoice:{id:sampleInvoiceId,organizationId:org,customerId:current.customerId,vendorId:null}},select:{id:true}});
+      if(!payment)throw new NotFoundException('Choose a valid receipt for the linked sample invoice');
+    }
+    const result=await this.prisma.sourcingProject.updateMany({
+      where:{id,customer:{organizationId:org,isActive:true},updatedAt:current.updatedAt},
+      data:{
+        stage,published,currency,milestoneDates,details,sampleQuoteId,sampleInvoiceId,samplePaymentId,
+        ...(b.name!==undefined?{name:txt(b.name,200,true)}:{}),
+        ...(b.description!==undefined?{description:txt(b.description,5000)}:{}),
+      },
+    });
     if(result.count!==1) throw new ConflictException('Refresh the project and try again');
     return {ok:true};
+  }
+  @Get(':id/financial-records')
+  @Header('Cache-Control','private, no-store')
+  async financialRecords(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string) {
+    await this.manager(org,req.user.sub);
+    const project=await this.prisma.sourcingProject.findFirst({where:{id,customer:{organizationId:org,isActive:true}},select:{customerId:true}});
+    if(!project)throw new NotFoundException();
+    const [quotes,invoices]=await Promise.all([
+      this.prisma.quote.findMany({where:{organizationId:org,customerId:project.customerId,deletedAt:null},select:{id:true,number:true,status:true,currency:true,total:true,createdAt:true},orderBy:{createdAt:'desc'},take:100}),
+      this.prisma.invoice.findMany({where:{organizationId:org,customerId:project.customerId,vendorId:null},select:{id:true,number:true,status:true,currency:true,total:true,amountPaid:true,createdAt:true,payments:{where:{voidedAt:null},select:{id:true,amount:true,paidAt:true,method:true},orderBy:{paidAt:'desc'}}},orderBy:{createdAt:'desc'},take:100}),
+    ]);
+    return {
+      quotes:quotes.map(q=>({...q,total:q.total.toString()})),
+      invoices:invoices.map(i=>({...i,total:i.total.toString(),amountPaid:i.amountPaid.toString(),payments:undefined})),
+      payments:invoices.flatMap(i=>i.payments.map(p=>({id:p.id,amount:p.amount.toString(),paidAt:p.paidAt,method:p.method,invoiceNumber:i.number,currency:i.currency}))),
+    };
   }
   @Post(':id/products')
   @Header('Cache-Control','private, no-store')
@@ -120,9 +234,12 @@ export class ProjectsController {
     const bytes=Buffer.from(match[2],'base64');
     const valid=match[1]==='jpeg'?bytes[0]===255&&bytes[1]===216:match[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
     if(!valid) throw new BadRequestException('Invalid image content');
+    const category=txt(b.category,40)||'Other';
+    if(!assetCategories.includes(category as typeof assetCategories[number]))throw new BadRequestException('Invalid asset category');
+    const notes=txt(b.notes,1000);
     return this.prisma.$transaction(async tx=>{
-      if(await tx.sourcingProjectImage.count({where:{projectId:id}})>=25) throw new BadRequestException('Maximum 25 reference images per project');
-      return tx.sourcingProjectImage.create({data:{projectId:id,name:txt(b.name,255,true),data}});
+      if(await tx.sourcingProjectImage.count({where:{projectId:id}})>=25) throw new BadRequestException('Maximum 25 customer assets per project');
+      return tx.sourcingProjectImage.create({data:{projectId:id,name:txt(b.name,255,true),category,notes,data}});
     }, {isolationLevel:'Serializable'});
   }
   @Delete(':id/images/:imageId')
@@ -143,8 +260,28 @@ export class PortalProjectsController {
   @HttpCode(200)
   async list(@Body('token') token:unknown) {
     const tokenHash=await this.portals.resolveTokenHash(token);
-    const portal=await this.prisma.dropshipPortal.findFirst({where:{tokenHash,customer:{isActive:true}},select:{customerId:true}});
+    const portal=await this.prisma.dropshipPortal.findFirst({where:{tokenHash,customer:{isActive:true}},select:{customerId:true,customer:{select:{organizationId:true}}}});
     if(!portal) throw new NotFoundException();
-    return this.prisma.sourcingProject.findMany({where:{published:true,customerId:portal.customerId,customer:{isActive:true,dropshipPortal:{tokenHash}}},select:publicProject,orderBy:{createdAt:'desc'},take:200});
+    const projects=await this.prisma.sourcingProject.findMany({
+      where:{published:true,customerId:portal.customerId,customer:{isActive:true,dropshipPortal:{tokenHash}}},
+      select:publicProject,orderBy:{createdAt:'desc'},take:200,
+    });
+    return Promise.all(projects.map(async project=>{
+      const [quote,invoice,payment]=await Promise.all([
+        project.sampleQuoteId?this.prisma.quote.findFirst({where:{id:project.sampleQuoteId,organizationId:portal.customer.organizationId,customerId:portal.customerId,portalVisible:true,deletedAt:null,status:{not:'DRAFT'}},select:{number:true,status:true,currency:true,total:true}}):null,
+        project.sampleInvoiceId?this.prisma.invoice.findFirst({where:{id:project.sampleInvoiceId,organizationId:portal.customer.organizationId,customerId:portal.customerId,vendorId:null,status:{notIn:['DRAFT','CANCELLED','VOID']}},select:{number:true,status:true,currency:true,total:true,amountPaid:true}}):null,
+        project.samplePaymentId?this.prisma.payment.findFirst({where:{id:project.samplePaymentId,organizationId:portal.customer.organizationId,voidedAt:null,invoice:{id:project.sampleInvoiceId??undefined,organizationId:portal.customer.organizationId,customerId:portal.customerId,vendorId:null}},select:{amount:true,paidAt:true,method:true,invoice:{select:{number:true}}}}):null,
+      ]);
+      const {sampleQuoteId,sampleInvoiceId,samplePaymentId,...safeProject}=project;
+      return {
+        ...safeProject,
+        stage:normalizeProjectStage(project.stage),
+        financialRecords:{
+          quote:quote?{...quote,total:quote.total.toString()}:null,
+          invoice:invoice?{...invoice,total:invoice.total.toString(),amountPaid:invoice.amountPaid.toString()}:null,
+          payment:payment?{amount:payment.amount.toString(),paidAt:payment.paidAt,method:payment.method,invoiceNumber:payment.invoice.number}:null,
+        },
+      };
+    }));
   }
 }
