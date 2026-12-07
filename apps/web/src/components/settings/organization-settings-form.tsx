@@ -696,7 +696,7 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
       {error && <p className="text-sm text-destructive">{error}</p>}
       {saved && <p className="text-sm text-green-600">Company details saved. They will appear on new invoice PDFs.</p>}
 
-      <Button type="submit" disabled={submitting||announcementPublishing}>
+      <Button type="submit" disabled={submitting||announcementPublishing} loading={submitting||announcementPublishing}>
         {submitting ? 'Saving...' : 'Save company details'}
       </Button>
     </form>
