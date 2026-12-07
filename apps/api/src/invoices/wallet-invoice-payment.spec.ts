@@ -62,6 +62,17 @@ describe('wallet invoice split payments', () => {
     await expect(service.recordPayment('org', 'invoice', dto, 'staff')).rejects.toThrow('owners and admins');
     expect(tx.customerWallet.updateMany).not.toHaveBeenCalled();
   });
+  it('returns wallet funds when marking an invoice unpaid, preserving the ledger', async () => {
+    const { tx, service } = setup();
+    const walletPayment = { id: 'wallet-payment', organizationId: 'org', amount: new Prisma.Decimal('5'), method: PaymentMethod.WALLET, voidedAt: null };
+    tx.invoice.findFirst.mockResolvedValue({ ...invoice, amountPaid: new Prisma.Decimal('5'), payments: [walletPayment] });
+    Object.assign(tx.invoice, { update: jest.fn().mockResolvedValue({ id: 'invoice' }) });
+    tx.invoice.findFirstOrThrow.mockResolvedValue({ ...invoice, status: InvoiceStatus.PARTIAL, amountPaid: new Prisma.Decimal('0') });
+    await service.markAsUnpaid('org', 'invoice', 5, 'admin');
+    expect(tx.customerWallet.updateMany).toHaveBeenCalledWith({ where: { customerId: 'buyer', currency: 'USD' }, data: { balance: { increment: walletPayment.amount } } });
+    expect(tx.customerWalletTransaction.create).toHaveBeenCalledWith({ data: expect.objectContaining({ type: 'INVOICE_REFUND', idempotencyKey: 'invoice-refund:wallet-payment' }) });
+    expect(tx.payment.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { invoiceId: 'invoice', organizationId: 'org', voidedAt: null } }));
+  });
   it('refuses direct editing of a wallet payment instead of bypassing the ledger', async () => {
     const { tx, service } = setup();
     tx.invoice.findFirst.mockResolvedValue({ ...invoice, payments: [{ id: 'wallet-payment', organizationId: 'org', amount: 5, method: PaymentMethod.WALLET, voidedAt: null }] });
