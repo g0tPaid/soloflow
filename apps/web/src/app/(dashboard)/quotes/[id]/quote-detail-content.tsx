@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { use, useEffect, useState } from 'react';
+import { use, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Pencil, FileInput, Eye, EyeOff, Trash2 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { Download, Pencil, FileInput, Eye, EyeOff, Trash2, Send, CheckCircle2 } from 'lucide-react';
+import { api, apiFetch } from '@/lib/api';
 import { buildServerPdfUrl } from '@/lib/build-server-pdf-url';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { QuoteForm } from '@/components/quotes/quote-form';
@@ -19,6 +19,8 @@ import { offlineQueryOptions } from '@/lib/offline/network';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import type { UpdateQuoteInput } from '@flowbooks/shared';
+import { PROJECT_STAGES } from '@flowbooks/shared';
+import { completedProjectStages } from '@/lib/customer-projects';
 
 export function QuoteDetailPageContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -28,18 +30,59 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
   const basePath = mobileVersion ? '/quotes-v5' : '/quotes';
   const searchParams = useSearchParams();
   const isNew = searchParams.get('new') === '1';
+  const projectId = searchParams.get('projectId');
   const { data: session } = useSession();
   const { organizationId, businessCurrency, isReady } = useOrganizationId();
   const queryClient = useQueryClient();
   const [converting, setConverting] = useState(false);
   const [convertError, setConvertError] = useState('');
   const [quoteAction, setQuoteAction] = useState<'visibility'|'delete'|null>(null);
+  const [projectAction,setProjectAction] = useState(false);
+  const [projectWorkflowError,setProjectWorkflowError] = useState('');
+  const projectLinkAttempt=useRef(false);
+
+  type LinkedProject = {
+    id:string;
+    name:string;
+    stage:string;
+    customer:{id:string;name:string};
+    sampleQuoteId:string|null;
+    details?:{completedStages?:string[]};
+  };
 
   const { data: quote, isLoading, error } = useQuery({
     queryKey: ['quote', id, organizationId],
     queryFn: () => api.quotes.get(session!.accessToken!, organizationId!, id),
     enabled: !!session?.accessToken && !!organizationId,
   });
+
+  const projectQuery = useQuery({
+    queryKey: ['sample-quote-project', organizationId, projectId],
+    queryFn: () => apiFetch<LinkedProject[]>('/projects', { token: session!.accessToken!, organizationId: organizationId! }),
+    enabled: !!projectId && !!session?.accessToken && !!organizationId,
+  });
+  const linkedProject = projectQuery.data?.find(project => project.id === projectId);
+
+  useEffect(() => {
+    if (!projectId || !quote || !linkedProject || !session?.accessToken || !organizationId) return;
+    if (linkedProject.customer.id !== quote.customerId) {
+      setProjectWorkflowError('This quote belongs to a different customer and cannot be linked to this project.');
+      return;
+    }
+    if (linkedProject.sampleQuoteId === quote.id || projectLinkAttempt.current) return;
+    projectLinkAttempt.current = true;
+    void apiFetch('/projects/'+projectId, {
+      token: session.accessToken,
+      organizationId,
+      method: 'PATCH',
+      body: JSON.stringify({ sampleQuoteId: quote.id }),
+    }).then(async()=>{
+      await projectQuery.refetch();
+      setProjectWorkflowError('');
+    }).catch(error=>{
+      setProjectWorkflowError(error instanceof Error ? error.message : 'Could not link this quote to the project.');
+    }).finally(()=>{projectLinkAttempt.current=false;});
+  }, [projectId,quote?.id,quote?.customerId,linkedProject?.sampleQuoteId,linkedProject?.customer.id,session?.accessToken,organizationId]);
 
   const pdfHistory = useQuery({
     queryKey: ['quote-pdf-versions', id, organizationId],
@@ -83,6 +126,33 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
       queryClient.invalidateQueries({ queryKey: ['quotes', organizationId] }),
       queryClient.invalidateQueries({ queryKey: ['quote-pdf-versions', id, organizationId] }),
     ]);
+  }
+
+  async function confirmProjectQuoteSent() {
+    if (!projectId || !linkedProject || !quote || !session?.accessToken || !organizationId || projectAction) return;
+    if (linkedProject.customer.id !== quote.customerId) {
+      setProjectWorkflowError('The project and quotation must belong to the same customer.');
+      return;
+    }
+    setProjectAction(true);
+    setProjectWorkflowError('');
+    try {
+      await api.quotes.update(session.accessToken,organizationId,id,{status:'SENT'});
+      await api.quotes.setPortalVisibility(session.accessToken,organizationId,id,true);
+      const completed = new Set(completedProjectStages(linkedProject.stage,linkedProject.details?.completedStages));
+      completed.add(PROJECT_STAGES[4]);
+      await apiFetch('/projects/'+projectId,{
+        token:session.accessToken,
+        organizationId,
+        method:'PATCH',
+        body:JSON.stringify({sampleQuoteId:id,details:{completedStages:PROJECT_STAGES.filter(stage=>completed.has(stage))}}),
+      });
+      await Promise.all([refreshQuote(),projectQuery.refetch()]);
+    } catch (err) {
+      setProjectWorkflowError(err instanceof Error ? err.message : 'Could not confirm the quote was sent.');
+    } finally {
+      setProjectAction(false);
+    }
   }
 
   async function handleConvert() {
@@ -152,6 +222,33 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
         </Card>
       )}
 
+      {projectId && quote && (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardContent className="space-y-3 py-4">
+            <div className="flex items-center gap-2">
+              <Send className="h-4 w-4 text-primary"/>
+              <h2 className="font-semibold">Sample quote for project</h2>
+            </div>
+            {projectQuery.isLoading ? <p className="text-sm text-muted-foreground">Linking quote to project…</p> : null}
+            {linkedProject ? (
+              <p className="text-sm">Project: <strong>{linkedProject.name}</strong> · {linkedProject.customer.name}</p>
+            ) : null}
+            {linkedProject?.sampleQuoteId===quote.id ? (
+              <p className="text-xs text-emerald-700">This quotation is linked to the project.</p>
+            ) : null}
+            <p className="text-sm text-muted-foreground">1. Send the PDF using the WhatsApp button. 2. After you have sent it, confirm below to publish it in the customer private link and complete stage 5.</p>
+            <Button type="button" size="lg" onClick={()=>void confirmProjectQuoteSent()} disabled={!linkedProject||linkedProject.sampleQuoteId!==quote.id||projectAction||!!projectWorkflowError} className="gap-2">
+              <CheckCircle2 className="h-4 w-4"/>
+              {projectAction?'Updating project…':'Confirm quote sent to customer'}
+            </Button>
+            {projectWorkflowError ? <p role="alert" className="text-sm text-destructive">{projectWorkflowError}</p> : null}
+            {linkedProject && linkedProject.details?.completedStages?.includes(PROJECT_STAGES[4]) && quote.status==='SENT' && quote.portalVisible!==false ? (
+              <p className="text-xs text-emerald-700">Stage 5 is complete and the quotation is visible in the customer's private link.</p>
+            ) : null}
+          </CardContent>
+        </Card>
+      )}
+
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
@@ -197,6 +294,7 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
                 organizationId={organizationId}
                 mobileVersion={mobileVersion}
                 fullWidth
+                buttonLabel={projectId ? 'Send quote to customer' : 'WhatsApp'}
               />
               <Button type="button" variant="outline" className="gap-2" disabled={!!quoteAction||converting} onClick={()=>void changeVisibility()}>
                 {quote.portalVisible===false?<Eye className="h-4 w-4"/>:<EyeOff className="h-4 w-4"/>}
