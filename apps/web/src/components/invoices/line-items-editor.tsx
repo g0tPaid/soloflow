@@ -81,7 +81,7 @@ export function LineItemsEditor({
 
   useEffect(() => {
     setCatalogProducts((previous) => {
-      const merged = new Map<string, ProductOption>((products ?? []).map((product) => [product.id, product]));
+      const merged = new Map<string, ProductOption>((products ?? []).map((product): [string, ProductOption] => [product.id, product]));
       previous.forEach((product) => {
         if (!merged.has(product.id)) merged.set(product.id, product);
       });
