@@ -1,8 +1,8 @@
 import { CustomersService } from './customers.service';
-import { ForbiddenException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import type { PrismaService } from '../prisma/prisma.service';
 
-describe('Platinum customer wallet', () => {
+describe('Customer wallet', () => {
   const tx = {
     $queryRaw: jest.fn(),
     customerWallet: { findUnique: jest.fn(), upsert: jest.fn() },
@@ -25,9 +25,9 @@ describe('Platinum customer wallet', () => {
     prisma.customer.findFirst.mockResolvedValue({
       id: 'cus_1',
       organizationId: 'org_1',
-      customFields: { customerTier: 'PLATINUM' },
+      customFields: { customerTier: 'GOLD' },
     });
-    tx.$queryRaw.mockResolvedValue([{ customFields: { customerTier: 'PLATINUM' } }]);
+    tx.$queryRaw.mockResolvedValue([{ id: 'cus_1' }]);
     tx.customerWallet.findUnique.mockResolvedValue(null);
     tx.customerWallet.upsert.mockResolvedValue({
       customerId: 'cus_1',
@@ -37,7 +37,7 @@ describe('Platinum customer wallet', () => {
     prisma.$transaction.mockImplementation((callback) => callback(tx));
   });
 
-  it('returns a zero USD wallet for a Platinum customer without a saved balance', async () => {
+  it('returns a zero USD wallet for any customer without a saved balance', async () => {
     prisma.customerWallet.findUnique.mockResolvedValue(null);
     await expect(service.getWallet('org_1', 'admin_1', 'cus_1')).resolves.toEqual({
       customerId: 'cus_1',
@@ -93,28 +93,31 @@ describe('Platinum customer wallet', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('does not expose a wallet to non-Platinum customers', async () => {
+  it('allows non-Platinum customers to read their wallet', async () => {
     prisma.customer.findFirst.mockResolvedValue({
       id: 'cus_1',
       organizationId: 'org_1',
-      customFields: { customerTier: 'GOLD' },
+      customFields: { customerTier: 'BRONZE' },
     });
+    prisma.customerWallet.findUnique.mockResolvedValue({ customerId: 'cus_1', balance: '5.00', currency: 'USD' });
 
-    await expect(service.getWallet('org_1', 'admin_1', 'cus_1')).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.customerWallet.findUnique).not.toHaveBeenCalled();
+    await expect(service.getWallet('org_1', 'admin_1', 'cus_1')).resolves.toMatchObject({
+      balance: '5.00',
+      currency: 'USD',
+    });
+    expect(prisma.customerWallet.findUnique).toHaveBeenCalledWith({ where: { customerId: 'cus_1' } });
   });
 
-  it('checks the tier again while holding the customer row lock before saving', async () => {
-    tx.$queryRaw.mockResolvedValue([{ customFields: { customerTier: 'SILVER' } }]);
-
+  it('allows every tier to update a wallet while locking the customer row', async () => {
+    tx.$queryRaw.mockResolvedValue([{ id: 'cus_1' }]);
     await expect(service.updateWallet('org_1', 'admin_1', 'cus_1', { balance: 10, currency: 'USD' }))
-      .rejects.toBeInstanceOf(BadRequestException);
-    expect(tx.customerWallet.upsert).not.toHaveBeenCalled();
+      .resolves.toMatchObject({ customerId: 'cus_1', currency: 'AED' });
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.customerWallet.upsert).toHaveBeenCalled();
   });
 
   it('rejects a customer belonging to another organization', async () => {
     prisma.customer.findFirst.mockResolvedValue(null);
-
     await expect(service.getWallet('org_1', 'admin_1', 'cus_1')).rejects.toThrow('Customer not found');
   });
 });
