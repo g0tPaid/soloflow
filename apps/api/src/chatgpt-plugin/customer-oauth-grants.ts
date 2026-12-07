@@ -16,7 +16,14 @@ type Grant = {
   linked: LinkedCustomer; clientId: string; redirectUri: string; resource: string; challenge: string;
 };
 type Access = { linked: LinkedCustomer; clientId: string; resource: string; scope: typeof SCOPE; family: string };
-type Settings = { clientId: string; redirectUri: string; resource: string };
+export type OAuthClientPair = { clientId: string; redirectUri: string };
+export type OAuthClientSettings = OAuthClientPair & { additionalClient?: OAuthClientPair };
+type Settings = OAuthClientSettings & { resource: string };
+
+export function approvedClient(settings: OAuthClientSettings, clientId: string, redirectUri?: string) {
+  return [settings, settings.additionalClient].some(pair => !!pair && pair.clientId === clientId &&
+    (redirectUri === undefined || pair.redirectUri === redirectUri));
+}
 
 export class InvalidGrantError extends Error {
   constructor() { super('Invalid or expired authorization grant.'); }
@@ -32,7 +39,7 @@ export class CustomerOAuthGrants {
 
   private validClient(clientId: string, redirectUri: string, resource: string) {
     return !!this.settings.clientId && !!this.settings.redirectUri && !!this.settings.resource &&
-      clientId === this.settings.clientId && redirectUri === this.settings.redirectUri && resource === this.settings.resource;
+      approvedClient(this.settings, clientId, redirectUri) && resource === this.settings.resource;
   }
 
   async issueCodeAfterConsent(input: Grant & { scope: string; challengeMethod: string }) {
@@ -83,7 +90,7 @@ export class CustomerOAuthGrants {
   }
 
   async refresh(input: { refreshToken: string; clientId: string; resource: string }) {
-    if (input.clientId !== this.settings.clientId || input.resource !== this.settings.resource ||
+    if (!approvedClient(this.settings, input.clientId) || input.resource !== this.settings.resource ||
         !/^[A-Za-z0-9_-]{43}$/.test(input.refreshToken)) throw new InvalidGrantError();
     const key = this.key('refresh', input.refreshToken);
     const raw = await this.redis.get(key);
@@ -112,17 +119,18 @@ export class CustomerOAuthGrants {
     if (!raw) throw new InvalidGrantError();
     const access = JSON.parse(raw) as Access;
     if (!this.settings.resource || !this.settings.clientId ||
-        access.clientId !== this.settings.clientId || access.resource !== this.settings.resource ||
+        !approvedClient(this.settings, access.clientId) || access.resource !== this.settings.resource ||
         access.scope !== SCOPE || !access.family ||
         await this.redis.get(this.key('family', access.family)) !== 'active') throw new InvalidGrantError();
     return this.identity.revalidate(access.linked);
   }
 
-  async revoke(token: string) {
+  async revoke(token: string, clientId?: string) {
     if (typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token)) {
       const raw = await this.redis.get(this.key('access', token)) ?? await this.redis.get(this.key('refresh', token));
       if (raw) {
         const access = JSON.parse(raw) as Access;
+        if (clientId !== undefined && access.clientId !== clientId) return;
         if (access.family) await this.redis.del(this.key('family', access.family));
       }
       await this.redis.del(this.key('access', token), this.key('refresh', token));
