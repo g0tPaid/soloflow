@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   Boxes,
   Globe2,
+  FolderKanban,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { DROPSHIPPER_INVOICE_PATH } from '@/lib/invoice-version';
@@ -65,6 +66,7 @@ const LIST_ACTIONS = [
 ] as const;
 
 const NAV_ACTIONS = [
+  { href: '/projects', label: 'Projects', icon: FolderKanban },
   { href: '/exporter', label: 'Exporter Module', icon: Globe2 },
   { href: '/export-accounting', label: 'Exporter Module 2', icon: Receipt },
   { href: DROPSHIPPER_INVOICE_PATH, label: 'Dropshippers Invoice', icon: FileText },
