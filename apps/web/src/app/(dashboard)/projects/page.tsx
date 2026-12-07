@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent, type ChangeEvent } from 'react';
+import { useEffect, useState, useTransition, type FormEvent, type ChangeEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
@@ -46,6 +46,7 @@ function ProductImagePreview({image,endpoint,token,organizationId,onRemove,disab
 export default function ProjectsPage() {
   const {data:session}=useSession();
   const router=useRouter();
+  const [quoteLoading,startQuoteTransition]=useTransition();
   const {organizationId,organization}=useOrganizationId();
   const token=session?.accessToken;
   const allowed=canManageProjects(organization?.role);
@@ -70,6 +71,11 @@ export default function ProjectsPage() {
   const images=useQuery({queryKey:['project-images',organizationId,selected],queryFn:()=>apiFetch<ReferenceImage[]>('/projects/'+selected+'/images',auth),enabled:enabled&&!!selected});
   const financialRecords=useQuery({queryKey:['project-financial-records',organizationId,selected],queryFn:()=>apiFetch<FinancialRecords>('/projects/'+selected+'/financial-records',auth),enabled:enabled&&!!selected});
   const productImages=useQuery({queryKey:['project-product-images',organizationId,selected,editing?.id],queryFn:()=>apiFetch<ProductImage[]>('/projects/'+selected+'/products/'+editing!.id+'/images',auth),enabled:enabled&&!!selected&&!!editing});
+  function openProjectQuote(){
+    if(!current||quoteLoading||busy||uploading)return;
+    const destination=current.sampleQuoteId?'/quotes/'+current.sampleQuoteId+'?projectId='+encodeURIComponent(current.id):'/quotes/new?projectId='+encodeURIComponent(current.id);
+    startQuoteTransition(()=>router.push(destination));
+  }
   function addRequirement(){setRequirements(r=>[...r,blankRequirement(nextKey)]);setNextKey(k=>k+1);}
   function updateRequirement(key:number,field:Exclude<keyof Requirement,'key'|'images'>,value:string){setRequirements(r=>r.map(p=>p.key===key?{...p,[field]:value}:p));}
   function addRequirementImages(key:number,files:File[]){setRequirements(r=>r.map(p=>p.key===key?{...p,images:[...p.images,...files]}:p));}
@@ -220,12 +226,12 @@ export default function ProjectsPage() {
         <h2 className="text-xl font-semibold">{current.name}</h2>
         <div className="flex flex-wrap gap-2">
           {current.sampleQuoteId ? (
-            <button type="button" className={action} onClick={()=>router.push('/quotes/'+current.sampleQuoteId+'?projectId='+encodeURIComponent(current.id))}>
-              Open sample quote
+            <button type="button" className={action} disabled={quoteLoading||busy||uploading} aria-busy={quoteLoading} onClick={openProjectQuote}>
+              {quoteLoading?'Opening quote…':'Open sample quote'}
             </button>
           ) : (
-            <button type="button" className={action} disabled={busy||current.products.length===0} onClick={()=>router.push('/quotes/new?projectId='+encodeURIComponent(current.id))}>
-              Issue sample quote
+            <button type="button" className={action} disabled={quoteLoading||busy||uploading||current.products.length===0} aria-busy={quoteLoading} onClick={openProjectQuote}>
+              {quoteLoading?'Preparing quote…':'Issue sample quote'}
             </button>
           )}
           {current.sampleQuoteId && <span className="self-center text-xs text-muted-foreground">A sample quote is linked to this project.</span>}
@@ -298,9 +304,9 @@ export default function ProjectsPage() {
             <div className="min-w-0"><p className="text-xs text-muted-foreground">Project quotation · {current.customer.name}</p><p className="text-sm">{current.products.length} products · {current.products.reduce((sum,p)=>sum+p.quantity,0)} pcs</p></div>
             <div className="text-right"><p className="text-xs text-muted-foreground">Project total</p><p className="text-lg font-semibold tabular-nums">{money(current.products.reduce((sum,p)=>sum+Number(p.sellingPrice??0)*p.quantity,0),current.currency)}</p>{current.products.some(p=>p.sellingPrice===null)&&<span className="text-xs text-muted-foreground">Priced products only</span>}</div>
           </div>
-          <button type="button" className={action+' flex w-full items-center justify-center gap-2 py-3 font-semibold'} disabled={busy||uploading||(!current.sampleQuoteId&&(current.products.length===0||current.products.some(p=>p.sellingPrice===null||p.sellingPrice.trim()===''||!Number.isFinite(Number(p.sellingPrice))||Number(p.sellingPrice)<0)))} onClick={()=>router.push(current.sampleQuoteId?'/quotes/'+current.sampleQuoteId+'?projectId='+encodeURIComponent(current.id):'/quotes/new?projectId='+encodeURIComponent(current.id))}>
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h8l4 4v14H6zM14 3v5h5M9 12h6M9 16h6"/></svg>
-            {current.sampleQuoteId?'Open linked quote':'Prepare quote'}
+          <button type="button" className={action+' flex w-full items-center justify-center gap-2 py-3 font-semibold'} disabled={quoteLoading||busy||uploading||(!current.sampleQuoteId&&(current.products.length===0||current.products.some(p=>p.sellingPrice===null||p.sellingPrice.trim()===''||!Number.isFinite(Number(p.sellingPrice))||Number(p.sellingPrice)<0)))} aria-busy={quoteLoading} onClick={openProjectQuote}>
+            {quoteLoading?<span aria-hidden="true" className="h-[18px] w-[18px] shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none"/>:<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h8l4 4v14H6zM14 3v5h5M9 12h6M9 16h6"/></svg>}
+            <span aria-live="polite">{quoteLoading?(current.sampleQuoteId?'Opening quote…':'Preparing quote…'):(current.sampleQuoteId?'Open linked quote':'Prepare quote')}</span>
           </button>
           <p className="text-xs text-muted-foreground">{current.sampleQuoteId?'A quote is already linked. Open it to review or edit it without creating a duplicate.':current.products.length===0?'Add and save products first.':current.products.some(p=>p.sellingPrice===null||p.sellingPrice.trim()===''||!Number.isFinite(Number(p.sellingPrice))||Number(p.sellingPrice)<0)?'Save a valid selling price for every product before preparing the quotation.':'Opens a private quote draft with this customer, currency and all saved product names, specifications, quantities and selling prices. Review before sending.'}</p>
         </section>
