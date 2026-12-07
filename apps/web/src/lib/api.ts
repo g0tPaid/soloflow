@@ -1121,6 +1121,7 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({
           customerId: data.customerId,
+          portalVisible: options?.portalVisible,
           number: data.number?.trim() || undefined,
           clientRequestId: data.clientRequestId || undefined,
           issueDate: data.issueDate,
@@ -1233,7 +1234,7 @@ export const api = {
       apiFetch<{ quote: Quote; organization: Organization }>(`/quotes/${id}/pdf-versions/${version}`, { token, organizationId }),
     nextNumber: (token: string, organizationId: string) =>
       apiFetch<{ number: string }>('/quotes/next-number', { token, organizationId }),
-    create: (token: string, organizationId: string, data: CreateQuoteInput) => {
+    create: (token: string, organizationId: string, data: CreateQuoteInput, options?: { portalVisible?: boolean }) => {
       const discount = Number.isFinite(data.discount) ? data.discount! : 0;
       const shipping = Number.isFinite(data.shipping) ? data.shipping! : 0;
       const taxRate = Number.isFinite(data.taxRate) ? data.taxRate! : 0;
