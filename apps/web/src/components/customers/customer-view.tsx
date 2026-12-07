@@ -252,7 +252,7 @@ export function CustomerView({
       </div>
 
       {portalOrganizationId ? <CustomerNdaPanel customerId={customer.id} organizationId={portalOrganizationId} /> : null}
-      {portalOrganizationId && customerTierFromFields(customer.customFields) === 'PLATINUM' ? (
+      {portalOrganizationId ? (
         <CustomerBalanceWallet customerId={customer.id} organizationId={portalOrganizationId} />
       ) : null}
 
