@@ -48,7 +48,7 @@ describe('CustomerBalanceWallet', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     try {
       renderWallet();
-      await screen.findByText(/US\$/);
+      await screen.findByText(/USD.*100\.00/);
       expect(screen.getByLabelText('Wallet balance')).toHaveValue(100);
 
       fireEvent.change(screen.getByLabelText('Wallet balance'), { target: { value: '125.50' } });
@@ -72,7 +72,7 @@ describe('CustomerBalanceWallet', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     try {
       renderWallet();
-      await screen.findByText(/US\$/);
+      await screen.findByText(/USD.*100\.00/);
       fireEvent.change(screen.getByLabelText('Currency'), { target: { value: 'AED' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save wallet' }));
       expect(confirm).toHaveBeenCalled();
