@@ -407,6 +407,7 @@ export const NAV_MODULES = [
   { key: 'products', label: 'Products', href: '/products', enabled: true },
   { key: 'invoices', label: 'Invoices', href: '/invoices', enabled: true },
   { key: 'quotes', label: 'Quotes', href: '/quotes', enabled: true },
+  { key: 'projects', label: 'Projects', href: '/projects', enabled: true },
   { key: 'expenses', label: 'Expenses', href: '/expenses', enabled: true },
   { key: 'receipts', label: 'Receipts', href: '/receipts', enabled: true },
   { key: 'reports', label: 'Reports', href: '/reports', enabled: true },
