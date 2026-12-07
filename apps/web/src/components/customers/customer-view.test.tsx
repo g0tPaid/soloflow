@@ -85,7 +85,7 @@ describe('CustomerView', () => {
   });
 
   it('shows the wallet only for Platinum customers in an admin profile view', () => {
-    const { rerender } = render(
+    const platinum = renderCustomerView(
       <CustomerView
         customer={{ ...customer, customFields: { customerTier: 'PLATINUM' } }}
         portalOrganizationId="org_1"
@@ -93,8 +93,9 @@ describe('CustomerView', () => {
       />,
     );
     expect(screen.getByTestId('customer-wallet-balance')).toHaveTextContent('cus_1');
+    platinum.unmount();
 
-    rerender(
+    const gold = renderCustomerView(
       <CustomerView
         customer={{ ...customer, customFields: { customerTier: 'GOLD' } }}
         portalOrganizationId="org_1"
@@ -102,8 +103,9 @@ describe('CustomerView', () => {
       />,
     );
     expect(screen.queryByTestId('customer-wallet-balance')).not.toBeInTheDocument();
+    gold.unmount();
 
-    rerender(
+    renderCustomerView(
       <CustomerView
         customer={{ ...customer, customFields: { customerTier: 'PLATINUM' } }}
         invoices={[]}
