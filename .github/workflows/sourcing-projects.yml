@@ -35,4 +35,4 @@ jobs:
       - run: pnpm --filter @flowbooks/api lint
       - run: pnpm --filter @flowbooks/api exec jest --runInBand projects.controller.spec.ts dropship-portal.service.spec.ts quotes.reconversion.spec.ts
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
-      - run: pnpm --filter @flowbooks/web exec vitest run customer-projects-html partner-shipments
+      - run: pnpm --filter @flowbooks/web exec vitest run customer-projects-html partner-shipments line-items-editor button
