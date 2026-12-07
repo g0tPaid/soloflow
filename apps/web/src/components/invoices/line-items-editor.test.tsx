@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { LineItemsEditor } from '@/components/invoices/line-items-editor';
@@ -89,7 +89,7 @@ describe('LineItemsEditor reorder', () => {
     fireEvent.change(screen.getByLabelText('Product name *'), {
       target: { value: 'New sample product' },
     });
-    fireEvent.change(screen.getByLabelText('Unit price').closest('div')!.querySelector('input')!, {
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Unit price'), {
       target: { value: '42' },
     });
 
