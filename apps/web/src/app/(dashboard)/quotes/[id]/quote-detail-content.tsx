@@ -78,6 +78,8 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
       body: JSON.stringify({ sampleQuoteId: quote.id }),
     }).then(async()=>{
       await projectQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: ['sourcing-projects', organizationId] });
+      void queryClient.invalidateQueries({ queryKey: ['project-financial-records', organizationId] });
       setProjectWorkflowError('');
     }).catch(error=>{
       setProjectWorkflowError(error instanceof Error ? error.message : 'Could not link this quote to the project.');
@@ -118,6 +120,7 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
 
   async function handleUpdate(data: UpdateQuoteInput) {
     await api.quotes.update(session!.accessToken!, organizationId!, id, data);
+    void queryClient.invalidateQueries({ queryKey: ['project-financial-records', organizationId] });
   }
 
   async function refreshQuote() {
