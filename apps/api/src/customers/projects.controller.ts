@@ -5,8 +5,8 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TenantMemberGuard } from '../common/tenant-member.guard';
 import { DropshipPortalService } from './dropship-portal.service';
 
-const stages = ['Project created','Designs received','Sourcing in progress','Product proposal & pricing','Awaiting customer approval','Quotation & payment','Production & procurement','Quality control','Shipped','Completed'];
-const publicProduct = { id:true, name:true, specifications:true, designUrl:true, productImageUrl:true, quantity:true, sellingPrice:true, decision:true, revision:true, customerComment:true } as const;
+const stages = ["Project created","Designs received","Sourcing in progress","Products & pricing","Quotation ready","Awaiting payment","Production in progress","Quality control","Awaiting shipment","Shipped","Project completed"];
+const publicProduct = { id:true, name:true, specifications:true, designUrl:true, productImageUrl:true, quantity:true, sellingPrice:true, revision:true } as const;
 const publicProject = { id:true, name:true, description:true, currency:true, stage:true, products:{select:publicProduct,orderBy:{createdAt:'asc' as const}} } as const;
 
 function txt(value:unknown, max:number, required=false):string {
@@ -84,7 +84,7 @@ export class ProjectsController {
     await this.manager(org,req.user.sub); const b=bodyObject(input);
     if(typeof b.revision!=='number'||!Number.isInteger(b.revision)||b.revision<1) throw new BadRequestException('Invalid revision');
     if(typeof b.quantity!=='number'||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>100000000) throw new BadRequestException('Invalid quantity');
-    const result=await this.prisma.sourcingProjectProduct.updateMany({where:{id:productId,projectId:id,revision:b.revision,project:{customer:{organizationId:org,isActive:true},stage:{in:stages.slice(0,5)}}},data:{name:txt(b.name,200,true),specifications:txt(b.specifications,5000),quantity:b.quantity,sellingPrice:price(b.sellingPrice),purchasePrice:price(b.purchasePrice),supplierNotes:txt(b.supplierNotes,5000),designUrl:url(b.designUrl),productImageUrl:url(b.productImageUrl),revision:{increment:1},decision:'PENDING',customerComment:null}});
+    const result=await this.prisma.sourcingProjectProduct.updateMany({where:{id:productId,projectId:id,revision:b.revision,project:{customer:{organizationId:org,isActive:true}}},data:{name:txt(b.name,200,true),specifications:txt(b.specifications,5000),quantity:b.quantity,sellingPrice:price(b.sellingPrice),purchasePrice:price(b.purchasePrice),supplierNotes:txt(b.supplierNotes,5000),designUrl:url(b.designUrl),productImageUrl:url(b.productImageUrl),revision:{increment:1}}});
     if(result.count!==1) throw new ConflictException('Refresh the project or check its stage');
     return {ok:true};
   }
@@ -102,18 +102,5 @@ export class PortalProjectsController {
     const portal=await this.prisma.dropshipPortal.findFirst({where:{tokenHash,customer:{isActive:true}},select:{customerId:true}});
     if(!portal) throw new NotFoundException();
     return this.prisma.sourcingProject.findMany({where:{published:true,customerId:portal.customerId,customer:{isActive:true,dropshipPortal:{tokenHash}}},select:publicProject,orderBy:{createdAt:'desc'},take:200});
-  }
-  @Post('review')
-  @Header('Cache-Control','private, no-store')
-  @Header('X-Robots-Tag','noindex, nofollow')
-  @HttpCode(200)
-  async review(@Body() input:unknown) {
-    const b=bodyObject(input), tokenHash=await this.portals.resolveTokenHash(b.token);
-    const projectId=txt(b.projectId,128,true), productId=txt(b.productId,128,true), decision=txt(b.decision,40,true), customerComment=txt(b.comment,2000);
-    if(!['APPROVED','REJECTED','REVISION_REQUESTED'].includes(decision) || (decision==='REVISION_REQUESTED'&&!customerComment)) throw new BadRequestException('Invalid review');
-    if(typeof b.revision!=='number'||!Number.isInteger(b.revision)||b.revision<1) throw new BadRequestException('Invalid revision');
-    const result=await this.prisma.sourcingProjectProduct.updateMany({where:{id:productId,projectId,revision:b.revision,sellingPrice:{not:null},project:{published:true,stage:'Awaiting customer approval',customer:{isActive:true,dropshipPortal:{tokenHash}}}},data:{decision,customerComment}});
-    if(result.count!==1) throw new NotFoundException('Project or proposal is not available for review');
-    return {ok:true};
   }
 }
