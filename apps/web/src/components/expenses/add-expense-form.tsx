@@ -537,7 +537,7 @@ export function AddExpenseForm({
           {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
 
           <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-            <Button type="button" onClick={handleSave} disabled={submitting}>
+            <Button type="button" onClick={handleSave} disabled={submitting} loading={submitting}>
               {submitting ? 'Saving...' : 'Save expense'}
             </Button>
             <Button type="button" variant="outline" asChild>
