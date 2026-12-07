@@ -10,6 +10,7 @@ on:
       - 'apps/web/src/app/(dashboard)/projects/**'
       - 'apps/web/src/app/api/v1/partner-shipments/**'
       - 'packages/database/prisma/**'
+      - 'packages/shared/src/constants/**'
       - '.github/workflows/sourcing-projects.yml'
 permissions:
   contents: read
