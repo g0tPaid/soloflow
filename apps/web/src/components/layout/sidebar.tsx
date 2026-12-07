@@ -36,6 +36,8 @@ import { ModuleBackLink, MobileModuleBackBar } from '@/components/layout/module-
 import { GlobalSearch } from '@/components/layout/global-search';
 import { ConnectivityIndicator } from '@/components/offline/connectivity-indicator';
 import { useSession } from 'next-auth/react';
+import { useOrganizationId } from '@/hooks/use-organization';
+import { canManageProjects } from '@/lib/project-access';
 
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
@@ -86,6 +88,7 @@ function SidebarDesktop({ organizationName }: { organizationName?: string }) {
   const { theme, setTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
   const { data: session } = useSession();
+  const { organization } = useOrganizationId();
 
   async function handleSignOut() {
     await signOut({ redirect: false });
@@ -117,7 +120,7 @@ function SidebarDesktop({ organizationName }: { organizationName?: string }) {
       </div>
 
       <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
-        {sidebarModules.map((item) => {
+        {sidebarModules.filter((item) => item.key !== 'projects' || canManageProjects(organization?.role)).map((item) => {
           const Icon = iconMap[item.key] || LayoutDashboard;
           const isActive =
             item.href === DROPSHIPPER_INVOICE_PATH

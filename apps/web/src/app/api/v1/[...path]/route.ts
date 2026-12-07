@@ -3,7 +3,7 @@ import { getServerApiBaseUrl } from '@/lib/server-api-url';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 function getApiOrigin(): string | null {
   const base = getServerApiBaseUrl();
@@ -31,24 +31,27 @@ async function proxyRequest(request: NextRequest, path: string[]) {
   const organizationId = request.headers.get('x-organization-id');
   if (organizationId) headers.set('x-organization-id', organizationId);
 
-  const init: RequestInit = {
+  const init: RequestInit & { duplex?: 'half' } = {
     method: request.method,
     headers,
     cache: 'no-store',
   };
 
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
-    init.body = await request.arrayBuffer();
+  if (request.method !== 'GET' && request.method !== 'HEAD' && request.body) {
+    init.body = request.body;
+    init.duplex = 'half';
   }
 
   try {
     const upstream = await fetch(target, init);
-    const body = await upstream.arrayBuffer();
-    return new NextResponse(body, {
+    const responseHeaders = new Headers();
+    for (const name of ['content-type', 'content-length', 'content-disposition', 'cache-control', 'x-content-type-options']) {
+      const value = upstream.headers.get(name);
+      if (value) responseHeaders.set(name, value);
+    }
+    return new NextResponse(upstream.body, {
       status: upstream.status,
-      headers: {
-        'content-type': upstream.headers.get('content-type') ?? 'application/json',
-      },
+      headers: responseHeaders,
     });
   } catch {
     return NextResponse.json(

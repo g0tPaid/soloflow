@@ -89,6 +89,55 @@ interface FetchOptions extends RequestInit {
   organizationId?: string;
 }
 
+export async function apiUpload<T>(endpoint: string, file: File, options: FetchOptions = {}): Promise<T> {
+  const { token, organizationId, headers: customHeaders } = options;
+  const headers = new Headers(customHeaders);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (organizationId) headers.set('x-organization-id', organizationId);
+  const form = new FormData();
+  form.append('file', file, file.name);
+  let res: Response;
+  try {
+    res = await fetch(`${resolveApiBaseUrl()}${endpoint}`, {
+      method: 'POST',
+      headers,
+      body: form,
+      cache: 'no-store',
+    });
+  } catch (err) {
+    const cause = err instanceof Error ? err.message : undefined;
+    throw new Error(connectionHelpMessage(cause));
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ message: res.statusText }));
+    const message = Array.isArray(body.message) ? body.message.join(', ') : body.message || res.statusText;
+    if (res.status === 401) throw new Error('Session expired or not signed in. Please sign out and sign in again, then retry.');
+    throw new Error(message || `API error: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function apiFetchBlob(endpoint: string, options: FetchOptions = {}): Promise<Blob> {
+  const { token, organizationId, headers: customHeaders } = options;
+  const headers = new Headers(customHeaders);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (organizationId) headers.set('x-organization-id', organizationId);
+  let res: Response;
+  try {
+    res = await fetch(`${resolveApiBaseUrl()}${endpoint}`, { headers, cache: 'no-store' });
+  } catch (err) {
+    const cause = err instanceof Error ? err.message : undefined;
+    throw new Error(connectionHelpMessage(cause));
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ message: res.statusText }));
+    const message = Array.isArray(body.message) ? body.message.join(', ') : body.message || res.statusText;
+    if (res.status === 401) throw new Error('Session expired or not signed in. Please sign out and sign in again, then retry.');
+    throw new Error(message || `API error: ${res.status}`);
+  }
+  return res.blob();
+}
+
 export async function apiFetch<T>(endpoint: string, options: FetchOptions = {}): Promise<T> {
   const { token, organizationId, headers: customHeaders, ...rest } = options;
 

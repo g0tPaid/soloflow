@@ -8,6 +8,12 @@ on:
       - 'apps/api/src/customers/customers.tier.spec.ts'
       - 'apps/api/src/main.ts'
       - 'apps/api/src/customers/dropship-portal*'
+      - 'apps/api/src/customers/projects.controller.ts'
+      - 'apps/api/src/customers/projects.controller.spec.ts'
+      - 'apps/api/src/customers/project-admin.guard.ts'
+      - 'apps/api/src/customers/customers.module.ts'
+      - 'apps/api/src/storage/**'
+      - 'packages/database/prisma/**'
       - 'apps/api/src/invoices/**'
       - 'apps/web/src/components/invoices/telegram-notification-button.tsx'
       - 'apps/web/src/app/(dashboard)/invoices/**'
@@ -29,7 +35,7 @@ jobs:
       - run: pnpm --filter @flowbooks/database generate
       - run: pnpm --filter @flowbooks/database build
       - run: pnpm --filter @flowbooks/shared build
-      - run: pnpm --filter @flowbooks/api exec jest --runInBand customers.tier.spec.ts telegram-notifications.spec.ts invoices-default-status.spec.ts dropship-portal.service.spec.ts
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand customers.tier.spec.ts telegram-notifications.spec.ts invoices-default-status.spec.ts dropship-portal.service.spec.ts projects.controller.spec.ts
       - run: pnpm --filter @flowbooks/api lint
 
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit

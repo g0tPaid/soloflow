@@ -930,9 +930,24 @@ model SourcingProjectProduct {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   project         SourcingProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  images          SourcingProjectProductImage[]
 
   @@index([projectId, createdAt])
   @@map("sourcing_project_products")
+}
+
+model SourcingProjectProductImage {
+  id          String   @id @default(cuid())
+  productId   String
+  name        String
+  contentType String
+  sizeBytes   BigInt
+  storageKey  String   @unique
+  createdAt   DateTime @default(now())
+  product     SourcingProjectProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, createdAt])
+  @@map("sourcing_project_product_images")
 }
 
 model SourcingProjectImage {
