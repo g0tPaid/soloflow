@@ -372,6 +372,25 @@ describe('private partner shipment view', () => {
     expect(olderCustomerHtml).not.toContain('class="customer-wallet"');
   });
 
+  it('shows the reduced wallet balance, wallet transaction, and separate invoice payment sources', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      partner: 'Buyer', customerTier: 'SILVER', hasMore: false,
+      customerWallet: { balance: '2.00', currency: 'USD', welcomeGift: { amount: '5.00', currency: 'USD' },
+        history: [{ type: 'INVOICE_PAYMENT', amount: '3.00', currency: 'USD', description: 'Payment for invoice INV-SPLIT', createdAt: '2026-12-07T11:00:00.000Z' }] },
+      shipments: [{ number: 'INV-SPLIT', status: 'PARTIAL', currency: 'USD', total: '100', amountPaid: '25', subtotal: '100', shipping: '0', discount: '0', taxAmount: '0', items: [],
+        payments: [{ amount: '3.00', method: 'WALLET', paidAt: '2026-12-07' }, { amount: '22.00', method: 'BANK', paidAt: '2026-12-07' }] }],
+    })));
+    const html = await (await GET(new Request(path), params)).text();
+    expect(html).toContain('Wallet transaction history');
+    expect(html).toContain('Payment for invoice INV-SPLIT');
+    expect(html).toMatch(/−USD\s3\.00/);
+    expect(html).toMatch(/USD\s2\.00/);
+    expect(html).toContain('From wallet');
+    expect(html).toContain('Bank transfer');
+    expect(html).toMatch(/USD\s22\.00/);
+    expect(html).toMatch(/USD\s75\.00/);
+  });
+
   it('shows the Dropshipping Partner badge only for actual dropship customers, including without a customer number', async () => {
     for (const sourceCustomer of [undefined, { id: 'partner', number: null, prefix: null, sourcingEnabled: false }]) {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', sourceCustomer, hasMore: false, shipments: [] })));
