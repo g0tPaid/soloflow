@@ -28,4 +28,5 @@ jobs:
       - run: pnpm --filter @flowbooks/api lint
       - run: pnpm --filter @flowbooks/api exec jest --runInBand src/customers/customer-nda-pdf.spec.ts
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
+      - run: pnpm --filter @flowbooks/web exec vitest run button
       - run: node --check integrations/whatsapp-api/server.cjs
