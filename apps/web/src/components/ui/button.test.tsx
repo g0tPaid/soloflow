@@ -21,4 +21,13 @@ describe('Button', () => {
     expect(button).toHaveAttribute('aria-busy', 'true');
     expect(button.querySelector('svg')).toHaveClass('animate-spin');
   });
+
+  it('keeps a single child when rendering as a link', () => {
+    render(
+      <Button asChild variant="outline">
+        <a href="/quotes">Back to quotes</a>
+      </Button>,
+    );
+    expect(screen.getByRole('link', { name: 'Back to quotes' })).toHaveAttribute('href', '/quotes');
+  });
 });
