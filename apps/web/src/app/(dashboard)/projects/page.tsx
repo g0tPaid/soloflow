@@ -5,15 +5,16 @@ import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { apiFetch, type Customer, type PaginatedResult } from '@/lib/api';
-import { PROJECT_STAGES, type CustomerProject, type ProjectProduct } from '@/lib/customer-projects';
-import { CURRENCIES } from '@flowbooks/shared';
+import { PROJECT_STAGES, normalizeProjectStage, type CustomerProject, type ProjectProduct } from '@/lib/customer-projects';
+import { CURRENCIES, PROJECT_MILESTONES } from '@flowbooks/shared';
 import { compressImageFile } from '@/lib/compress-image';
 import { ProjectProgress } from '@/components/customer-projects';
 
 type AdminProduct = ProjectProduct & { purchasePrice?:string|null; supplierNotes?:string|null };
-type AdminProject = Omit<CustomerProject,'products'> & { customer:{id:string;name:string}; published:boolean; products:AdminProduct[] };
+type AdminProject = Omit<CustomerProject,'products'> & { customer:{id:string;name:string}; published:boolean; updatedAt:string; sampleQuoteId:string|null; sampleInvoiceId:string|null; samplePaymentId:string|null; products:AdminProduct[] };
+type FinancialRecords={quotes:{id:string;number:string;status:string;currency:string;total:string}[];invoices:{id:string;number:string;status:string;currency:string;total:string;amountPaid:string}[];payments:{id:string;amount:string;paidAt:string;method:string;invoiceNumber:string;currency:string}[]};
 const field='w-full rounded-lg border bg-background px-3 py-2 text-sm';
-type ReferenceImage={id:string;name:string;data:string};
+type ReferenceImage={id:string;name:string;category:string;notes:string;createdAt:string;data:string};
 type Requirement={key:number;name:string;specifications:string;quantity:string;sellingPrice:string;productImageUrl:string};
 const blankRequirement=(key:number):Requirement=>({key,name:'',specifications:'',quantity:'1',sellingPrice:'',productImageUrl:''});
 const money=(n:number,currency:string)=>new Intl.NumberFormat('en',{style:'currency',currency,maximumFractionDigits:4}).format(n);
@@ -32,11 +33,14 @@ export default function ProjectsPage() {
   const [requirements,setRequirements]=useState<Requirement[]>([]);
   const [nextKey,setNextKey]=useState(1);
   const [uploading,setUploading]=useState(false);
+  const [assetCategory,setAssetCategory]=useState('Other');
+  const [assetNotes,setAssetNotes]=useState('');
   const [editing,setEditing]=useState<AdminProduct|null>(null);
   const projects=useQuery({queryKey:['sourcing-projects',organizationId],queryFn:()=>apiFetch<AdminProject[]>('/projects',auth),enabled});
   const customers=useQuery({queryKey:['project-customers',organizationId],queryFn:()=>apiFetch<PaginatedResult<Customer>>('/customers?limit=100',auth),enabled});
   const current=projects.data?.find(p=>p.id===selected);
   const images=useQuery({queryKey:['project-images',organizationId,selected],queryFn:()=>apiFetch<ReferenceImage[]>('/projects/'+selected+'/images',auth),enabled:enabled&&!!selected});
+  const financialRecords=useQuery({queryKey:['project-financial-records',organizationId,selected],queryFn:()=>apiFetch<FinancialRecords>('/projects/'+selected+'/financial-records',auth),enabled:enabled&&!!selected});
   function addRequirement(){setRequirements(r=>[...r,blankRequirement(nextKey)]);setNextKey(k=>k+1);}
   function updateRequirement(key:number,field:Exclude<keyof Requirement,'key'>,value:string){setRequirements(r=>r.map(p=>p.key===key?{...p,[field]:value}:p));}
   async function uploadImages(e:ChangeEvent<HTMLInputElement>){
@@ -50,7 +54,7 @@ export default function ProjectsPage() {
         if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>15*1024*1024)throw new Error('Choose JPG, PNG or WebP images under 15 MB.');
         const data=await compressImageFile(file,{maxWidth:1600,maxHeight:1600,maxBytes:350000});
         if(data.length>500000)throw new Error('Image is too large after compression. Choose a smaller image.');
-        await apiFetch('/projects/'+id+'/images',{...auth,method:'POST',body:JSON.stringify({name:file.name,data})});
+        await apiFetch('/projects/'+id+'/images',{...auth,method:'POST',body:JSON.stringify({name:file.name,data,category:assetCategory,notes:assetNotes})});
       }
     }catch(e){setError(e instanceof Error?e.message:'Could not upload images');}
     finally{await images.refetch();setUploading(false);}
@@ -67,7 +71,7 @@ export default function ProjectsPage() {
     if(busy||!enabled)return;
     setBusy(true);setError('');
     try{
-      const result=await apiFetch<{id:string}>('/projects',{...auth,method:'POST',body:JSON.stringify({...data,products:requirements.map(({key,...p})=>({...p,quantity:Number(p.quantity)}))})});
+      const result=await apiFetch<{id:string}>('/projects',{...auth,method:'POST',body:JSON.stringify({...data,milestoneDates:{contactedDate:String(data.contactedDate??'')},products:requirements.map(({key,...p})=>({...p,quantity:Number(p.quantity)}))})});
       setRequirements([]);form.reset();setEditing(null);setSelected(result.id);await projects.refetch();
     }catch(e){setError(e instanceof Error?e.message:'Could not create project');}
     finally{setBusy(false);}
@@ -77,6 +81,21 @@ export default function ProjectsPage() {
     const body={...data,quantity:Number(data.quantity),...(editing?{revision:editing.revision}:{})};
     const ok=await save('/projects/'+current.id+'/products'+(editing?'/'+editing.id:''),editing?'PATCH':'POST',body);
     if(ok){setEditing(null);form.reset();}
+  }
+  async function saveTimeline(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();if(!current)return;
+    const data=Object.fromEntries(new FormData(e.currentTarget));
+    const milestoneDates=Object.fromEntries(PROJECT_MILESTONES.map(m=>[m.key,String(data[m.key]??'')]));
+    const details={
+      meetingTime:String(data.meetingTime??''),meetingLink:String(data.meetingLink??''),
+      productionExpectedFrom:String(data.productionExpectedFrom??''),productionExpectedTo:String(data.productionExpectedTo??''),
+      presentationMethod:String(data.presentationMethod??''),presentationNotes:String(data.presentationNotes??''),
+      courier:String(data.courier??''),trackingNumber:String(data.trackingNumber??''),trackingUrl:String(data.trackingUrl??''),
+    };
+    await save('/projects/'+current.id,'PATCH',{
+      milestoneDates,details,sampleQuoteId:String(data.sampleQuoteId??''),
+      sampleInvoiceId:String(data.sampleInvoiceId??''),samplePaymentId:String(data.samplePaymentId??''),
+    });
   }
   if(!enabled)return <p className="text-sm text-muted-foreground">Sign in as a workspace owner or admin to manage projects.</p>;
   return <div className="space-y-6">
@@ -88,6 +107,7 @@ export default function ProjectsPage() {
         <label className="text-sm">Customer<select className={field} name="customerId" required defaultValue=""><option value="" disabled>Select customer</option>{customers.data?.data.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
         <label className="text-sm">Project name<input className={field} name="name" required maxLength={200}/></label>
         <label className="text-sm">Currency<select className={field} name="currency" defaultValue="USD" required>{CURRENCIES.map(c=><option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
+        <label className="text-sm">Contact date<input type="date" className={field} name="contactedDate" defaultValue={new Date().toISOString().slice(0,10)} required/></label>
         <label className="text-sm">Requirements<textarea className={field} name="description" maxLength={5000}/></label>
       </div>
       <div className="space-y-3 rounded-lg border p-3">
@@ -116,15 +136,44 @@ export default function ProjectsPage() {
         <h2 className="text-xl font-semibold">{current.name}</h2>
         <ProjectProgress stage={current.stage}/>
         <div className="flex flex-wrap gap-2">
-          <select aria-label="Project stage" className={field} value={current.stage} disabled={busy} onChange={e=>void save('/projects/'+current.id,'PATCH',{stage:e.target.value})}>{PROJECT_STAGES.map(s=><option key={s}>{s}</option>)}</select>
+          <select aria-label="Project stage" className={field} value={normalizeProjectStage(current.stage)} disabled={busy} onChange={e=>void save('/projects/'+current.id,'PATCH',{stage:e.target.value})}>{PROJECT_STAGES.map(s=><option key={s}>{s}</option>)}</select>
           <button className={action} disabled={busy} onClick={()=>void save('/projects/'+current.id,'PATCH',{published:!current.published})}>{current.published?'Hide from customer':'Publish to customer'}</button>
         </div>
+        <form key={current.id+':timeline:'+current.updatedAt} onSubmit={saveTimeline} className="space-y-4 rounded-xl border p-4">
+          <div><h3 className="font-semibold">Project dates & milestones</h3><p className="text-xs text-muted-foreground">Record the date for each step. The active step is also dated automatically when you advance it.</p></div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {PROJECT_MILESTONES.map(m=><label className="text-sm" key={m.key}>{m.label}<input type="date" name={m.key} className={field} defaultValue={current.milestoneDates?.[m.key]??''}/></label>)}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm">Meeting time<input type="time" name="meetingTime" className={field} defaultValue={current.details?.meetingTime??''}/></label>
+            <label className="text-sm">Google Meet / meeting link<input type="url" name="meetingLink" className={field} placeholder="https://" defaultValue={current.details?.meetingLink??''}/></label>
+            <label className="text-sm">Estimated production start<input type="date" name="productionExpectedFrom" className={field} defaultValue={current.details?.productionExpectedFrom??''}/></label>
+            <label className="text-sm">Estimated production completion<input type="date" name="productionExpectedTo" className={field} defaultValue={current.details?.productionExpectedTo??''}/></label>
+            <label className="text-sm">Sample presentation method<select name="presentationMethod" className={field} defaultValue={current.details?.presentationMethod??''}><option value="">Not set</option><option>Photos</option><option>Video call</option><option>Photos and video call</option></select></label>
+            <label className="text-sm">Presentation notes<input name="presentationNotes" className={field} maxLength={2000} defaultValue={current.details?.presentationNotes??''}/></label>
+            <label className="text-sm">Courier<input name="courier" className={field} maxLength={100} defaultValue={current.details?.courier??''}/></label>
+            <label className="text-sm">Sample tracking number<input name="trackingNumber" className={field} maxLength={150} defaultValue={current.details?.trackingNumber??''}/></label>
+            <label className="text-sm sm:col-span-2">Sample tracking link<input type="url" name="trackingUrl" className={field} placeholder="https://" defaultValue={current.details?.trackingUrl??''}/></label>
+          </div>
+          <div className="space-y-3 rounded-lg bg-muted/50 p-3">
+            <div><h4 className="font-semibold">Link existing SoloFlow financial records</h4><p className="text-xs text-muted-foreground">Select records already created for this customer. This does not create another quote, invoice or payment.</p></div>
+            <label className="block text-sm">Sample quotation<select name="sampleQuoteId" className={field} defaultValue={current.sampleQuoteId??''}><option value="">Not linked</option>{financialRecords.data?.quotes.map(q=><option key={q.id} value={q.id}>{q.number} · {q.status} · {q.currency} {q.total}</option>)}</select></label>
+            <label className="block text-sm">Sample invoice<select name="sampleInvoiceId" className={field} defaultValue={current.sampleInvoiceId??''}><option value="">Not linked</option>{financialRecords.data?.invoices.map(i=><option key={i.id} value={i.id}>{i.number} · {i.status} · {i.currency} {i.total}</option>)}</select></label>
+            <label className="block text-sm">Receipt / payment<select name="samplePaymentId" className={field} defaultValue={current.samplePaymentId??''}><option value="">Not linked</option>{financialRecords.data?.payments.map(p=><option key={p.id} value={p.id}>{p.invoiceNumber} · {p.currency} {p.amount} · {new Date(p.paidAt).toLocaleDateString()} · {p.method}</option>)}</select></label>
+            {financialRecords.isError&&<p className="text-xs text-red-600">Could not load existing financial records. <button type="button" className="underline" onClick={()=>void financialRecords.refetch()}>Retry</button></p>}
+          </div>
+          <button className={action} disabled={busy}>Save project details</button>
+        </form>
         <label className="block text-sm">Project currency<select className={field} value={current.currency} disabled={busy} onChange={e=>{if(window.confirm('Change the currency label for this project? Existing prices will not be converted.'))void save('/projects/'+current.id,'PATCH',{currency:e.target.value});}}>{!CURRENCIES.some(c=>c.code===current.currency)&&<option>{current.currency}</option>}{CURRENCIES.map(c=><option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
         <div className="space-y-3 rounded-xl border border-dashed p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Customer image bucket ({images.data?.length??0}/25)</h3><label className="cursor-pointer rounded-lg border px-3 py-2 text-sm">{uploading?'Uploading…':'+ Upload images'}<input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={busy||uploading||!images.isSuccess} className="sr-only" onChange={uploadImages}/></label></div>
-          <p className="text-xs text-muted-foreground">Keep customer-supplied designs and reference photos together. Internal only.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Customer assets & image library ({images.data?.length??0}/25)</h3><label className="cursor-pointer rounded-lg border px-3 py-2 text-sm">{uploading?'Uploading…':'+ Upload customer assets'}<input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={busy||uploading||!images.isSuccess} className="sr-only" onChange={uploadImages}/></label></div>
+          <p className="text-xs text-muted-foreground">Store customer-provided logos, artwork, product references and sample photos here. Staff-only; images are not exposed publicly.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="text-sm">Asset category<select className={field} value={assetCategory} onChange={e=>setAssetCategory(e.target.value)}><option>Logo</option><option>Product reference</option><option>Artwork / design</option><option>Packaging</option><option>Sample photo</option><option>Other</option></select></label>
+            <label className="text-sm">Asset notes<input className={field} value={assetNotes} maxLength={1000} onChange={e=>setAssetNotes(e.target.value)} placeholder="e.g. Front logo supplied by customer"/></label>
+          </div>
           {images.isError&&<p className="text-sm text-red-600">Could not load images. <button onClick={()=>void images.refetch()}>Retry</button></p>}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{images.data?.map(img=><div key={img.id} className="overflow-hidden rounded-lg border"><a href={img.data} download={img.name}><img src={img.data} alt={img.name} className="aspect-square w-full object-contain bg-muted"/></a><p className="truncate px-2 text-xs">{img.name}</p><button className="px-2 py-1 text-xs text-red-600" disabled={uploading||busy} onClick={async()=>{if(window.confirm('Remove this reference image?')&&await save('/projects/'+current.id+'/images/'+img.id,'DELETE',{}))await images.refetch();}}>Remove</button></div>)}</div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{images.data?.map(img=><div key={img.id} className="overflow-hidden rounded-lg border"><a href={img.data} download={img.name}><img src={img.data} alt={img.name} className="aspect-square w-full object-contain bg-muted"/></a><div className="px-2 py-2"><p className="truncate text-xs font-medium">{img.name}</p><p className="text-xs text-muted-foreground">{img.category} · {new Date(img.createdAt).toLocaleDateString()}</p>{img.notes&&<p className="mt-1 text-xs text-muted-foreground">{img.notes}</p>}<button className="mt-1 text-xs text-red-600" disabled={uploading||busy} onClick={async()=>{if(window.confirm('Remove this customer asset?')&&await save('/projects/'+current.id+'/images/'+img.id,'DELETE',{}))await images.refetch();}}>Remove</button></div></div>)}</div>
         </div>
         <div className="flex items-center justify-between"><h3 className="font-semibold">Products</h3><button className={action} onClick={()=>{setEditing(null);document.getElementById('project-product-form')?.scrollIntoView({behavior:'smooth'});}}>+ Add product</button></div>
         {current.products.map(p=><div key={p.id} className="rounded-lg border p-3 text-sm">
