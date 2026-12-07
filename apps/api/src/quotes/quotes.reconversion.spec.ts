@@ -144,7 +144,7 @@ describe('creating private sample quotations for projects', () => {
   let quoteCreate: jest.Mock;
   let service: QuotesService;
   beforeEach(() => {
-    quoteCreate=jest.fn(async (args:{data:Record<string,unknown>})=>({...createdQuote,...args.data}));
+    quoteCreate=jest.fn(async (args:{data:Record<string,unknown>})=>({...createdQuote,...args.data,items:[]}));
     const tx={
       quote:{create:quoteCreate},
       organizationSettings:{upsert:jest.fn()},
