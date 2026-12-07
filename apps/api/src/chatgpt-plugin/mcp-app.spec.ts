@@ -33,6 +33,25 @@ describe('Sourcing Center MCP HTTP transport', () => {
     expect(response.headers.get('content-type')).toContain('text/plain');
     expect(await response.text()).toBe(config.domainChallengeToken);
   });
+  it('accepts OpenAI authorization requests that omit the optional resource parameter', async () => {
+    begin.mockResolvedValue({id:'test-flow',browser:'test-cookie'});
+    const pair = config.additionalClient;
+    const query = new URLSearchParams({client_id:pair.clientId,redirect_uri:pair.redirectUri,
+      response_type:'code',code_challenge_method:'S256',code_challenge:'x'.repeat(43),scope:'orders:read',state:'state'});
+    const response = await fetch(base+'/authorize?'+query);
+    expect(response.status).toBe(200);
+    expect(validateClient).toHaveBeenCalledWith(pair.clientId,pair.redirectUri);
+    expect(begin).toHaveBeenCalledWith(expect.objectContaining({...pair,resource:config.resource}));
+  });
+  it('binds token requests that omit resource to this server’s single protected resource', async () => {
+    exchange.mockResolvedValue({access_token:'a'.repeat(43),refresh_token:'r'.repeat(43),token_type:'Bearer',expires_in:900,scope:'orders:read'});
+    const response = await fetch(base+'/token',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({grant_type:'authorization_code',client_id:config.additionalClient.clientId,
+        redirect_uri:config.additionalClient.redirectUri,code:'c'.repeat(43),code_verifier:'v'.repeat(43)})});
+    expect(response.status).toBe(200);
+    expect(exchange).toHaveBeenCalledWith(expect.objectContaining({clientId:config.additionalClient.clientId,
+      redirectUri:config.additionalClient.redirectUri,resource:config.resource}));
+  });
   it('accepts the explicitly configured review callback with its matching client', async () => {
     begin.mockResolvedValue({id:'test-flow',browser:'test-cookie'});
     const pair = config.additionalClient;

@@ -94,7 +94,10 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
   app.get('/authorize',wrap(async (req,res) => {
     await deps.browser.limit('authorize-global','all',300,60);
     const input: AuthorizationRequest = { clientId: text(req.query.client_id), redirectUri: text(req.query.redirect_uri),
-      resource: text(req.query.resource), challenge: text(req.query.code_challenge), state: text(req.query.state) };
+      // This MCP server exposes one protected resource. OpenAI's current connector
+      // authorization request omits RFC 8707's optional resource parameter, so bind
+      // an omitted value to this server while still rejecting an explicit mismatch.
+      resource: text(req.query.resource) || config.resource, challenge: text(req.query.code_challenge), state: text(req.query.state) };
     if (!approvedClient(config, input.clientId, input.redirectUri) || input.resource !== config.resource ||
       text(req.query.response_type) !== 'code' || text(req.query.code_challenge_method) !== 'S256' ||
       text(req.query.scope) !== scope || !/^[A-Za-z0-9_-]{43}$/.test(input.challenge) || !input.state || input.state.length > 2048) throw Error();
@@ -132,7 +135,8 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
   app.post('/token',async (req,res) => {
     try {
       await deps.browser.limit('token-global','all',300,60);
-      const b = req.body ?? {}, clientId = text(b.client_id), resource = text(b.resource);
+      // This server exposes one resource; default an omitted token resource to it.
+      const b = req.body ?? {}, clientId = text(b.client_id), resource = text(b.resource) || config.resource;
       if (!approvedClient(config, clientId) || resource !== config.resource || req.get('authorization') || b.client_secret || b.client_assertion) {
         res.status(400).json({error:'invalid_client'}); return;
       }
