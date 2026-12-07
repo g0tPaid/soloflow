@@ -1,7 +1,7 @@
 import { renderCustomerProjects } from '@/lib/customer-projects-html';
 import type { CustomerProject } from '@/lib/customer-projects';
 import { createHash, randomBytes } from 'node:crypto';
-import { shipmentProgress, shipmentProgressLabel, fulfillmentRank, isCustomerTier, CUSTOMER_TIER_LABELS } from '@flowbooks/shared';
+import { shipmentProgress, shipmentProgressLabel, fulfillmentRank, isCustomerTier, CUSTOMER_TIER_LABELS, paymentMethodLabel } from '@flowbooks/shared';
 import { getServerApiBaseUrl } from '@/lib/server-api-url';
 import { resolveCountry } from '@/lib/countries';
 import { stageArtData } from './stage-art-data';
@@ -58,6 +58,7 @@ type Shipment = {
   discount: string;
   total: string;
   amountPaid?: string;
+  payments?: { amount: string; method: string; paidAt: string }[];
   items: Item[];
   qcPhotos?: { id: string }[];
   packagePhoto?: { id: string } | null;
@@ -209,11 +210,9 @@ function tierBadge(value: unknown) {
   return '<div class="customer-tier-line"><span class="customer-tier tier-'+tier.toLowerCase()+'"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 20 6v7c0 4-4 7-8 8.5C8 20 4 17 4 13V6l8-3.5Z" fill="currentColor" opacity=".17" stroke="currentColor" stroke-width="1.6"/><path d="m12 6.5 1.6 3.2 3.5.5-2.5 2.5.6 3.5-3.2-1.7-3.2 1.7.6-3.5-2.5-2.5 3.5-.5Z" fill="currentColor"/></svg>'+CUSTOMER_TIER_LABELS[tier]+' Customer</span></div>';
 }
 
-function customerWalletCard(wallet?: {
-  balance: string;
-  currency: string;
-  welcomeGift?: { amount: string; currency: string; description?: string; createdAt?: string } | null;
-} | null) {
+type PortalWallet = { balance: string; currency: string; welcomeGift?: { amount: string; currency: string; description?: string; createdAt?: string } | null; history?: { type: string; amount: string; currency: string; description: string; createdAt: string }[] };
+
+function customerWalletCard(wallet?: PortalWallet | null) {
   if (!wallet || typeof wallet.balance !== 'string' || typeof wallet.currency !== 'string') return '';
   const amount = money(wallet.balance, wallet.currency);
   if (amount === '—') return '';
@@ -221,7 +220,9 @@ function customerWalletCard(wallet?: {
     ? '<div class="customer-wallet-gift"><span>Welcome Gift</span><strong>+' + escapeHtml(money(wallet.welcomeGift.amount, wallet.welcomeGift.currency)) + '</strong></div>'
     : '';
   const giftBadge = gift ? '<span class="customer-wallet-badge">Welcome Gift</span>' : '';
-  return '<section class="customer-wallet" aria-label="My Wallet"><div class="customer-wallet-header"><div class="customer-wallet-title"><span class="customer-wallet-icon" aria-hidden="true">◈</span><strong>My Wallet</strong></div>' + giftBadge + '</div><div class="customer-wallet-amount"><span>Available balance</span><strong>' + escapeHtml(amount) + '</strong></div>' + gift + '<p class="customer-wallet-note">Use your wallet balance when paying your Sourcing Center invoices.</p></section>';
+  const rows = (wallet.history ?? []).filter(row => row.type === 'INVOICE_PAYMENT' || row.type === 'INVOICE_REFUND').map(row => '<div class="customer-wallet-gift"><span>' + escapeHtml(row.description) + '<small style="display:block;font-size:10px">' + escapeHtml(row.createdAt.slice(0,10)) + '</small></span><strong style="color:' + (row.type === 'INVOICE_PAYMENT' ? '#b42333' : '#198754') + '">' + (row.type === 'INVOICE_PAYMENT' ? '−' : '+') + escapeHtml(money(row.amount,row.currency)) + '</strong></div>').join('');
+  const history = rows ? '<details class="wallet-details"><summary>Wallet transaction history</summary>' + rows + '</details>' : '';
+  return '<section class="customer-wallet" aria-label="My Wallet"><div class="customer-wallet-header"><div class="customer-wallet-title"><span class="customer-wallet-icon" aria-hidden="true">◈</span><strong>My Wallet</strong></div>' + giftBadge + '</div><div class="customer-wallet-amount"><span>Available balance</span><strong>' + escapeHtml(amount) + '</strong></div>' + gift + history + '<p class="customer-wallet-note">Use your wallet balance when paying your Sourcing Center invoices.</p></section>';
 }
 
 function vipArrival() {
@@ -365,6 +366,7 @@ function shipmentCard(shipment: Shipment, photos: string[], _imagesDeferred = fa
   const balance = invoiceBalance(shipment);
   const currency = shipment.currency;
   const price = (amount: string) => money(amount, currency);
+  const paymentBreakdown = (shipment.payments ?? []).map(payment => detail(paymentMethodLabel(payment.method), price(payment.amount))).join('');
   const productImages = shipment.items.map(item => imageUrl(item.imageUrl));
   const products = shipment.items.map((item, i) => {
     const image = productImages[i];
@@ -412,7 +414,7 @@ function shipmentCard(shipment: Shipment, photos: string[], _imagesDeferred = fa
     '<dl class="totals">' + detail('Products', price(shipment.subtotal)) + detail('Shipping', price(shipment.shipping)) +
     (Number(shipment.discount) > 0 ? detail('Discount', price(shipment.discount)) : '') +
     (Number(shipment.taxAmount) > 0 ? detail('Tax', price(shipment.taxAmount)) : '') +
-    detail('Total', price(shipment.total)) + (balance ? detail('Amount paid', price(shipment.amountPaid!)) + detail('Outstanding', price((balance.cents/100).toFixed(2))) : '') + '</dl></details>' +
+    detail('Total', price(shipment.total)) + (balance ? detail('Amount paid', price(shipment.amountPaid!)) + paymentBreakdown + detail('Outstanding', price((balance.cents/100).toFixed(2))) : '') + '</dl></details>' +
     (invoiceDownloadEligible(shipment) ? '<div class="wallet-receipt">' +
       (paymentReceiptEligible(shipment) ? '<a class="wallet-receipt-button" href="?receipt=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download receipt</span><small>PDF</small></a>' : '') +
       '<a class="wallet-receipt-button wallet-invoice-button" href="?invoice=' + escapeHtml(encodeURIComponent(shipment.number)) + '"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h4M10 12h5m-5 4h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Download invoice</span><small>PDF</small></a>' + portalPaymentButtons(shipment, paymentsEnabled) + '</div>' : '') +
@@ -880,7 +882,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     } catch { return new Response(null, { status: 503, headers: photoHeaders }); }
   }
   try {
-    type PortalData = { partner: string; portalAnnouncement?: string; portalAnnouncementSpeed?: number; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; customerWallet?: { balance: string; currency: string; welcomeGift?: { amount: string; currency: string; description?: string; createdAt?: string } | null } | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
+    type PortalData = { partner: string; portalAnnouncement?: string; portalAnnouncementSpeed?: number; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; customerWallet?: PortalWallet | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
     const projectsPromise: Promise<CustomerProject[]> = process.env.SOURCING_PROJECTS_ENABLED === 'true'
       ? fetch(getServerApiBaseUrl() + '/dropship-portal/projects', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500)})
         .then(async r=>r.ok?await r.json() as CustomerProject[]:[]).catch(()=>[])

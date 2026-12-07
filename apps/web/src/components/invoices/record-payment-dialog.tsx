@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import {
   PAYMENT_METHODS,
@@ -9,7 +9,7 @@ import {
   invoiceBalanceDue,
   type PaymentMethod,
 } from '@flowbooks/shared';
-import { api, type Invoice, type InvoicePayment } from '@/lib/api';
+import { api, type Invoice, type InvoicePayment, type CustomerWalletBalance } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -48,24 +48,40 @@ export function RecordPaymentDialog({
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [wallet, setWallet] = useState<CustomerWalletBalance | null>(null);
+  const [walletAmount, setWalletAmount] = useState('0');
+  const requestId = useRef<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setWallet(null);
+    setWalletAmount('0');
+    if (!editingPayment && invoice.customerId && session?.accessToken) {
+      void api.customers.getWallet(session.accessToken, organizationId, invoice.customerId).then(value => { if (active) setWallet(value); }).catch(() => { /* Wallet access is admin-only; external payments still work. */ });
+    }
+    return () => { active = false; };
+  }, [editingPayment, invoice.customerId, organizationId, session?.accessToken]);
 
   useEffect(() => {
     setAmount(String(editingPayment?.amount ?? remaining));
     setPaidAt(editingPayment?.paidAt.slice(0,10) ?? todayInput());
-    setMethod(editingPayment?.method ?? 'CASH');
+    setMethod(editingPayment?.method && editingPayment.method !== 'WALLET' ? editingPayment.method : 'CASH');
     setNote(editingPayment?.note ?? '');
     setError('');
   }, [invoice.id, remaining, editingPayment]);
 
   const parsedAmount = Number(amount);
+  const parsedWallet = Number(walletAmount || 0);
+  const walletUsable = !editingPayment && wallet?.currency === invoice.currency && Number(wallet.balance) > 0;
+  const externalAmount = Math.max(0, Math.round((parsedAmount - parsedWallet) * 100) / 100);
   const canSubmit = useMemo(
-    () => Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= remaining + 0.01,
-    [parsedAmount, remaining],
+    () => Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= remaining + 0.005 && Number.isFinite(parsedWallet) && parsedWallet >= 0 && parsedWallet <= parsedAmount && (parsedWallet === 0 || (walletUsable && parsedWallet <= Number(wallet?.balance))),
+    [parsedAmount, remaining, parsedWallet, walletUsable, wallet?.balance],
   );
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!session?.accessToken || submitting) return;
+    if (!session?.accessToken || submitting || !canSubmit) return;
+    if (editingPayment?.method === 'WALLET') { setError('Remove the original wallet payment to refund it, then record the corrected payment.'); return; }
     const parsed = createPaymentSchema.safeParse({
       amount: parsedAmount,
       paidAt,
@@ -93,6 +109,7 @@ export function RecordPaymentDialog({
         invoice.id,
         {
           amount: parsed.data.amount,
+          ...(parsedWallet > 0 ? { walletAmount: parsedWallet, walletRequestId: (requestId.current ??= crypto.randomUUID()) } : {}),
           paidAt: parsed.data.paidAt,
           method: parsed.data.method,
           note: parsed.data.note,
@@ -149,7 +166,7 @@ export function RecordPaymentDialog({
 
           <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
             <div className="space-y-1.5">
-              <Label htmlFor="payment-amount">Amount received</Label>
+              <Label htmlFor="payment-amount">Total payment to record</Label>
               <Input
                 id="payment-amount"
                 type="number"
@@ -162,6 +179,18 @@ export function RecordPaymentDialog({
                 required
               />
             </div>
+            {!editingPayment && wallet && (
+              <div className="space-y-2 rounded-xl border bg-muted/30 p-3 text-sm">
+                <div className="flex justify-between gap-2"><span>Available wallet balance</span><strong>{formatCurrency(Number(wallet.balance), wallet.currency)}</strong></div>
+                {walletUsable ? <>
+                  <Label htmlFor="payment-wallet">From wallet</Label>
+                  <div className="flex gap-2"><Input id="payment-wallet" type="number" inputMode="decimal" min={0} max={Math.min(Number(wallet.balance), parsedAmount || 0)} step="0.01" value={walletAmount} onChange={event => setWalletAmount(event.target.value)} />
+                    <Button type="button" variant="outline" onClick={() => setWalletAmount(String(Math.max(0, Math.min(Number(wallet.balance), parsedAmount || 0))))}>Use max</Button></div>
+                  <div className="flex justify-between"><span>Remaining external payment</span><strong>{formatCurrency(externalAmount, invoice.currency)}</strong></div>
+                  <div className="flex justify-between text-xs text-muted-foreground"><span>Wallet after payment</span><span>{formatCurrency(Math.max(0, Number(wallet.balance) - parsedWallet), wallet.currency)}</span></div>
+                </> : wallet.currency !== invoice.currency ? <p className="text-xs text-muted-foreground">Wallet and invoice must use the same currency. No automatic currency conversion.</p> : null}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="payment-date">Date</Label>
@@ -173,11 +202,12 @@ export function RecordPaymentDialog({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="payment-method">Method</Label>
+                <Label htmlFor="payment-method">External payment method</Label>
                 <select
                   id="payment-method"
                   className={selectClassName}
                   value={method}
+                  disabled={parsedWallet > 0 && externalAmount === 0}
                   onChange={(event) => setMethod(event.target.value as PaymentMethod)}
                 >
                   {PAYMENT_METHODS.map((option) => (

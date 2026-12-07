@@ -484,7 +484,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                           </p>
                         </div>
                         {!removed && invoice.status !== 'VOID' ? (
-                          <div className="flex flex-wrap items-center gap-1">{invoice.status!=='CANCELLED'&&<Button type="button" size="sm" variant="outline" disabled={!!voidingPaymentId} onClick={()=>setEditingPayment(payment)}><Pencil className="h-3 w-3"/>Edit payment</Button>}
+                          <div className="flex flex-wrap items-center gap-1">{invoice.status!=='CANCELLED'&&payment.method!=='WALLET'&&<Button type="button" size="sm" variant="outline" disabled={!!voidingPaymentId} onClick={()=>setEditingPayment(payment)}><Pencil className="h-3 w-3"/>Edit payment</Button>}
                           <Button
                             type="button"
                             size="sm"
@@ -492,7 +492,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                             disabled={voidingPaymentId === payment.id}
                             onClick={() => {
                               const confirmed = window.confirm(
-                                `Remove this ${formatCurrency(Number(payment.amount), invoice.currency)} payment? The balance is recalculated. The other payments stay, and this one remains on the invoice as removed.`,
+                                `Remove this ${formatCurrency(Number(payment.amount), invoice.currency)} payment? ${payment.method === 'WALLET' ? 'The amount is returned to the customer wallet. ' : ''}The balance is recalculated. The other payments stay, and this one remains on the invoice as removed.`,
                               );
                               if (!confirmed || !session?.accessToken || !organizationId) return;
                               setVoidingPaymentId(payment.id);

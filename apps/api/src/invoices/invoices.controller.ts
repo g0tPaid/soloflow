@@ -108,8 +108,8 @@ export class InvoicesController {
 
   @Post(':id/mark-unpaid')
   @ApiOperation({ summary: 'Correct mistaken invoice payments without deleting payment history' })
-  markAsUnpaid(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Body('expectedPaid') expectedPaid: unknown) {
-    return this.invoicesService.markAsUnpaid(orgId, id, expectedPaid);
+  markAsUnpaid(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Body('expectedPaid') expectedPaid: unknown, @Req() req: { user: { sub: string } }) {
+    return this.invoicesService.markAsUnpaid(orgId, id, expectedPaid, req.user.sub);
   }
 
   @Post(':id/mark-sent')
@@ -148,8 +148,9 @@ export class InvoicesController {
     @Headers(TENANT_HEADER) orgId: string,
     @Param('id') id: string,
     @Param('paymentId') paymentId: string,
+    @Req() req: { user: { sub: string } },
   ) {
-    return this.invoicesService.voidPayment(orgId, id, paymentId);
+    return this.invoicesService.voidPayment(orgId, id, paymentId, req.user.sub);
   }
 
   @Post(':id/payments')
@@ -158,8 +159,9 @@ export class InvoicesController {
     @Headers(TENANT_HEADER) orgId: string,
     @Param('id') id: string,
     @Body() dto: CreatePaymentDto,
+    @Req() req: { user: { sub: string } },
   ) {
-    return this.invoicesService.recordPayment(orgId, id, dto);
+    return this.invoicesService.recordPayment(orgId, id, dto, req.user.sub);
   }
 
   @Patch(':id')

@@ -355,7 +355,7 @@ export interface InvoiceItem {
   product?: Product | null;
 }
 
-export type PaymentMethod = 'CASH' | 'BANK' | 'CARD' | 'MOBILE' | 'OTHER';
+export type PaymentMethod = 'CASH' | 'BANK' | 'CARD' | 'MOBILE' | 'OTHER' | 'WALLET';
 
 export interface InvoicePayment {
   id: string;
@@ -1262,8 +1262,10 @@ export const api = {
       id: string,
       data: {
         amount: number;
+        walletAmount?: number;
+        walletRequestId?: string;
         paidAt?: string | null;
-        method?: PaymentMethod;
+        method?: Exclude<PaymentMethod, 'WALLET'>;
         note?: string | null;
       },
     ) =>
@@ -1271,6 +1273,8 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({
           amount: data.amount,
+          walletAmount: data.walletAmount,
+          walletRequestId: data.walletRequestId,
           paidAt: data.paidAt || undefined,
           method: data.method,
           note: data.note || undefined,

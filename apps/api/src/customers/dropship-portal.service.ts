@@ -398,6 +398,7 @@ export class DropshipPortalService {
         endRecipientAddress: true, shipmentContact: true, shipmentCarrier: true, currency: true, subtotal: true,
         shipping: true, shipmentWeightKg: true, taxAmount: true, discount: true, total: true, amountPaid: true, shippingToCountry: true,
         shippingMethod: true, fulfillmentStatus: true, internationalTrackingNumber: true, localTrackingNumber: true,
+        payments: { where: { voidedAt: null }, orderBy: { paidAt: 'asc' }, select: { amount: true, method: true, paidAt: true } },
         qcApprovalState: true, qcApprovalRevision: true, qcApprovalReason: true, qcApprovalDecidedAt: true,
         qcPhotos: { select: { id: true }, orderBy: { position: 'asc' } },
         packagePhoto: { select: { id: true } },
@@ -439,10 +440,9 @@ export class DropshipPortalService {
           balance: true,
           currency: true,
           transactions: {
-            where: { type: 'WELCOME_GIFT' },
+            where: { type: { in: ['WELCOME_GIFT', 'INVOICE_PAYMENT', 'INVOICE_REFUND'] } },
             orderBy: { createdAt: 'asc' },
-            take: 1,
-            select: { amount: true, currency: true, description: true, createdAt: true },
+            select: { type: true, amount: true, currency: true, description: true, createdAt: true },
           },
         },
       }),
@@ -451,6 +451,7 @@ export class DropshipPortalService {
     const portalAnnouncement = branding && typeof branding === 'object' && !Array.isArray(branding) && branding.portalAnnouncementEnabled === true && typeof branding.portalAnnouncement === 'string' ? branding.portalAnnouncement.trim().slice(0, 500) : '';
     const rawAnnouncementSpeed = branding && typeof branding === 'object' && !Array.isArray(branding) ? branding.portalAnnouncementSpeed : undefined;
     const portalAnnouncementSpeed = typeof rawAnnouncementSpeed === 'number' && Number.isInteger(rawAnnouncementSpeed) && rawAnnouncementSpeed >= 1 && rawAnnouncementSpeed <= 10 ? rawAnnouncementSpeed : 5;
+    const welcomeGift = customerWallet?.transactions.find(t => t.type === 'WELCOME_GIFT');
     const sourcingEnabled = Boolean(anchor);
     const stockByProduct = new Map(stock.map((row) => [row.id, row]));
     return {
@@ -462,12 +463,12 @@ export class DropshipPortalService {
       ...(customerWallet ? { customerWallet: {
         balance: customerWallet.balance.toFixed(2),
         currency: customerWallet.currency,
-        welcomeGift: customerWallet.transactions[0] ? {
-          amount: customerWallet.transactions[0].amount.toFixed(2),
-          currency: customerWallet.transactions[0].currency,
-          description: customerWallet.transactions[0].description,
-          createdAt: customerWallet.transactions[0].createdAt.toISOString(),
+        welcomeGift: welcomeGift ? {
+          amount: welcomeGift.amount.toFixed(2), currency: welcomeGift.currency, description: welcomeGift.description, createdAt: welcomeGift.createdAt.toISOString(),
         } : null,
+        history: customerWallet.transactions.filter(t => t.type === 'INVOICE_PAYMENT' || t.type === 'INVOICE_REFUND').slice(-50).reverse().map(t => ({
+          type: t.type, amount: t.amount.toFixed(2), currency: t.currency, description: t.description, createdAt: t.createdAt.toISOString(),
+        })),
       } } : {}),
       customerCountry: customer.address && typeof customer.address === 'object' && !Array.isArray(customer.address) && typeof customer.address.country === 'string' ? customer.address.country.trim() || null : null,
       sourceCustomer: customer.isDropshipper ? { id: customer.id, number: customer.dropshipperNumber, prefix: customer.dropshipperPrefix, sourcingEnabled } : undefined,

@@ -1,6 +1,6 @@
 import { notifyTelegramInvoice, telegramInvoiceStatus, sendTelegramInvoiceManually } from '../telegram-notifications';
 import { randomUUID } from 'node:crypto';
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -266,8 +266,8 @@ export class InvoicesService {
 
 
 
-  /** Explicit correction: preserve payment rows and audit the change, never refund funds. */
-  async markAsUnpaid(organizationId: string, id: string, expectedPaid: unknown) {
+  /** Explicit correction: preserve payment rows and return internal wallet credits; no external refund is initiated. */
+  async markAsUnpaid(organizationId: string, id: string, expectedPaid: unknown, userId?: string) {
     if (typeof expectedPaid !== 'number' || !Number.isFinite(expectedPaid) || expectedPaid < 0) {
       throw new BadRequestException('Confirm the current paid amount before marking unpaid.');
     }
@@ -288,6 +288,11 @@ export class InvoicesService {
         return { invoice, previousStatus: invoice.status };
       }
       const active = invoice.payments.filter(payment => !payment.voidedAt);
+      const walletPayments = active.filter(payment => payment.method === PaymentMethod.WALLET);
+      if (walletPayments.length) {
+        await this.requireWalletPaymentAdmin(tx, organizationId, userId);
+        for (const payment of walletPayments) await this.refundWalletPayment(tx, invoice, payment);
+      }
       const corrected = await tx.invoice.update({
         where: { id },
         data: { amountPaid: 0, status: InvoiceStatus.SENT },
@@ -706,6 +711,9 @@ export class InvoicesService {
     const markingPaid =
       dto.status === InvoiceStatus.PAID && existing.status !== InvoiceStatus.PAID;
     const livePayments = (existing.payments ?? []).filter((payment) => !payment.voidedAt);
+    if (livePayments.some(payment => payment.method === PaymentMethod.WALLET) && ((dto.currency && dto.currency.trim().toUpperCase() !== existing.currency) || dto.status === InvoiceStatus.VOID)) {
+      throw new BadRequestException('Remove wallet payments before changing invoice currency or voiding this invoice.');
+    }
     const statusFightsLedger =
       Boolean(dto.status) &&
       dto.status !== existing.status &&
@@ -1032,7 +1040,8 @@ export class InvoicesService {
     return updated;
   }
 
-  async recordPayment(organizationId: string, id: string, dto: CreatePaymentDto) {
+  async recordPayment(organizationId: string, id: string, dto: CreatePaymentDto, userId?: string) {
+    if (dto.walletAmount !== undefined) return this.recordWalletPayment(organizationId, id, dto, userId);
     const invoice = await this.findOne(organizationId, id);
     if (invoice.status === InvoiceStatus.VOID || invoice.status === InvoiceStatus.CANCELLED) {
       throw new BadRequestException('Cannot record a payment on a void or cancelled invoice');
@@ -1060,6 +1069,9 @@ export class InvoicesService {
     const previousStatus = invoice.status;
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Do not overwrite a payment saved since the invoice was read.
+      const reserved = await tx.invoice.updateMany({ where: { id, organizationId, amountPaid: invoice.amountPaid, total: invoice.total, status: previousStatus, currency: invoice.currency }, data: { amountPaid: nextPaid, status: nextStatus } });
+      if (reserved.count !== 1) throw new BadRequestException('Invoice payments changed. Refresh and try again.');
       await tx.payment.create({
         data: {
           organizationId,
@@ -1087,6 +1099,94 @@ export class InvoicesService {
 
     if(updated.status===InvoiceStatus.PAID&&invoice.status!==InvoiceStatus.PAID) await notifyTelegramInvoice(this.prisma,organizationId,id,'paid');
     return updated;
+  }
+
+  private async requireWalletPaymentAdmin(tx: Prisma.TransactionClient, organizationId: string, userId?: string) {
+    if (!userId) throw new ForbiddenException('Only organization owners and admins can use customer wallet funds.');
+    const member = await tx.organizationMember.findUnique({
+      where: { organizationId_userId: { organizationId, userId } },
+      select: { role: true, user: { select: { suspendedAt: true } } },
+    });
+    if (!member || member.user.suspendedAt || !['OWNER', 'ADMIN'].includes(member.role)) {
+      throw new ForbiddenException('Only organization owners and admins can use customer wallet funds.');
+    }
+  }
+
+  private async recordWalletPayment(organizationId: string, id: string, dto: CreatePaymentDto, userId?: string) {
+    const amount = toMoneyNumber(dto.amount);
+    const walletAmount = toMoneyNumber(dto.walletAmount);
+    const requestId = dto.walletRequestId;
+    if (!Number.isFinite(dto.walletAmount) || walletAmount <= 0 || walletAmount > amount ||
+        !requestId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
+      throw new BadRequestException('Enter a positive wallet amount no greater than the total payment.');
+    }
+    const external = toMoneyNumber(amount - walletAmount);
+    const result = await this.prisma.$transaction(async tx => {
+      await this.requireWalletPaymentAdmin(tx, organizationId, userId);
+      const invoice = await tx.invoice.findFirst({ where: { id, organizationId, vendorId: null, customerId: { not: null } }, include: invoiceDetailInclude });
+      if (!invoice || !invoice.customerId) throw new NotFoundException('Customer invoice not found');
+      const customerId = invoice.customerId;
+      // Coordinate with manual wallet balance changes in CustomersService.
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "customers" WHERE "id" = ${customerId} AND "organizationId" = ${organizationId} FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException('Customer not found');
+      const key = 'invoice-payment:' + id + ':' + requestId;
+      // A retry after a lost response must not create another wallet debit or external payment.
+      const prior = await tx.customerWalletTransaction.findUnique({ where: { customerId_idempotencyKey: { customerId, idempotencyKey: key } } });
+      if (prior) return { invoice, previousStatus: invoice.status, replay: true };
+      if (invoice.status === InvoiceStatus.VOID || invoice.status === InvoiceStatus.CANCELLED || invoice.status === InvoiceStatus.DRAFT) {
+        throw new BadRequestException('Issue the invoice before using wallet funds; cancelled or void invoices cannot receive payments.');
+      }
+      const paid = this.ledgerPaid(invoice);
+      const due = invoiceBalanceDue({ total: invoice.total, amountPaid: paid });
+      if (amount <= 0 || amount > due + 0.005) throw new BadRequestException('Payment exceeds the current invoice balance.');
+      const nextPaid = toMoneyNumber(paid + amount);
+      const nextStatus = statusAfterPayment(toMoneyNumber(invoice.total), nextPaid);
+      const reserved = await tx.invoice.updateMany({
+        where: { id, organizationId, customerId, currency: invoice.currency, status: invoice.status, total: invoice.total, amountPaid: invoice.amountPaid },
+        data: { amountPaid: nextPaid, status: nextStatus },
+      });
+      if (reserved.count !== 1) throw new BadRequestException('Invoice payments changed. Refresh and try again.');
+      // The guarded decrement is atomic even if another invoice uses the same wallet.
+      const debited = await tx.customerWallet.updateMany({
+        where: { customerId, currency: invoice.currency, balance: { gte: walletAmount } },
+        data: { balance: { decrement: walletAmount } },
+      });
+      if (debited.count !== 1) throw new BadRequestException('Insufficient wallet balance or wallet currency does not match the invoice.');
+      const paidAt = this.parsePaidAt(dto.paidAt);
+      const walletPayment = await tx.payment.create({
+        data: { organizationId, invoiceId: id, amount: walletAmount, paidAt, method: PaymentMethod.WALLET, note: 'From customer wallet' },
+      });
+      if (external > 0) {
+        await tx.payment.create({ data: { organizationId, invoiceId: id, amount: external, paidAt, method: dto.method ?? PaymentMethod.CASH, note: dto.note?.trim() || null } });
+      }
+      await tx.customerWalletTransaction.create({
+        data: { customerId, type: 'INVOICE_PAYMENT', amount: walletAmount, currency: invoice.currency, description: 'Payment for invoice ' + invoice.number, idempotencyKey: key },
+      });
+      await tx.auditLog.create({ data: { organizationId, userId, action: 'invoice.wallet_payment_recorded', entityType: 'invoice', entityId: id,
+        metadata: { walletPaymentId: walletPayment.id, walletAmount, externalAmount: external, currency: invoice.currency, requestId } } });
+      const saved = await tx.invoice.findFirstOrThrow({ where: { id, organizationId }, include: invoiceDetailInclude });
+      return { invoice: saved, previousStatus: invoice.status, replay: false };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (!result.replay && result.invoice.status !== result.previousStatus) {
+      await this.syncSaleStock(organizationId, result.previousStatus, result.invoice);
+      if (result.invoice.status === InvoiceStatus.PAID) await notifyTelegramInvoice(this.prisma, organizationId, id, 'paid');
+    }
+    return result.invoice;
+  }
+
+  private async refundWalletPayment(tx: Prisma.TransactionClient, invoice: { customerId: string | null; currency: string; number: string }, payment: { id: string; amount: Prisma.Decimal }) {
+    if (!invoice.customerId) throw new BadRequestException('Wallet customer is missing.');
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "customers" WHERE "id" = ${invoice.customerId} FOR UPDATE`;
+    if (!locked.length) throw new NotFoundException('Customer not found');
+    const restored = await tx.customerWallet.updateMany({
+      where: { customerId: invoice.customerId, currency: invoice.currency },
+      data: { balance: { increment: payment.amount } },
+    });
+    if (restored.count !== 1) throw new BadRequestException('Wallet currency changed. Restore the original currency before removing this wallet payment.');
+    await tx.customerWalletTransaction.create({ data: {
+      customerId: invoice.customerId, type: 'INVOICE_REFUND', amount: payment.amount, currency: invoice.currency,
+      description: 'Payment reversed for invoice ' + invoice.number, idempotencyKey: 'invoice-refund:' + payment.id,
+    } });
   }
 
   /** Prefer the live payment rows. A stored amountPaid can still include a voided row. */
@@ -1118,6 +1218,7 @@ export class InvoicesService {
    * recomputed from the payments that are still active. Other payments stay.
    */
   async correctPayment(organizationId: string, invoiceId: string, paymentId: string, dto: CreatePaymentDto) {
+    if (dto.walletAmount !== undefined) throw new BadRequestException('Remove the incorrect payment, then record a new wallet payment.');
     const amount = toMoneyNumber(dto.amount);
     if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('Payment amount must be greater than zero.');
     const result = await this.prisma.$transaction(async (tx) => {
@@ -1126,6 +1227,7 @@ export class InvoicesService {
       if (invoice.status === InvoiceStatus.VOID || invoice.status === InvoiceStatus.CANCELLED) throw new BadRequestException('Cannot correct payments on a cancelled or void invoice.');
       const payment = invoice.payments.find(p => p.id === paymentId && p.organizationId === organizationId && !p.voidedAt);
       if (!payment) throw new BadRequestException('This payment is no longer active. Refresh the receipt.');
+      if (payment.method === PaymentMethod.WALLET) throw new BadRequestException('Remove this wallet payment to refund the wallet, then record the corrected payment.');
       const otherPaid = this.sumActivePayments(invoice.payments.filter(p => p.id !== paymentId));
       const nextPaid = toMoneyNumber(otherPaid + amount);
       if (nextPaid > toMoneyNumber(invoice.total) + 0.005) throw new BadRequestException('Corrected payments cannot exceed the current invoice total. Edit the invoice first if increasing its price.');
@@ -1141,7 +1243,7 @@ export class InvoicesService {
     return result.saved;
   }
 
-  async voidPayment(organizationId: string, invoiceId: string, paymentId: string) {
+  async voidPayment(organizationId: string, invoiceId: string, paymentId: string, userId?: string) {
     const invoice = await this.findOne(organizationId, invoiceId);
     if (invoice.status === InvoiceStatus.VOID) {
       throw new BadRequestException('A void invoice cannot change payments this way');
@@ -1154,10 +1256,14 @@ export class InvoicesService {
     if (payment.voidedAt) return invoice;
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      await tx.payment.update({
-        where: { id: payment.id },
-        data: { voidedAt: new Date() },
-      });
+      if (payment.method === PaymentMethod.WALLET) {
+        await this.requireWalletPaymentAdmin(tx, organizationId, userId);
+        const removed = await tx.payment.updateMany({ where: { id: payment.id, invoiceId, organizationId, voidedAt: null }, data: { voidedAt: new Date() } });
+        if (removed.count !== 1) throw new BadRequestException('Payment was already removed. Refresh the receipt.');
+        await this.refundWalletPayment(tx, invoice, payment);
+      } else {
+        await tx.payment.update({ where: { id: payment.id }, data: { voidedAt: new Date() } });
+      }
       const remaining = await tx.payment.findMany({
         where: { invoiceId, organizationId, voidedAt: null },
       });
@@ -1186,7 +1292,7 @@ export class InvoicesService {
         },
       });
       return saved;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     if (updated.status !== invoice.status) {
       await this.syncSaleStock(organizationId, invoice.status, updated);
@@ -1204,6 +1310,7 @@ export class InvoicesService {
     if (!invoice.customerId) {
       throw new BadRequestException('Only customer invoices can be converted to a quote');
     }
+    if (invoice.payments?.some(payment => payment.method === PaymentMethod.WALLET)) throw new BadRequestException('Invoices with wallet payment history cannot be converted to quotes.');
     if (invoice.items.length === 0) {
       throw new BadRequestException('Invoice has no line items');
     }
