@@ -77,7 +77,7 @@ const sidebarModules = [...NAV_MODULES.flatMap((item) =>
         { ...item, label: 'Quote 1' },
         { ...item, key: 'quotesV5', label: 'Quote 5 · Mobile', href: '/quotes-v5' },
       ]
-    : [item],
+    : item.key === 'projects' ? [{ ...item, enabled: true }] : [item],
 ), { key: 'exporter', label: 'Exporter Module', href: '/exporter', enabled: true }, { key: 'exportAccounting', label: 'Exporter Module 2', href: '/export-accounting', enabled: true }];
 
 function SidebarDesktop({ organizationName }: { organizationName?: string }) {
