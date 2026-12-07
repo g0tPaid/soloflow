@@ -78,7 +78,7 @@ describe('project stage completion', () => {
     const update = prisma.sourcingProject.updateMany.mock.calls[0][0];
     expect(update.data.details.completedStages).toEqual(selected);
     expect(update.data.stage).toBe(PROJECT_STAGES[1]);
-    expect(update.data.milestoneDates.assetsReceivedDate).toMatch(/^\\d{4}-\\d{2}-\\d{2}$/);
+    expect(update.data.milestoneDates.assetsReceivedDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(update.data.milestoneDates.meetingDate).toBeUndefined();
   });
 
