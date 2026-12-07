@@ -158,8 +158,9 @@ export class InvoicesController {
     @Headers(TENANT_HEADER) orgId: string,
     @Param('id') id: string,
     @Body() dto: CreatePaymentDto,
+    @Req() req: { user: { sub: string } },
   ) {
-    return this.invoicesService.recordPayment(orgId, id, dto);
+    return this.invoicesService.recordPayment(orgId, id, dto, req.user.sub);
   }
 
   @Patch(':id')
