@@ -44,9 +44,9 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     if (asChild) {
       return (
         <Slot
-          className={classes}
+          className={cn(classes, (disabled || loading) && 'pointer-events-none opacity-50')}
           ref={ref}
-          disabled={disabled || loading}
+          aria-disabled={disabled || loading || undefined}
           aria-busy={loading || undefined}
           {...props}
         >
