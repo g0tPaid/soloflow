@@ -46,7 +46,7 @@ describe('customer projects portal rendering',()=>{
     expect(result).toContain('aria-valuenow="15"');
     expect(result).toContain('Current stage: Meeting scheduled');
     expect(result).toContain('data-stage-index="0" data-completed="true"');
-    expect(result).toContain('data-stage-index="1" data-completed="false" aria-current="step"');
+    expect(result).toContain('data-stage-index="1" data-completed="false" aria-label="Stage 2: Meeting scheduled, In progress" aria-current="step"');
     expect(result).toContain('data-stage-index="2" data-completed="true"');
     expect(result).not.toMatch(/approve|reject|request changes/i);
   });
