@@ -137,7 +137,7 @@ export class StorageService {
     const scope = `${date}/${region}/s3/aws4_request`;
     const canonicalHeaders = `host:${address.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
     const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
-    const canonicalRequest = [method, address.url.pathname, '', canonicalHeaders, signedHeaders, payloadHash].join('\n');
+    const canonicalRequest = `${method}\n${address.url.pathname}\n\n${canonicalHeaders}${signedHeaders}\n${payloadHash}`;
     const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, createHash('sha256').update(canonicalRequest).digest('hex')].join('\n');
     const signature = createHmac('sha256', this.signingKey(secret, date, region)).update(stringToSign).digest('hex');
     return {
