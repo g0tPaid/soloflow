@@ -88,6 +88,7 @@ export const createOrganizationSchema = z.object({
       whatsappAutoOnboarding: z.boolean().optional(),
       portalAnnouncementEnabled: z.boolean().optional(),
       portalAnnouncement: z.string().max(500).optional(),
+      portalAnnouncementSpeed: z.number().int().min(1).max(10).optional(),
     })
     .optional(),
 });
@@ -131,6 +132,7 @@ export const updateOrganizationSchema = z.object({
       whatsappAutoOnboarding: z.boolean().optional(),
       portalAnnouncementEnabled: z.boolean().optional(),
       portalAnnouncement: z.string().max(500).optional(),
+      portalAnnouncementSpeed: z.number().int().min(1).max(10).optional(),
     })
     .optional(),
   fxRates: z.record(z.string(), z.number().positive()).optional(),
