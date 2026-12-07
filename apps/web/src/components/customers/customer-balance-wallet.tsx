@@ -74,8 +74,8 @@ export function CustomerBalanceWallet({
     <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="customer-wallet-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="customer-wallet-title" className="text-base font-semibold">Platinum customer wallet</h2>
-          <p className="mt-1 text-xs text-muted-foreground">Manually managed stored balance for this customer.</p>
+          <h2 id="customer-wallet-title" className="text-base font-semibold">Customer wallet</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Manage this customer's available wallet balance.</p>
         </div>
         <div className="min-w-28 rounded-lg bg-muted/60 px-3 py-2 text-right">
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Current balance</p>
