@@ -1,14 +1,9 @@
-DO $ BEGIN
-  CREATE TYPE "CustomerNdaStatus" AS ENUM ('DRAFT', 'PENDING', 'SIGNED', 'CANCELLED');
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $;
-
 CREATE TABLE IF NOT EXISTS "customer_ndas" (
   "id" TEXT NOT NULL,
   "organizationId" TEXT NOT NULL,
   "customerId" TEXT NOT NULL,
   "number" TEXT NOT NULL,
-  "status" "CustomerNdaStatus" NOT NULL DEFAULT 'DRAFT',
+  "status" TEXT NOT NULL DEFAULT 'DRAFT',
   "createdById" TEXT NOT NULL,
   "tokenHash" TEXT,
   "snapshot" JSONB NOT NULL,

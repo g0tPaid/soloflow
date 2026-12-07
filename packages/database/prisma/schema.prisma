@@ -966,19 +966,12 @@ model SourcingProjectImage {
 }
 
 
-enum CustomerNdaStatus {
-  DRAFT
-  PENDING
-  SIGNED
-  CANCELLED
-}
-
 model CustomerNda {
   id                 String           @id @default(cuid())
   organizationId     String
   customerId         String
   number             String
-  status             CustomerNdaStatus @default(DRAFT)
+  status             String           @default("DRAFT")
   createdById        String
   tokenHash          String?          @unique
   snapshot           Json
