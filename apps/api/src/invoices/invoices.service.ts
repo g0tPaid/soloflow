@@ -697,7 +697,7 @@ export class InvoicesService {
     const alreadyPaid = this.ledgerPaid(existing);
     if (alreadyPaid > total + 0.005) {
       throw new BadRequestException(
-        'Invoice total cannot be less than the amount already paid. Increase the total, or wait until payments match.',
+        'Invoice total cannot be less than the amount already paid. If a recorded payment was incorrect, use Edit receipt → Edit payment first. Otherwise retain the actual payment and handle any overpayment separately.',
       );
     }
 
@@ -733,7 +733,7 @@ export class InvoicesService {
     }
 
     if (dto.status && !markingPaid) {
-      updateData.status = dto.status as InvoiceStatus;
+      updateData.status = dto.status === existing.status && nextStatusFromLedger && existing.status !== InvoiceStatus.CANCELLED && existing.status !== InvoiceStatus.VOID ? nextStatusFromLedger : dto.status as InvoiceStatus;
     } else if (!dto.status && nextStatusFromLedger) {
       updateData.status = nextStatusFromLedger;
     }
@@ -1132,7 +1132,7 @@ export class InvoicesService {
       const nextStatus = this.statusForLedger(invoice.status, toMoneyNumber(invoice.total), nextPaid);
       const removed = await tx.payment.updateMany({ where: { id: paymentId, organizationId, invoiceId, voidedAt: null }, data: { voidedAt: new Date() } });
       if (removed.count !== 1) throw new BadRequestException('This payment was already changed. Refresh the receipt.');
-      const replacement = await tx.payment.create({ data: { organizationId, invoiceId, amount, paidAt: dto.paidAt ? this.parsePaidAt(dto.paidAt) : payment.paidAt, method: dto.method ?? payment.method, note: dto.note === undefined ? payment.note : dto.note.trim() || null } });
+      const replacement = await tx.payment.create({ data: { organizationId, invoiceId, amount, paidAt: dto.paidAt ? this.parsePaidAt(dto.paidAt) : payment.paidAt, method: dto.method ?? payment.method, note: dto.note === undefined ? payment.note : dto.note?.trim() || null } });
       const saved = await tx.invoice.update({ where: { id: invoiceId }, data: { amountPaid: nextPaid, status: nextStatus }, include: invoiceDetailInclude });
       await tx.auditLog.create({ data: { organizationId, action: 'invoice.payment_corrected', entityType: 'invoice', entityId: invoiceId, metadata: { previousPaymentId: paymentId, replacementPaymentId: replacement.id, previousAmount: toMoneyNumber(payment.amount), correctedAmount: amount, previousStatus: invoice.status, nextStatus } } });
       return { saved, previousStatus: invoice.status };
