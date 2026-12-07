@@ -44,6 +44,7 @@ export interface ProjectPaymentSummary {
   amount: string;
   paidAt: string;
   method: string;
+  currency: string;
   invoiceNumber: string;
 }
 
