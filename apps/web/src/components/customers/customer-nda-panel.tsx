@@ -98,7 +98,7 @@ export function CustomerNdaPanel({ customerId, organizationId }: { customerId: s
       <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
         <div>
           <CardTitle className="flex items-center gap-2"><FileCheck2 className="h-5 w-5 text-primary" /> Non-Disclosure Agreement</CardTitle>
-          <p className="mt-1 text-sm text-muted-foreground">Create and manage this customer's confidentiality agreement.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Create and manage this customer's confidentiality agreement. A saved full address and international phone number are required.</p>
         </div>
         <Button asChild size="sm" variant="outline"><Link href="/ndas">NDA Management</Link></Button>
       </CardHeader>

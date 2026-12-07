@@ -146,6 +146,8 @@ export class CustomerNdaService {
     if (!organization) throw new NotFoundException('Organization not found.');
     await this.ensurePortal(customerId);
 
+    const customerAddress = this.formatAddress(customer.address);
+    if (!customerAddress) throw new BadRequestException('Add the customer full address to their profile before creating an NDA.');
     const custom = customer.customFields && typeof customer.customFields === 'object' && !Array.isArray(customer.customFields)
       ? customer.customFields as Record<string, unknown> : {};
     const companyName = [custom.companyName, custom.company, custom.businessName].find(value => typeof value === 'string' && value.trim()) as string | undefined;
@@ -171,7 +173,7 @@ export class CustomerNdaService {
         company: companyName,
         email: customer.email ?? undefined,
         phone: customer.phone ?? undefined,
-        address: this.formatAddress(customer.address),
+        address: customerAddress,
       },
       clauses: clauses.map(([title, body]) => ({ title, body })),
     };
@@ -229,7 +231,7 @@ export class CustomerNdaService {
     const oldHash = nda.tokenHash;
     const expiresAt = new Date(Date.now() + SIGNING_DAYS * 24 * 60 * 60 * 1000);
     const claimed = await this.prisma.customerNda.updateMany({
-      where: { id: ndaId, organizationId, customerId, status: nda.status },
+      where: { id: ndaId, organizationId, customerId, status: nda.status, tokenHash: nda.tokenHash },
       data: { tokenHash, expiresAt },
     });
     if (!claimed.count) throw new ConflictException('The NDA changed before the notification could be sent. Refresh and try again.');
