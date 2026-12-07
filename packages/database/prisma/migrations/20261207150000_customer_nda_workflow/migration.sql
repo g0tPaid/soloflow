@@ -1,6 +1,9 @@
-CREATE TYPE "CustomerNdaStatus" AS ENUM ('DRAFT', 'PENDING', 'SIGNED', 'CANCELLED');
+DO $ BEGIN
+  CREATE TYPE "CustomerNdaStatus" AS ENUM ('DRAFT', 'PENDING', 'SIGNED', 'CANCELLED');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $;
 
-CREATE TABLE "customer_ndas" (
+CREATE TABLE IF NOT EXISTS "customer_ndas" (
   "id" TEXT NOT NULL,
   "organizationId" TEXT NOT NULL,
   "customerId" TEXT NOT NULL,
@@ -32,13 +35,13 @@ CREATE TABLE "customer_ndas" (
   CONSTRAINT "customer_ndas_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "customers"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
-CREATE UNIQUE INDEX "customer_ndas_tokenHash_key" ON "customer_ndas"("tokenHash");
-CREATE UNIQUE INDEX "customer_ndas_organizationId_number_key" ON "customer_ndas"("organizationId", "number");
-CREATE INDEX "customer_ndas_organizationId_status_createdAt_idx" ON "customer_ndas"("organizationId", "status", "createdAt");
-CREATE INDEX "customer_ndas_organizationId_customerId_createdAt_idx" ON "customer_ndas"("organizationId", "customerId", "createdAt");
-CREATE INDEX "customer_ndas_customerId_status_idx" ON "customer_ndas"("customerId", "status");
+CREATE UNIQUE INDEX IF NOT EXISTS "customer_ndas_tokenHash_key" ON "customer_ndas"("tokenHash");
+CREATE UNIQUE INDEX IF NOT EXISTS "customer_ndas_organizationId_number_key" ON "customer_ndas"("organizationId", "number");
+CREATE INDEX IF NOT EXISTS "customer_ndas_organizationId_status_createdAt_idx" ON "customer_ndas"("organizationId", "status", "createdAt");
+CREATE INDEX IF NOT EXISTS "customer_ndas_organizationId_customerId_createdAt_idx" ON "customer_ndas"("organizationId", "customerId", "createdAt");
+CREATE INDEX IF NOT EXISTS "customer_ndas_customerId_status_idx" ON "customer_ndas"("customerId", "status");
 
-CREATE TABLE "customer_nda_events" (
+CREATE TABLE IF NOT EXISTS "customer_nda_events" (
   "id" TEXT NOT NULL,
   "organizationId" TEXT NOT NULL,
   "ndaId" TEXT NOT NULL,
@@ -51,4 +54,4 @@ CREATE TABLE "customer_nda_events" (
   CONSTRAINT "customer_nda_events_ndaId_fkey" FOREIGN KEY ("ndaId") REFERENCES "customer_ndas"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
-CREATE INDEX "customer_nda_events_organizationId_ndaId_createdAt_idx" ON "customer_nda_events"("organizationId", "ndaId", "createdAt");
+CREATE INDEX IF NOT EXISTS "customer_nda_events_organizationId_ndaId_createdAt_idx" ON "customer_nda_events"("organizationId", "ndaId", "createdAt");
