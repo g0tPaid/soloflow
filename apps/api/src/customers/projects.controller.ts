@@ -238,12 +238,16 @@ export class ProjectsController {
   @Header('Cache-Control','private, no-store')
   async financialRecords(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string) {
     await this.manager(org,req.user.sub);
-    const project=await this.prisma.sourcingProject.findFirst({where:{id,customer:{organizationId:org,isActive:true}},select:{customerId:true}});
+    const project=await this.prisma.sourcingProject.findFirst({where:{id,customer:{organizationId:org,isActive:true}},select:{customerId:true,sampleQuoteId:true}});
     if(!project)throw new NotFoundException();
     const [quotes,invoices]=await Promise.all([
       this.prisma.quote.findMany({where:{organizationId:org,customerId:project.customerId,deletedAt:null},select:{id:true,number:true,status:true,currency:true,total:true,createdAt:true},orderBy:{createdAt:'desc'},take:100}),
       this.prisma.invoice.findMany({where:{organizationId:org,customerId:project.customerId,vendorId:null},select:{id:true,number:true,status:true,currency:true,total:true,amountPaid:true,createdAt:true,payments:{where:{voidedAt:null},select:{id:true,amount:true,paidAt:true,method:true},orderBy:{paidAt:'desc'}}},orderBy:{createdAt:'desc'},take:100}),
     ]);
+    if(project.sampleQuoteId&&!quotes.some(q=>q.id===project.sampleQuoteId)){
+      const linkedQuote=await this.prisma.quote.findFirst({where:{id:project.sampleQuoteId,organizationId:org,customerId:project.customerId,deletedAt:null},select:{id:true,number:true,status:true,currency:true,total:true,createdAt:true}});
+      if(linkedQuote)quotes.unshift(linkedQuote);
+    }
     return {
       quotes:quotes.map(q=>({...q,total:q.total.toString()})),
       invoices:invoices.map(({payments,...i})=>({...i,total:i.total.toString(),amountPaid:i.amountPaid.toString()})),
