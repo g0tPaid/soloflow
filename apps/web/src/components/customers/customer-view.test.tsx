@@ -3,6 +3,13 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { CustomerView } from '@/components/customers/customer-view';
 import type { Customer, Invoice } from '@/lib/api';
 
+vi.mock('@/components/customers/customer-balance-wallet', () => ({
+  CustomerBalanceWallet: ({ customerId }: { customerId: string }) => (
+    <div data-testid="customer-wallet-balance">Wallet for {customerId}</div>
+  ),
+}));
+vi.mock('@/components/customers/customer-nda-panel', () => ({ CustomerNdaPanel: () => null }));
+
 const customer: Customer = {
   id: 'cus_1',
   name: 'Acme Corp',
@@ -66,6 +73,35 @@ describe('CustomerView', () => {
       expect(screen.queryByRole('button',{name:'Cancel quote QUO-2'})).not.toBeInTheDocument();
     } finally { confirm.mockRestore(); }
   });
+
+  it('shows the wallet only for Platinum customers in an admin profile view', () => {
+    const { rerender } = render(
+      <CustomerView
+        customer={{ ...customer, customFields: { customerTier: 'PLATINUM' } }}
+        portalOrganizationId="org_1"
+        invoices={[]}
+      />,
+    );
+    expect(screen.getByTestId('customer-wallet-balance')).toHaveTextContent('cus_1');
+
+    rerender(
+      <CustomerView
+        customer={{ ...customer, customFields: { customerTier: 'GOLD' } }}
+        portalOrganizationId="org_1"
+        invoices={[]}
+      />,
+    );
+    expect(screen.queryByTestId('customer-wallet-balance')).not.toBeInTheDocument();
+
+    rerender(
+      <CustomerView
+        customer={{ ...customer, customFields: { customerTier: 'PLATINUM' } }}
+        invoices={[]}
+      />,
+    );
+    expect(screen.queryByTestId('customer-wallet-balance')).not.toBeInTheDocument();
+  });
+
   it('shows contact details and invoices, with edit on a separate screen', () => {
     render(<CustomerView customer={customer} invoices={[invoice]} />);
 
