@@ -9,7 +9,7 @@ import {
   invoiceBalanceDue,
   type PaymentMethod,
 } from '@flowbooks/shared';
-import { api, type Invoice } from '@/lib/api';
+import { api, type Invoice, type InvoicePayment } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -31,14 +31,16 @@ export function RecordPaymentDialog({
   organizationId,
   onClose,
   onRecorded,
+  editingPayment,
 }: {
   invoice: Invoice;
+  editingPayment?: InvoicePayment;
   organizationId: string;
   onClose: () => void;
   onRecorded: (invoice: Invoice) => void;
 }) {
   const { data: session } = useSession();
-  const remaining = invoiceBalanceDue(invoice);
+  const remaining = invoiceBalanceDue(invoice) + (editingPayment ? Number(editingPayment.amount) : 0);
   const alreadyPaid = invoiceAmountPaid(invoice);
   const [amount, setAmount] = useState(String(remaining));
   const [paidAt, setPaidAt] = useState(todayInput);
@@ -48,12 +50,12 @@ export function RecordPaymentDialog({
   const [error, setError] = useState('');
 
   useEffect(() => {
-    setAmount(String(remaining));
-    setPaidAt(todayInput());
-    setMethod('CASH');
-    setNote('');
+    setAmount(String(editingPayment?.amount ?? remaining));
+    setPaidAt(editingPayment?.paidAt.slice(0,10) ?? todayInput());
+    setMethod(editingPayment?.method ?? 'CASH');
+    setNote(editingPayment?.note ?? '');
     setError('');
-  }, [invoice.id, remaining]);
+  }, [invoice.id, remaining, editingPayment]);
 
   const parsedAmount = Number(amount);
   const canSubmit = useMemo(
@@ -81,7 +83,11 @@ export function RecordPaymentDialog({
     setSubmitting(true);
     setError('');
     try {
-      const updated = await api.invoices.recordPayment(
+      if (editingPayment && !window.confirm('Correct this recorded payment? Only do this if the original payment details were incorrect. The original record will be retained as removed.')) return;
+      const payload = { amount: parsed.data.amount, paidAt: parsed.data.paidAt, method: parsed.data.method, note: note.trim() };
+      const updated = editingPayment
+        ? await api.invoices.correctPayment(session.accessToken, organizationId, invoice.id, editingPayment.id, payload)
+        : await api.invoices.recordPayment(
         session.accessToken,
         organizationId,
         invoice.id,
@@ -111,7 +117,7 @@ export function RecordPaymentDialog({
       <Card className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
         <CardHeader className="pb-3">
           <CardTitle id="record-payment-title" className="text-lg">
-            Record payment
+            {editingPayment ? 'Edit receipt payment' : 'Record payment'}
           </CardTitle>
           <p className="text-sm text-muted-foreground">
             {invoice.number}
@@ -119,6 +125,7 @@ export function RecordPaymentDialog({
           </p>
         </CardHeader>
         <CardContent>
+          {editingPayment && <p className="mb-3 text-xs text-muted-foreground">Correct actual payment details only. The invoice and receipt totals will be recalculated; the previous payment stays in the history.</p>}
           <div className="mb-4 grid grid-cols-2 gap-3 rounded-lg bg-muted/60 p-3 text-sm">
             <div>
               <p className="text-xs text-muted-foreground">Invoice total</p>
@@ -133,7 +140,7 @@ export function RecordPaymentDialog({
               </p>
             </div>
             <div className="col-span-2">
-              <p className="text-xs text-muted-foreground">Remaining</p>
+              <p className="text-xs text-muted-foreground">{editingPayment?'Maximum corrected amount':'Remaining'}</p>
               <p className="text-base font-semibold tabular-nums text-amber-800">
                 {formatCurrency(remaining, invoice.currency)}
               </p>
@@ -197,7 +204,7 @@ export function RecordPaymentDialog({
                 Cancel
               </Button>
               <Button type="submit" className="flex-1" disabled={!canSubmit || submitting}>
-                {submitting ? 'Saving…' : 'Save payment'}
+                {submitting ? 'Saving…' : editingPayment ? 'Save correction' : 'Save payment'}
               </Button>
             </div>
           </form>
