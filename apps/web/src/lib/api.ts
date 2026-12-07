@@ -1215,6 +1215,8 @@ export const api = {
         token,
         organizationId,
       }),
+    correctPayment: (token: string, organizationId: string, invoiceId: string, paymentId: string, data: { amount: number; paidAt?: string; method?: PaymentMethod; note?: string }) =>
+      apiFetch<Invoice>(`/invoices/${invoiceId}/payments/${paymentId}`, { method: 'PATCH', token, organizationId, body: JSON.stringify(data) }),
     voidPayment: (token: string, organizationId: string, invoiceId: string, paymentId: string) =>
       apiFetch<Invoice>(`/invoices/${invoiceId}/payments/${paymentId}/void`, {
         method: 'POST',
