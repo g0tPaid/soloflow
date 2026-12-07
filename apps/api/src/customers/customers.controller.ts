@@ -2,7 +2,7 @@ import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, He
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiHeader } from '@nestjs/swagger';
 import { DropshipPortalService } from './dropship-portal.service';
 import { CustomersService } from './customers.service';
-import { CreateCustomerDto, UpdateCustomerDto } from './dto/customer.dto';
+import { CreateCustomerDto, UpdateCustomerDto, UpdateCustomerWalletDto } from './dto/customer.dto';
 import { TenantMemberGuard } from '../common/tenant-member.guard';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TENANT_HEADER } from '@flowbooks/shared';
@@ -34,6 +34,20 @@ export class CustomersController {
   @Header('Cache-Control', 'private, no-store')
   walletDemo(@Headers(TENANT_HEADER) orgId:string,@Req() req:{user:{sub:string}},@Body('tier') tier:unknown) {
     return this.customersService.demoWallet(orgId,req.user.sub,tier);
+  }
+
+  @Get(':id/wallet')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Get a Platinum customer wallet balance' })
+  getWallet(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Req() req: { user: { sub: string } }) {
+    return this.customersService.getWallet(orgId, req.user.sub, id);
+  }
+
+  @Patch(':id/wallet')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Set a Platinum customer wallet balance and currency' })
+  updateWallet(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Body() dto: UpdateCustomerWalletDto, @Req() req: { user: { sub: string } }) {
+    return this.customersService.updateWallet(orgId, req.user.sub, id, dto);
   }
 
   @Get(':id/activity')
