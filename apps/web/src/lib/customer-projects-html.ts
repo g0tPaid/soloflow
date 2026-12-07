@@ -1,4 +1,4 @@
-import { PROJECT_MILESTONES, PROJECT_STAGES, projectStageIndex, type CustomerProject } from './customer-projects';
+import { PROJECT_MILESTONES, PROJECT_STAGES, completedProjectStages, type CustomerProject } from './customer-projects';
 
 const esc=(value:unknown)=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 
@@ -10,17 +10,19 @@ function reference(value:unknown,label:string) {
 export function renderCustomerProjects(projects:CustomerProject[]):string {
   if(!Array.isArray(projects)||!projects.length)return '';
   return '<section aria-label="My Projects" class="sourcing-projects" style="margin:16px 0"><h2 style="font-size:20px;margin:12px 0">My Projects</h2>'+projects.map(p=>{
-    const active=projectStageIndex(p.stage);
-    const progress=Math.round(((active+1)/PROJECT_STAGES.length)*100);
     const products=Array.isArray(p.products)?p.products:[];
     const details=p.details??{};
+    const completed=new Set(completedProjectStages(p.stage,details.completedStages));
+    const active=PROJECT_STAGES.findIndex(stage=>!completed.has(stage));
+    const activeLabel=active>=0?PROJECT_STAGES[active]:'All stages completed';
+    const progress=Math.round((completed.size/PROJECT_STAGES.length)*100);
     const financial=p.financialRecords??{};
     const timeline=PROJECT_STAGES.map((stage,index)=>{
       const key=PROJECT_MILESTONES[index]?.key;
       const date=key?p.milestoneDates?.[key]:'';
       const current=index===active;
-      const complete=index<active;
-      return '<li'+(current?' aria-current="step"':'')+' style="padding:8px;border:1px solid '+(complete?'#b3e0cb':current?'#e6a9b7':'#e4e4e7')+';border-radius:10px;font-size:11px;color:'+(complete?'#166534':current?'#a72543':'#66666c')+';background:'+(complete?'#effbf4':current?'#fff0f3':'#f7f7f8')+'"><span style="display:block;height:4px;border-radius:5px;margin-bottom:6px;background:'+(complete?'#15803d':current?'#a72543':'#e4e4e7')+'"></span>'+(complete?'✓ ':String(index+1)+'. ')+esc(stage)+(date?'<small style="display:block;margin-top:5px;color:#777">'+esc(date)+'</small>':'')+'</li>';
+      const complete=completed.has(stage);
+      return '<li data-stage-index="'+index+'" data-completed="'+complete+'"'+(current?' aria-current="step"':'')+' style="padding:8px;border:1px solid '+(complete?'#b3e0cb':current?'#e6a9b7':'#e4e4e7')+';border-radius:10px;font-size:11px;color:'+(complete?'#166534':current?'#a72543':'#66666c')+';background:'+(complete?'#effbf4':current?'#fff0f3':'#f7f7f8')+'"><span style="display:block;height:4px;border-radius:5px;margin-bottom:6px;background:'+(complete?'#15803d':current?'#a72543':'#e4e4e7')+'"></span>'+(complete?'✓ ':String(index+1)+'. ')+esc(stage)+(date?'<small style="display:block;margin-top:5px;color:#777">'+esc(date)+'</small>':'')+'</li>';
     }).join('');
     const timeframe=details.productionExpectedFrom||details.productionExpectedTo
       ? '<p style="font-size:13px"><strong>Estimated sample production:</strong> '+esc(details.productionExpectedFrom||'To be confirmed')+' – '+esc(details.productionExpectedTo||'To be confirmed')+'</p>' : '';
