@@ -603,6 +603,7 @@ export interface OrganizationBranding {
   whatsappAutoOnboarding?: boolean;
   portalAnnouncementEnabled?: boolean;
   portalAnnouncement?: string;
+  portalAnnouncementSpeed?: number;
 }
 
 export interface OrgMember {
