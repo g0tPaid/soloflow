@@ -601,6 +601,8 @@ export interface OrganizationBranding {
   /** When true (default), show uploaded company logo on invoices */
   showInvoiceLogo?: boolean;
   whatsappAutoOnboarding?: boolean;
+  portalAnnouncementEnabled?: boolean;
+  portalAnnouncement?: string;
 }
 
 export interface OrgMember {
