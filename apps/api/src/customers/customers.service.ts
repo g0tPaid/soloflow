@@ -50,10 +50,7 @@ export class CustomersService {
 
   async getWallet(organizationId: string, userId: string, customerId: string) {
     await this.requireWalletAdmin(organizationId, userId);
-    const customer = await this.findOne(organizationId, customerId);
-    if (customerTierFromFields(customer.customFields) !== 'PLATINUM') {
-      throw new BadRequestException('Wallet balance is available only for Platinum customers.');
-    }
+    await this.findOne(organizationId, customerId);
     const wallet = await this.prisma.customerWallet.findUnique({ where: { customerId } });
     return wallet ?? { customerId, balance: '0.00', currency: 'USD', createdAt: null, updatedAt: null };
   }
@@ -66,17 +63,13 @@ export class CustomersService {
   ) {
     await this.requireWalletAdmin(organizationId, userId);
     return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ customFields: Prisma.JsonValue }[]>`
-        SELECT "customFields" FROM "customers"
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "customers"
         WHERE "id" = ${customerId} AND "organizationId" = ${organizationId}
         FOR UPDATE
       `;
       const customer = rows[0];
       if (!customer) throw new NotFoundException('Customer not found');
-      if (customerTierFromFields(customer.customFields) !== 'PLATINUM') {
-        throw new BadRequestException('Wallet balance is available only for Platinum customers.');
-      }
-
       const existing = await tx.customerWallet.findUnique({ where: { customerId } });
       const balance = new Prisma.Decimal(dto.balance);
       const wallet = await tx.customerWallet.upsert({
