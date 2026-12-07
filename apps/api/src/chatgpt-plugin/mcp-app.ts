@@ -2,7 +2,7 @@ import express, { type Request, type Response, type Express } from 'express';
 import helmet from 'helmet';
 import { createHmac } from 'node:crypto';
 import type { BrowserAuthorization, AuthorizationRequest } from './browser-authorization';
-import type { CustomerOAuthGrants } from './customer-oauth-grants';
+import { approvedClient, type CustomerOAuthGrants, type OAuthClientPair } from './customer-oauth-grants';
 import type { CustomerOrderReader } from './customer-order-reader';
 
 const scope = 'orders:read';
@@ -11,9 +11,9 @@ const text = (v: unknown) => typeof v === 'string' ? v : '';
 const escapes: Record<string,string> = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 const safe = (v: string) => v.replace(/[&<>"']/g, c => escapes[c] ?? c);
 const versions = ['2025-11-25','2025-06-18','2025-03-26'];
-type Config = { origin: string; clientId: string; redirectUri: string; resource: string; profileSecret: string; demoEnabled?: boolean };
+type Config = { origin: string; clientId: string; redirectUri: string; resource: string; profileSecret: string; demoEnabled?: boolean; additionalClient?: OAuthClientPair; domainChallengeToken?: string };
 type Dependencies = { browser: BrowserAuthorization; grants: CustomerOAuthGrants; orders: {list: (...args: Parameters<CustomerOrderReader['list']>)=>Promise<object>; get: (...args: Parameters<CustomerOrderReader['get']>)=>Promise<object>};
-  validateClient: () => Promise<void> };
+  validateClient: (clientId: string, redirectUri: string) => Promise<void> };
 const schemes = [{ type: 'oauth2', scopes: [scope] }];
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
 const tool = (name: string, title: string, description: string, inputSchema: object, meta = {}) => ({
@@ -77,6 +77,10 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
   app.get('/terms',(_req,res)=>{res.type('html').send(legalPage('terms'));});
   app.get('/support',(_req,res)=>{res.type('html').send(legalPage('support'));});
   app.get('/health', (_req,res) => { res.json({ status: 'ok' }); });
+  app.get('/.well-known/openai-apps-challenge', (_req, res) => {
+    if (!config.domainChallengeToken) { res.sendStatus(404); return; }
+    res.type('text/plain').set('Cache-Control', 'no-store').send(config.domainChallengeToken);
+  });
   const resourceMetadata = (_req: Request,res: Response) => { res.json({ resource: config.resource, authorization_servers: [config.origin], scopes_supported: [scope], bearer_methods_supported: ['header'] }); };
   app.get('/.well-known/oauth-protected-resource',resourceMetadata);
   app.get('/.well-known/oauth-protected-resource/mcp',resourceMetadata);
@@ -91,10 +95,10 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
     await deps.browser.limit('authorize-global','all',300,60);
     const input: AuthorizationRequest = { clientId: text(req.query.client_id), redirectUri: text(req.query.redirect_uri),
       resource: text(req.query.resource), challenge: text(req.query.code_challenge), state: text(req.query.state) };
-    if (input.clientId !== config.clientId || input.redirectUri !== config.redirectUri || input.resource !== config.resource ||
+    if (!approvedClient(config, input.clientId, input.redirectUri) || input.resource !== config.resource ||
       text(req.query.response_type) !== 'code' || text(req.query.code_challenge_method) !== 'S256' ||
       text(req.query.scope) !== scope || !/^[A-Za-z0-9_-]{43}$/.test(input.challenge) || !input.state || input.state.length > 2048) throw Error();
-    await deps.validateClient();
+    await deps.validateClient(input.clientId, input.redirectUri);
     const flow = await deps.browser.begin(input);
     res.cookie(cookie,flow.browser,{ secure:true,httpOnly:true,sameSite:'lax',path:'/',maxAge:600000 });
     res.type('html').send(html('<h2>Connect your account</h2><p>Enter the private dashboard link you received from Sourcing Center. We’ll send a verification code to the email on your account.</p><form action="/authorize/verify" method="post">'+hidden(flow.id)+'<label>Private dashboard link or code<input name="credential" type="password" required maxlength="2048" autocomplete="off" placeholder="Paste your private link or code"></label><p class="hint">Enter your link only on this secure page, never in a chat.</p><button type="submit">Send verification code</button></form>'+(config.demoEnabled?'<div class="permissions"><strong>Reviewer demo</strong><span>Fictional orders only. No access to real customer information.</span></div><form action="/authorize/demo" method="post">'+hidden(flow.id)+'<label>Reviewer username<input name="username" autocomplete="username" required maxlength="80"></label><label>Reviewer password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label><button type="submit">Authorize demo access</button></form>':'')));
@@ -129,7 +133,7 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
     try {
       await deps.browser.limit('token-global','all',300,60);
       const b = req.body ?? {}, clientId = text(b.client_id), resource = text(b.resource);
-      if (clientId !== config.clientId || resource !== config.resource || req.get('authorization') || b.client_secret || b.client_assertion) {
+      if (!approvedClient(config, clientId) || resource !== config.resource || req.get('authorization') || b.client_secret || b.client_assertion) {
         res.status(400).json({error:'invalid_client'}); return;
       }
       if (b.grant_type === 'authorization_code') {
@@ -141,8 +145,9 @@ export function createMcpApp(config: Config, deps: Dependencies): Express {
   });
   app.post('/revoke',async (req,res) => {
     try {
-      if (text(req.body?.client_id) !== config.clientId) { res.status(400).json({error:'invalid_client'}); return; }
-      await deps.grants.revoke(text(req.body?.token)); res.sendStatus(200);
+      const clientId = text(req.body?.client_id);
+      if (!approvedClient(config, clientId)) { res.status(400).json({error:'invalid_client'}); return; }
+      await deps.grants.revoke(text(req.body?.token), clientId); res.sendStatus(200);
     } catch { res.status(503).json({error:'temporarily_unavailable'}); }
   });
   app.get('/mcp',(_req,res) => {res.sendStatus(405);});
