@@ -6,9 +6,11 @@ import { TenantMemberGuard } from '../common/tenant-member.guard';
 import { Module } from '@nestjs/common';
 import { CustomersService } from './customers.service';
 import { CustomersController } from './customers.controller';
+import { CustomerNdaController, PublicNdaController } from './customer-nda.controller';
+import { CustomerNdaService } from './customer-nda.service';
 
 @Module({
-  controllers: [DropshipPortalController, CustomersController, ProjectsController, PortalProjectsController],
-  providers: [DropshipPortalService, TenantMemberGuard, ProjectAdminGuard, CustomersService],
+  controllers: [DropshipPortalController, CustomersController, ProjectsController, PortalProjectsController, CustomerNdaController, PublicNdaController],
+  providers: [DropshipPortalService, TenantMemberGuard, ProjectAdminGuard, CustomersService, CustomerNdaService],
 })
 export class CustomersModule {}
