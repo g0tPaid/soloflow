@@ -115,11 +115,14 @@ describe('DropshipPortalService', () => {
   });
 
   it('returns only enabled announcement text from the authenticated customer organization', async () => {
-    const branding = {portalAnnouncementEnabled:true,portalAnnouncement:'  New offers • December news  ',accountNumber:'private'};
+    const branding = {portalAnnouncementEnabled:true,portalAnnouncement:'  New offers • December news  ',portalAnnouncementSpeed:8,accountNumber:'private'};
     prisma.dropshipPortal.findFirst.mockResolvedValue({customer:{id:'buyer',organizationId:'org',name:'Buyer',isDropshipper:false,organization:{settings:{branding}}}});
     prisma.invoice.findMany.mockResolvedValue([]);
     const result = await service.shipments(token,0,'all',true);
     expect(result.portalAnnouncement).toBe('New offers • December news');
+    expect(result.portalAnnouncementSpeed).toBe(8);
+    branding.portalAnnouncementSpeed=99;
+    expect((await service.shipments(token,0,'all',true)).portalAnnouncementSpeed).toBe(5);
     expect(result).not.toHaveProperty('organization');
     expect(JSON.stringify(result)).not.toContain('accountNumber');
     branding.portalAnnouncementEnabled=false;
