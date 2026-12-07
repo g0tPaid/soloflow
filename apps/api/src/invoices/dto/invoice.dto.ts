@@ -349,6 +349,17 @@ export class CreatePaymentDto {
   @Min(0.01)
   amount!: number;
 
+  @ApiProperty({ required: false, description: 'Part of the total payment paid from the same-currency customer wallet' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  walletAmount?: number;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+  walletRequestId?: string;
+
   @ApiProperty({ required: false, description: 'Payment date (YYYY-MM-DD)' })
   @IsOptional()
   @IsDateString()
