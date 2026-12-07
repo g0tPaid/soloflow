@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, Body, Controller, Get, Post, Patch, Delete, Param, Headers, Header, HttpCode, Req, UseGuards } from '@nestjs/common';
 import { Prisma } from '@flowbooks/database';
-import { TENANT_HEADER, PROJECT_STAGES, PROJECT_MILESTONES, normalizeProjectStage, type ProjectStage } from '@flowbooks/shared';
+import { TENANT_HEADER, PROJECT_STAGES, PROJECT_MILESTONES, normalizeProjectStage } from '@flowbooks/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TenantMemberGuard } from '../common/tenant-member.guard';
