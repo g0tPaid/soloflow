@@ -135,6 +135,15 @@ class BrandingDto {
   @IsOptional()
   @IsBoolean()
   whatsappAutoOnboarding?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  portalAnnouncementEnabled?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  portalAnnouncement?: string;
 }
 
 export class CreateOrganizationDto {
