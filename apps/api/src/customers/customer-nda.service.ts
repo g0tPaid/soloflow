@@ -363,7 +363,7 @@ export class CustomerNdaService {
           signedAt,
           signedIp: (clientIp ?? '').slice(0, 80) || null,
           signedUserAgent: (userAgent ?? '').slice(0, 300) || null,
-          signedPdf: pdf,
+          signedPdf: new Uint8Array(pdf),
           signedPdfSha256: pdfHash,
         },
       });
