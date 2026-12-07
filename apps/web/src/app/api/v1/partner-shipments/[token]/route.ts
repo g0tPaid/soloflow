@@ -1,7 +1,7 @@
 import { renderCustomerProjects } from '@/lib/customer-projects-html';
 import type { CustomerProject } from '@/lib/customer-projects';
 import { createHash, randomBytes } from 'node:crypto';
-import { shipmentProgress, shipmentProgressLabel, isCustomerTier, CUSTOMER_TIER_LABELS } from '@flowbooks/shared';
+import { shipmentProgress, shipmentProgressLabel, fulfillmentRank, isCustomerTier, CUSTOMER_TIER_LABELS } from '@flowbooks/shared';
 import { getServerApiBaseUrl } from '@/lib/server-api-url';
 import { resolveCountry } from '@/lib/countries';
 import { stageArtData } from './stage-art-data';
@@ -125,9 +125,12 @@ function portalProgress(shipment: Shipment) {
   const inactive = shipment.status === 'CANCELLED' || shipment.status === 'VOID';
   const balance = invoiceBalance(shipment);
   const paid = shipment.status === 'PAID' && (balance?.paid ?? false);
-  const awaitingPayment = !inactive && !paid;
+  // A recorded shipment on a partially paid order is real operational progress.
+  // Keep the outstanding payment step incomplete without hiding saved checkpoints.
+  const partialProgress = shipment.status === 'PARTIAL' && balance !== null && Number(shipment.amountPaid) > 0 && fulfillmentRank(shipment.fulfillmentStatus) > 0;
+  const awaitingPayment = !inactive && !paid && !partialProgress;
   const fulfillment = awaitingPayment ? null : shipment.fulfillmentStatus;
-  const invoiceStatus = awaitingPayment ? 'SENT' : shipment.status;
+  const invoiceStatus = !inactive && !paid ? 'SENT' : shipment.status;
   return { inactive, awaitingPayment, stages: shipmentProgress(fulfillment, invoiceStatus, shipment.shippingMethod),
     status: awaitingPayment ? 'Awaiting payment' : !inactive && fulfillment==='QC_COMPLETED' && shipment.qcApprovalState==='PENDING' ? 'Awaiting QC approval' : !inactive && fulfillment==='QC_COMPLETED' && shipment.qcApprovalState==='ISSUE' ? 'QC issue reported · shipment on hold' : shipmentProgressLabel(fulfillment, invoiceStatus, shipment.shippingMethod) };
 }
