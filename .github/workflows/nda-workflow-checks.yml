@@ -24,6 +24,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
+      - run: pnpm --filter './packages/*' build
       - run: pnpm --filter @flowbooks/api lint
       - run: pnpm --filter @flowbooks/api test --runInBand
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
