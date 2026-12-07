@@ -120,8 +120,9 @@ export class ProjectsController {
     if(!customer) throw new NotFoundException();
     const requirements=b.products===undefined?[]:b.products;
     if(!Array.isArray(requirements)||requirements.length>100) throw new BadRequestException('Maximum 100 products per request');
-    const milestoneDates=mergeMilestoneDates({},b.milestoneDates??{contactedDate:new Date().toISOString().slice(0,10)});
-    if(!milestoneDates.contactedDate)milestoneDates.contactedDate=new Date().toISOString().slice(0,10);
+    const milestoneDateValues=record(mergeMilestoneDates({},b.milestoneDates??{contactedDate:new Date().toISOString().slice(0,10)}));
+    if(!milestoneDateValues.contactedDate)milestoneDateValues.contactedDate=new Date().toISOString().slice(0,10);
+    const milestoneDates=milestoneDateValues as Prisma.InputJsonObject;
     const details=mergeDetails({},b.details);
     return this.prisma.sourcingProject.create({data:{
       customerId,name:txt(b.name,200,true),description:txt(b.description,5000),currency,
@@ -141,15 +142,19 @@ export class ProjectsController {
     const published=typeof b.published==='boolean'?b.published:current.published;
     const currency=b.currency===undefined?current.currency:txt(b.currency,3,true).toUpperCase();
     if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
-    const milestoneDates=mergeMilestoneDates(current.milestoneDates,b.milestoneDates);
+    const milestoneDateValues=record(mergeMilestoneDates(current.milestoneDates,b.milestoneDates));
     if(b.stage!==undefined && normalizeProjectStage(current.stage)!==stage){
       const milestone=PROJECT_MILESTONES.find(item=>item.label===stage);
-      if(milestone && !milestoneDates[milestone.key])milestoneDates[milestone.key]=new Date().toISOString().slice(0,10);
+      if(milestone && !milestoneDateValues[milestone.key])milestoneDateValues[milestone.key]=new Date().toISOString().slice(0,10);
     }
+    const milestoneDates=milestoneDateValues as Prisma.InputJsonObject;
     const details=mergeDetails(current.details,b.details);
-    const sampleQuoteId=optionalId(b.sampleQuoteId)===undefined?current.sampleQuoteId:optionalId(b.sampleQuoteId);
-    const sampleInvoiceId=optionalId(b.sampleInvoiceId)===undefined?current.sampleInvoiceId:optionalId(b.sampleInvoiceId);
-    let samplePaymentId=optionalId(b.samplePaymentId)===undefined?current.samplePaymentId:optionalId(b.samplePaymentId);
+    const quoteInput=optionalId(b.sampleQuoteId);
+    const invoiceInput=optionalId(b.sampleInvoiceId);
+    const paymentInput=optionalId(b.samplePaymentId);
+    const sampleQuoteId=quoteInput===undefined?current.sampleQuoteId:quoteInput;
+    const sampleInvoiceId=invoiceInput===undefined?current.sampleInvoiceId:invoiceInput;
+    let samplePaymentId=paymentInput===undefined?current.samplePaymentId:paymentInput;
     if(sampleQuoteId){
       const quote=await this.prisma.quote.findFirst({where:{id:sampleQuoteId,organizationId:org,customerId:current.customerId,deletedAt:null},select:{id:true}});
       if(!quote)throw new NotFoundException('Choose a quotation belonging to this customer');
@@ -187,7 +192,7 @@ export class ProjectsController {
     ]);
     return {
       quotes:quotes.map(q=>({...q,total:q.total.toString()})),
-      invoices:invoices.map(i=>({...i,total:i.total.toString(),amountPaid:i.amountPaid.toString(),payments:undefined})),
+      invoices:invoices.map(({payments,...i})=>({...i,total:i.total.toString(),amountPaid:i.amountPaid.toString()})),
       payments:invoices.flatMap(i=>i.payments.map(p=>({id:p.id,amount:p.amount.toString(),paidAt:p.paidAt,method:p.method,invoiceNumber:i.number,currency:i.currency}))),
     };
   }
@@ -268,7 +273,7 @@ export class PortalProjectsController {
     });
     return Promise.all(projects.map(async project=>{
       const [quote,invoice,payment]=await Promise.all([
-        project.sampleQuoteId?this.prisma.quote.findFirst({where:{id:project.sampleQuoteId,organizationId:portal.customer.organizationId,customerId:portal.customerId,portalVisible:true,deletedAt:null,status:{not:'DRAFT'}},select:{number:true,status:true,currency:true,total:true}}):null,
+        project.sampleQuoteId?this.prisma.quote.findFirst({where:{id:project.sampleQuoteId,organizationId:portal.customer.organizationId,customerId:portal.customerId,portalVisible:true,deletedAt:null,status:{notIn:['DRAFT','CANCELLED']}},select:{number:true,status:true,currency:true,total:true}}):null,
         project.sampleInvoiceId?this.prisma.invoice.findFirst({where:{id:project.sampleInvoiceId,organizationId:portal.customer.organizationId,customerId:portal.customerId,vendorId:null,status:{notIn:['DRAFT','CANCELLED','VOID']}},select:{number:true,status:true,currency:true,total:true,amountPaid:true}}):null,
         project.samplePaymentId?this.prisma.payment.findFirst({where:{id:project.samplePaymentId,organizationId:portal.customer.organizationId,voidedAt:null,invoice:{id:project.sampleInvoiceId??undefined,organizationId:portal.customer.organizationId,customerId:portal.customerId,vendorId:null}},select:{amount:true,paidAt:true,method:true,invoice:{select:{number:true}}}}):null,
       ]);
