@@ -346,7 +346,7 @@ export class CustomerNdaService {
     if (nda.status !== CustomerNdaStatus.PENDING) throw new ConflictException('This NDA is no longer awaiting signature.');
     const signedAt = new Date();
     const snapshot = nda.snapshot as unknown as CustomerNdaSnapshot;
-    const pdf = createCustomerNdaPdf(snapshot, signatureData, signedAt, CONSENT_TEXT);
+    const pdf = createCustomerNdaPdf(snapshot, signatureData, signedAt, CONSENT_TEXT, { ip: clientIp, userAgent });
     const pdfHash = createHash('sha256').update(pdf).digest('hex');
     await this.prisma.$transaction(async tx => {
       const updated = await tx.customerNda.updateMany({

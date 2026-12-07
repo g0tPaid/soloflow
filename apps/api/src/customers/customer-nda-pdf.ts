@@ -54,7 +54,7 @@ function imageObject(bytes: Buffer, width: number, height: number) {
   ]);
 }
 
-export function createCustomerNdaPdf(snapshot: CustomerNdaSnapshot, signatureData?: string | null, signedAt?: Date | null, consentText?: string | null): Buffer {
+export function createCustomerNdaPdf(snapshot: CustomerNdaSnapshot, signatureData?: string | null, signedAt?: Date | null, consentText?: string | null, audit?: { ip?: string | null; userAgent?: string | null }): Buffer {
   const pages: string[] = [];
   let commands: string[] = [];
   let y = 780;
@@ -137,9 +137,11 @@ export function createCustomerNdaPdf(snapshot: CustomerNdaSnapshot, signatureDat
   text('Signing record', 11, true);
   text('NDA reference: ' + snapshot.number, 9);
   text('Signed at: ' + (signedAt ? signedAt.toISOString() : 'Not signed'), 9);
-  text('Consent: ' + (consentText || 'Not yet provided'), 8.2);
+  paragraph('Consent: ' + (consentText || 'Not yet provided'), 8.2);
   text('Verification method: customer-specific private dashboard signing link', 8.2);
-  text('Audit note: signing time, browser details and network address are recorded by the service.', 8.2);
+  if (audit?.ip) paragraph('Network address recorded: ' + audit.ip, 8.2);
+  if (audit?.userAgent) paragraph('Browser recorded: ' + audit.userAgent, 8.2);
+  text('Audit record: the original consent and signing metadata are retained with this signed document.', 8.2);
   if (!signedAt) text('DRAFT - This copy is not an executed agreement.', 9, true, 48, '0.70 0.12 0.16');
   if (commands.length) {
     commands.push('0.82 0.84 0.88 RG 48 42 m 547 42 l S');
