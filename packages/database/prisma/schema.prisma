@@ -390,10 +390,26 @@ model CustomerWallet {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  transactions CustomerWalletTransaction[]
 
   @@map("customer_wallets")
 }
 
+model CustomerWalletTransaction {
+  id             String   @id @default(cuid())
+  customerId     String
+  type           String
+  amount         Decimal  @db.Decimal(12, 2)
+  currency       String
+  description    String
+  idempotencyKey String
+  createdAt      DateTime @default(now())
+  wallet         CustomerWallet @relation(fields: [customerId], references: [customerId], onDelete: Cascade)
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt])
+  @@map("customer_wallet_transactions")
+}
 model DropshipPortal {
   customerId String   @id
   tokenHash  String   @unique
