@@ -899,6 +899,7 @@ model SourcingProject {
   updatedAt   DateTime @updatedAt
   customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   products    SourcingProjectProduct[]
+  images      SourcingProjectImage[]
 
   @@index([customerId, createdAt])
   @@map("sourcing_projects")
@@ -924,4 +925,15 @@ model SourcingProjectProduct {
 
   @@index([projectId, createdAt])
   @@map("sourcing_project_products")
+}
+
+model SourcingProjectImage {
+  id String @id @default(cuid())
+  projectId String
+  name String
+  data String
+  createdAt DateTime @default(now())
+  project SourcingProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@index([projectId, createdAt])
+  @@map("sourcing_project_images")
 }

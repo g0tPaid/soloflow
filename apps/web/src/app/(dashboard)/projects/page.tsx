@@ -1,16 +1,22 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ChangeEvent } from 'react';
 import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { apiFetch, type Customer, type PaginatedResult } from '@/lib/api';
 import { PROJECT_STAGES, type CustomerProject, type ProjectProduct } from '@/lib/customer-projects';
+import { CURRENCIES } from '@flowbooks/shared';
+import { compressImageFile } from '@/lib/compress-image';
 import { ProjectProgress } from '@/components/customer-projects';
 
 type AdminProduct = ProjectProduct & { purchasePrice?:string|null; supplierNotes?:string|null };
 type AdminProject = Omit<CustomerProject,'products'> & { customer:{id:string;name:string}; published:boolean; products:AdminProduct[] };
 const field='w-full rounded-lg border bg-background px-3 py-2 text-sm';
+type ReferenceImage={id:string;name:string;data:string};
+type Requirement={key:number;name:string;specifications:string;quantity:string;sellingPrice:string;productImageUrl:string};
+const blankRequirement=(key:number):Requirement=>({key,name:'',specifications:'',quantity:'1',sellingPrice:'',productImageUrl:''});
+const money=(n:number,currency:string)=>new Intl.NumberFormat('en',{style:'currency',currency,maximumFractionDigits:4}).format(n);
 const action='rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50';
 
 export default function ProjectsPage() {
@@ -23,10 +29,32 @@ export default function ProjectsPage() {
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [selected,setSelected]=useState('');
+  const [requirements,setRequirements]=useState<Requirement[]>([]);
+  const [nextKey,setNextKey]=useState(1);
+  const [uploading,setUploading]=useState(false);
   const [editing,setEditing]=useState<AdminProduct|null>(null);
   const projects=useQuery({queryKey:['sourcing-projects',organizationId],queryFn:()=>apiFetch<AdminProject[]>('/projects',auth),enabled});
   const customers=useQuery({queryKey:['project-customers',organizationId],queryFn:()=>apiFetch<PaginatedResult<Customer>>('/customers?limit=100',auth),enabled});
   const current=projects.data?.find(p=>p.id===selected);
+  const images=useQuery({queryKey:['project-images',organizationId,selected],queryFn:()=>apiFetch<ReferenceImage[]>('/projects/'+selected+'/images',auth),enabled:enabled&&!!selected});
+  function addRequirement(){setRequirements(r=>[...r,blankRequirement(nextKey)]);setNextKey(k=>k+1);}
+  function updateRequirement(key:number,field:Exclude<keyof Requirement,'key'>,value:string){setRequirements(r=>r.map(p=>p.key===key?{...p,[field]:value}:p));}
+  async function uploadImages(e:ChangeEvent<HTMLInputElement>){
+    const files=Array.from(e.target.files??[]);e.target.value='';
+    if(!current||uploading||busy||!images.isSuccess)return;
+    const id=current.id;
+    if(files.length+(images.data?.length??0)>25){setError('Maximum 25 reference images per project.');return;}
+    setUploading(true);setError('');
+    try{
+      for(const file of files){
+        if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>15*1024*1024)throw new Error('Choose JPG, PNG or WebP images under 15 MB.');
+        const data=await compressImageFile(file,{maxWidth:1600,maxHeight:1600,maxBytes:350000});
+        if(data.length>500000)throw new Error('Image is too large after compression. Choose a smaller image.');
+        await apiFetch('/projects/'+id+'/images',{...auth,method:'POST',body:JSON.stringify({name:file.name,data})});
+      }
+    }catch(e){setError(e instanceof Error?e.message:'Could not upload images');}
+    finally{await images.refetch();setUploading(false);}
+  }
   async function save(endpoint:string,method:string,body:unknown) {
     if(busy||!enabled)return false;
     setBusy(true);setError('');
@@ -36,7 +64,13 @@ export default function ProjectsPage() {
   }
   async function create(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=e.currentTarget;const data=Object.fromEntries(new FormData(form));
-    if(await save('/projects','POST',data))form.reset();
+    if(busy||!enabled)return;
+    setBusy(true);setError('');
+    try{
+      const result=await apiFetch<{id:string}>('/projects',{...auth,method:'POST',body:JSON.stringify({...data,products:requirements.map(({key,...p})=>({...p,quantity:Number(p.quantity)}))})});
+      setRequirements([]);form.reset();setEditing(null);setSelected(result.id);await projects.refetch();
+    }catch(e){setError(e instanceof Error?e.message:'Could not create project');}
+    finally{setBusy(false);}
   }
   async function product(e:FormEvent<HTMLFormElement>){
     e.preventDefault();if(!current)return;const form=e.currentTarget;const data=Object.fromEntries(new FormData(form));
@@ -53,8 +87,20 @@ export default function ProjectsPage() {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Customer<select className={field} name="customerId" required defaultValue=""><option value="" disabled>Select customer</option>{customers.data?.data.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
         <label className="text-sm">Project name<input className={field} name="name" required maxLength={200}/></label>
-        <label className="text-sm">Currency<input className={field} name="currency" defaultValue="USD" required maxLength={3}/></label>
+        <label className="text-sm">Currency<select className={field} name="currency" defaultValue="USD" required>{CURRENCIES.map(c=><option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
         <label className="text-sm">Requirements<textarea className={field} name="description" maxLength={5000}/></label>
+      </div>
+      <div className="space-y-3 rounded-lg border p-3">
+        <div className="flex items-center justify-between"><h3 className="font-semibold">Product requirements</h3><button type="button" className={action} disabled={busy||requirements.length>=100} onClick={addRequirement}>+ Add product</button></div>
+        {requirements.map((p,i)=><div key={p.key} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-2">
+          <div className="flex justify-between sm:col-span-2"><strong>Product {i+1}</strong><button type="button" className="text-sm text-red-600" onClick={()=>setRequirements(r=>r.filter(x=>x.key!==p.key))}>Remove</button></div>
+          <label className="text-sm">Product name<input className={field} value={p.name} maxLength={200} required onChange={e=>updateRequirement(p.key,'name',e.target.value)}/></label>
+          <label className="text-sm">Quantity<input type="number" className={field} min="1" max="100000000" step="1" required value={p.quantity} onChange={e=>updateRequirement(p.key,'quantity',e.target.value)}/></label>
+          <label className="text-sm">Specifications<textarea className={field} value={p.specifications} maxLength={5000} onChange={e=>updateRequirement(p.key,'specifications',e.target.value)}/></label>
+          <label className="text-sm">Selling price / piece<input type="number" className={field} min="0" step="0.0001" value={p.sellingPrice} onChange={e=>updateRequirement(p.key,'sellingPrice',e.target.value)}/></label>
+          <label className="text-sm sm:col-span-2">Product image HTTPS URL<input type="url" className={field} value={p.productImageUrl} onChange={e=>updateRequirement(p.key,'productImageUrl',e.target.value)}/></label>
+        </div>)}
+        <p className="text-xs text-muted-foreground">After creating the project, upload all customer reference photos to its image bucket.</p>
       </div>
       <button className={action} disabled={busy}>Create project</button>
     </form>
@@ -73,15 +119,25 @@ export default function ProjectsPage() {
           <select aria-label="Project stage" className={field} value={current.stage} disabled={busy} onChange={e=>void save('/projects/'+current.id,'PATCH',{stage:e.target.value})}>{PROJECT_STAGES.map(s=><option key={s}>{s}</option>)}</select>
           <button className={action} disabled={busy} onClick={()=>void save('/projects/'+current.id,'PATCH',{published:!current.published})}>{current.published?'Hide from customer':'Publish to customer'}</button>
         </div>
-        <h3 className="font-semibold">Products</h3>
+        <label className="block text-sm">Project currency<select className={field} value={current.currency} disabled={busy} onChange={e=>{if(window.confirm('Change the currency label for this project? Existing prices will not be converted.'))void save('/projects/'+current.id,'PATCH',{currency:e.target.value});}}>{!CURRENCIES.some(c=>c.code===current.currency)&&<option>{current.currency}</option>}{CURRENCIES.map(c=><option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
+        <div className="space-y-3 rounded-xl border border-dashed p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Customer image bucket ({images.data?.length??0}/25)</h3><label className="cursor-pointer rounded-lg border px-3 py-2 text-sm">{uploading?'Uploading…':'+ Upload images'}<input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={busy||uploading||!images.isSuccess} className="sr-only" onChange={uploadImages}/></label></div>
+          <p className="text-xs text-muted-foreground">Keep customer-supplied designs and reference photos together. Internal only.</p>
+          {images.isError&&<p className="text-sm text-red-600">Could not load images. <button onClick={()=>void images.refetch()}>Retry</button></p>}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{images.data?.map(img=><div key={img.id} className="overflow-hidden rounded-lg border"><a href={img.data} download={img.name}><img src={img.data} alt={img.name} className="aspect-square w-full object-contain bg-muted"/></a><p className="truncate px-2 text-xs">{img.name}</p><button className="px-2 py-1 text-xs text-red-600" disabled={uploading||busy} onClick={async()=>{if(window.confirm('Remove this reference image?')&&await save('/projects/'+current.id+'/images/'+img.id,'DELETE',{}))await images.refetch();}}>Remove</button></div>)}</div>
+        </div>
+        <div className="flex items-center justify-between"><h3 className="font-semibold">Products</h3><button className={action} onClick={()=>{setEditing(null);document.getElementById('project-product-form')?.scrollIntoView({behavior:'smooth'});}}>+ Add product</button></div>
         {current.products.map(p=><div key={p.id} className="rounded-lg border p-3 text-sm">
           <div className="flex justify-between gap-3"><strong>{p.name}</strong></div>
           <p>{p.quantity} pcs · {current.currency} {p.sellingPrice??'Not priced'} / pc</p>
+          {p.sellingPrice!==null&&<p>Line total: {money(Number(p.sellingPrice)*p.quantity,current.currency)}</p>}
           <p className="text-muted-foreground">Internal purchase cost: {p.purchasePrice??'Not set'}</p>
           
           <button className="mt-2 text-primary underline" onClick={()=>setEditing(p)}>Edit proposal</button>
+          <button className="ml-3 text-red-600 underline" disabled={busy} onClick={()=>{if(window.confirm('Remove this product from the project?'))void save('/projects/'+current.id+'/products/'+p.id,'DELETE',{});}}>Remove</button>
         </div>)}
-        <form key={current.id+':'+(editing?.id??'new')} onSubmit={product} className="space-y-3 rounded-lg border p-3">
+        <p className="rounded-lg bg-muted p-3 font-semibold">Project total: {money(current.products.reduce((sum,p)=>sum+Number(p.sellingPrice??0)*p.quantity,0),current.currency)} {current.products.some(p=>p.sellingPrice===null)&&<span className="text-xs font-normal">(priced products only)</span>}</p>
+        <form id="project-product-form" key={current.id+':'+(editing?.id??'new')} onSubmit={product} className="space-y-3 rounded-lg border p-3">
           <h3 className="font-semibold">{editing?'Revise product':'Add product'}</h3>
           {[
             ['name','Product name',editing?.name??''],

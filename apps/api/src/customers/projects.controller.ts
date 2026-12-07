@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, Body, Controller, Get, Post, Patch, Param, Headers, Header, HttpCode, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, Body, Controller, Get, Post, Patch, Delete, Param, Headers, Header, HttpCode, Req, UseGuards } from '@nestjs/common';
 import { TENANT_HEADER } from '@flowbooks/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -25,6 +25,10 @@ function url(value:unknown):string|null {
   let parsed: URL; try { parsed=new URL(value); } catch { throw new BadRequestException('Invalid image URL'); }
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new BadRequestException('HTTPS URL required');
   return value;
+}
+function productData(b:Record<string,unknown>) {
+  if(typeof b.quantity!=='number'||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>100000000) throw new BadRequestException('Invalid quantity');
+  return {name:txt(b.name,200,true),specifications:txt(b.specifications,5000),quantity:b.quantity,sellingPrice:price(b.sellingPrice),purchasePrice:price(b.purchasePrice),supplierNotes:txt(b.supplierNotes,5000),designUrl:url(b.designUrl),productImageUrl:url(b.productImageUrl)};
 }
 function bodyObject(value:unknown):Record<string,unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('Invalid request');
@@ -53,7 +57,9 @@ export class ProjectsController {
     if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
     const customer=await this.prisma.customer.findFirst({where:{id:customerId,organizationId:org,isActive:true},select:{id:true}});
     if(!customer) throw new NotFoundException();
-    return this.prisma.sourcingProject.create({data:{customerId,name:txt(b.name,200,true),description:txt(b.description,5000),currency}});
+    const requirements=b.products===undefined?[]:b.products;
+    if(!Array.isArray(requirements)||requirements.length>100) throw new BadRequestException('Maximum 100 products per request');
+    return this.prisma.sourcingProject.create({data:{customerId,name:txt(b.name,200,true),description:txt(b.description,5000),currency,products:{create:requirements.map(item=>productData(bodyObject(item)))}}});
   }
   @Patch(':id')
   @Header('Cache-Control','private, no-store')
@@ -65,7 +71,9 @@ export class ProjectsController {
     if(!stages.includes(stage)) throw new BadRequestException('Invalid stage');
     if(b.published!==undefined && typeof b.published!=='boolean') throw new BadRequestException('Invalid publish flag');
     const published=typeof b.published==='boolean'?b.published:current.published;
-    const result=await this.prisma.sourcingProject.updateMany({where:{id,customer:{organizationId:org,isActive:true},updatedAt:current.updatedAt},data:{stage,published,...(b.name!==undefined?{name:txt(b.name,200,true)}:{}),...(b.description!==undefined?{description:txt(b.description,5000)}:{})}});
+    const currency=b.currency===undefined?current.currency:txt(b.currency,3,true).toUpperCase();
+    if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
+    const result=await this.prisma.sourcingProject.updateMany({where:{id,customer:{organizationId:org,isActive:true},updatedAt:current.updatedAt},data:{stage,published,currency,...(b.name!==undefined?{name:txt(b.name,200,true)}:{}),...(b.description!==undefined?{description:txt(b.description,5000)}:{})}});
     if(result.count!==1) throw new ConflictException('Refresh the project and try again');
     return {ok:true};
   }
@@ -75,8 +83,7 @@ export class ProjectsController {
     await this.manager(org,req.user.sub); const b=bodyObject(input);
     const project=await this.prisma.sourcingProject.findFirst({where:{id,customer:{organizationId:org,isActive:true}},select:{id:true}});
     if(!project) throw new NotFoundException();
-    if(typeof b.quantity!=='number'||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>100000000) throw new BadRequestException('Invalid quantity');
-    return this.prisma.sourcingProjectProduct.create({data:{projectId:id,name:txt(b.name,200,true),specifications:txt(b.specifications,5000),quantity:b.quantity,sellingPrice:price(b.sellingPrice),purchasePrice:price(b.purchasePrice),supplierNotes:txt(b.supplierNotes,5000),designUrl:url(b.designUrl),productImageUrl:url(b.productImageUrl)}});
+    return this.prisma.sourcingProjectProduct.create({data:{projectId:id,...productData(b)}});
   }
   @Patch(':id/products/:productId')
   @Header('Cache-Control','private, no-store')
@@ -86,6 +93,43 @@ export class ProjectsController {
     if(typeof b.quantity!=='number'||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>100000000) throw new BadRequestException('Invalid quantity');
     const result=await this.prisma.sourcingProjectProduct.updateMany({where:{id:productId,projectId:id,revision:b.revision,project:{customer:{organizationId:org,isActive:true}}},data:{name:txt(b.name,200,true),specifications:txt(b.specifications,5000),quantity:b.quantity,sellingPrice:price(b.sellingPrice),purchasePrice:price(b.purchasePrice),supplierNotes:txt(b.supplierNotes,5000),designUrl:url(b.designUrl),productImageUrl:url(b.productImageUrl),revision:{increment:1}}});
     if(result.count!==1) throw new ConflictException('Refresh the project or check its stage');
+    return {ok:true};
+  }
+  @Delete(':id/products/:productId')
+  async removeProduct(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string,@Param('productId') productId:string) {
+    await this.manager(org,req.user.sub);
+    const result=await this.prisma.sourcingProjectProduct.deleteMany({where:{id:productId,projectId:id,project:{customer:{organizationId:org,isActive:true}}}});
+    if(result.count!==1) throw new NotFoundException();
+    return {ok:true};
+  }
+  @Get(':id/images')
+  @Header('Cache-Control','private, no-store')
+  async images(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string) {
+    await this.manager(org,req.user.sub);
+    return this.prisma.sourcingProjectImage.findMany({where:{projectId:id,project:{customer:{organizationId:org,isActive:true}}},orderBy:{createdAt:'asc'},take:25});
+  }
+  @Post(':id/images')
+  @Header('Cache-Control','private, no-store')
+  async addImage(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string,@Body() input:unknown) {
+    await this.manager(org,req.user.sub); const b=bodyObject(input);
+    const project=await this.prisma.sourcingProject.findFirst({where:{id,customer:{organizationId:org,isActive:true}},select:{id:true}});
+    if(!project) throw new NotFoundException();
+    const data=txt(b.data,500000,true);
+    const match=/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
+    if(!match) throw new BadRequestException('Valid JPG, PNG or WebP image required');
+    const bytes=Buffer.from(match[2],'base64');
+    const valid=match[1]==='jpeg'?bytes[0]===255&&bytes[1]===216:match[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
+    if(!valid) throw new BadRequestException('Invalid image content');
+    return this.prisma.$transaction(async tx=>{
+      if(await tx.sourcingProjectImage.count({where:{projectId:id}})>=25) throw new BadRequestException('Maximum 25 reference images per project');
+      return tx.sourcingProjectImage.create({data:{projectId:id,name:txt(b.name,255,true),data}});
+    }, {isolationLevel:'Serializable'});
+  }
+  @Delete(':id/images/:imageId')
+  async removeImage(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string,@Param('imageId') imageId:string) {
+    await this.manager(org,req.user.sub);
+    const result=await this.prisma.sourcingProjectImage.deleteMany({where:{id:imageId,projectId:id,project:{customer:{organizationId:org,isActive:true}}}});
+    if(result.count!==1) throw new NotFoundException();
     return {ok:true};
   }
 }
