@@ -26,7 +26,7 @@ jobs:
       - run: pnpm db:generate
       - run: pnpm --filter './packages/*' build
       - run: pnpm --filter @flowbooks/api lint
-      - run: pnpm --filter @flowbooks/api exec jest --runInBand src/customers/customer-nda-pdf.spec.ts src/customers/customer-wallet.spec.ts src/customers/customer-wallet-schema.spec.ts
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand src/customers/customer-nda-pdf.spec.ts src/customers/customer-wallet.spec.ts src/customers/customer-wallet-schema.spec.ts src/invoices/wallet-invoice-payment.spec.ts
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
       - run: pnpm --filter @flowbooks/web exec vitest run button customer-balance-wallet customer-view
       - run: node --check integrations/whatsapp-api/server.cjs
