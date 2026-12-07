@@ -153,7 +153,7 @@ describe('private partner shipment view', () => {
     expect(html).toContain('data-stage-open="wallet-package-0"');
     expect(html).toContain('href="?packagePhoto='+photoId+'"');
     expect(html).toContain('Package weight: 8.4 kg');
-    expect(html).toContain('wallet-photo-pulse');
+    expect(html).not.toContain('wallet-photo-pulse');
     expect(html).not.toContain('aria-label="Order products"');
   });
 
