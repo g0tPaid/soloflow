@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, type FormEvent, type ChangeEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ChangeEvent } from 'react';
+import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
 import { useOrganizationId } from '@/hooks/use-organization';
-import { apiFetch, type Customer, type PaginatedResult } from '@/lib/api';
+import { apiFetch, apiUpload, apiFetchBlob, type Customer, type PaginatedResult } from '@/lib/api';
+import { canManageProjects } from '@/lib/project-access';
 import { PROJECT_STAGES, normalizeProjectStage, type CustomerProject, type ProjectProduct } from '@/lib/customer-projects';
 import { CURRENCIES, PROJECT_MILESTONES } from '@flowbooks/shared';
 import { compressImageFile } from '@/lib/compress-image';
@@ -14,17 +16,40 @@ type AdminProduct = ProjectProduct & { purchasePrice?:string|null; supplierNotes
 type AdminProject = Omit<CustomerProject,'products'> & { customer:{id:string;name:string}; published:boolean; updatedAt:string; sampleQuoteId:string|null; sampleInvoiceId:string|null; samplePaymentId:string|null; products:AdminProduct[] };
 type FinancialRecords={quotes:{id:string;number:string;status:string;currency:string;total:string}[];invoices:{id:string;number:string;status:string;currency:string;total:string;amountPaid:string}[];payments:{id:string;amount:string;paidAt:string;method:string;invoiceNumber:string;currency:string}[]};
 const field='w-full rounded-lg border bg-background px-3 py-2 text-sm';
+type Requirement = {key:number;name:string;specifications:string;quantity:string;sellingPrice:string;productImageUrl:string;images:File[]};
+type ProductImage={id:string;name:string;contentType:string;sizeBytes:string;createdAt:string};
 type ReferenceImage={id:string;name:string;category:string;notes:string;createdAt:string;data:string};
-type Requirement={key:number;name:string;specifications:string;quantity:string;sellingPrice:string;productImageUrl:string};
-const blankRequirement=(key:number):Requirement=>({key,name:'',specifications:'',quantity:'1',sellingPrice:'',productImageUrl:''});
+const blankRequirement=(key:number):Requirement=>({key,name:'',specifications:'',quantity:'1',sellingPrice:'',productImageUrl:'',images:[]});
 const money=(n:number,currency:string)=>new Intl.NumberFormat('en',{style:'currency',currency,maximumFractionDigits:4}).format(n);
 const action='rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50';
 
+function ProductImagePreview({image,endpoint,token,organizationId,onRemove,disabled}:{image:ProductImage;endpoint:string;token?:string;organizationId?:string;onRemove:()=>void;disabled:boolean}) {
+  const [src,setSrc]=useState('');
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    let cancelled=false;
+    let objectUrl:string|undefined;
+    setSrc('');
+    setFailed(false);
+    void apiFetchBlob(endpoint,{token,organizationId}).then(blob=>{
+      objectUrl=URL.createObjectURL(blob);
+      if(cancelled)URL.revokeObjectURL(objectUrl);else setSrc(objectUrl);
+    }).catch(()=>{if(!cancelled)setFailed(true);});
+    return ()=>{cancelled=true;if(objectUrl)URL.revokeObjectURL(objectUrl);};
+  },[endpoint,token,organizationId]);
+  return <div className="overflow-hidden rounded-lg border">
+    {src?<img src={src} alt={image.name} className="aspect-square w-full bg-muted object-contain"/>:<div className="flex aspect-square items-center justify-center bg-muted text-xs text-muted-foreground">{failed?'Preview unavailable':'Loading image…'}</div>}
+    <div className="space-y-1 p-2"><p className="truncate text-xs font-medium" title={image.name}>{image.name}</p><p className="text-xs text-muted-foreground">{(Number(image.sizeBytes)/1024/1024).toFixed(2)} MB</p><button type="button" className="text-xs text-red-600 underline" disabled={disabled} onClick={onRemove}>Remove image</button></div>
+  </div>;
+}
+
 export default function ProjectsPage() {
   const {data:session}=useSession();
+  const router=useRouter();
   const {organizationId,organization}=useOrganizationId();
   const token=session?.accessToken;
-  const allowed=organization?.role==='OWNER'||organization?.role==='ADMIN';
+  const allowed=canManageProjects(organization?.role);
+  useEffect(()=>{if(organization&&!allowed)router.replace('/dashboard');},[organization,allowed,router]);
   const enabled=!!token&&!!organizationId&&allowed;
   const auth={token,organizationId:organizationId??undefined};
   const [error,setError]=useState('');
@@ -33,6 +58,7 @@ export default function ProjectsPage() {
   const [requirements,setRequirements]=useState<Requirement[]>([]);
   const [nextKey,setNextKey]=useState(1);
   const [uploading,setUploading]=useState(false);
+  const [productFiles,setProductFiles]=useState<File[]>([]);
   const [assetCategory,setAssetCategory]=useState('Other');
   const [assetNotes,setAssetNotes]=useState('');
   const [editing,setEditing]=useState<AdminProduct|null>(null);
@@ -41,8 +67,11 @@ export default function ProjectsPage() {
   const current=projects.data?.find(p=>p.id===selected);
   const images=useQuery({queryKey:['project-images',organizationId,selected],queryFn:()=>apiFetch<ReferenceImage[]>('/projects/'+selected+'/images',auth),enabled:enabled&&!!selected});
   const financialRecords=useQuery({queryKey:['project-financial-records',organizationId,selected],queryFn:()=>apiFetch<FinancialRecords>('/projects/'+selected+'/financial-records',auth),enabled:enabled&&!!selected});
+  const productImages=useQuery({queryKey:['project-product-images',organizationId,selected,editing?.id],queryFn:()=>apiFetch<ProductImage[]>('/projects/'+selected+'/products/'+editing!.id+'/images',auth),enabled:enabled&&!!selected&&!!editing});
   function addRequirement(){setRequirements(r=>[...r,blankRequirement(nextKey)]);setNextKey(k=>k+1);}
-  function updateRequirement(key:number,field:Exclude<keyof Requirement,'key'>,value:string){setRequirements(r=>r.map(p=>p.key===key?{...p,[field]:value}:p));}
+  function updateRequirement(key:number,field:Exclude<keyof Requirement,'key'|'images'>,value:string){setRequirements(r=>r.map(p=>p.key===key?{...p,[field]:value}:p));}
+  function addRequirementImages(key:number,files:File[]){setRequirements(r=>r.map(p=>p.key===key?{...p,images:[...p.images,...files]}:p));}
+  function removeRequirementImage(key:number,index:number){setRequirements(r=>r.map(p=>p.key===key?{...p,images:p.images.filter((_,i)=>i!==index)}:p));}
   async function uploadImages(e:ChangeEvent<HTMLInputElement>){
     const files=Array.from(e.target.files??[]);e.target.value='';
     if(!current||uploading||busy||!images.isSuccess)return;
@@ -69,18 +98,58 @@ export default function ProjectsPage() {
   async function create(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=e.currentTarget;const data=Object.fromEntries(new FormData(form));
     if(busy||!enabled)return;
+    const requestedProducts=requirements;
     setBusy(true);setError('');
+    let createdProjectId='';
     try{
-      const result=await apiFetch<{id:string}>('/projects',{...auth,method:'POST',body:JSON.stringify({...data,milestoneDates:{contactedDate:String(data.contactedDate??'')},products:requirements.map(({key,...p})=>({...p,quantity:Number(p.quantity)}))})});
-      setRequirements([]);form.reset();setEditing(null);setSelected(result.id);await projects.refetch();
-    }catch(e){setError(e instanceof Error?e.message:'Could not create project');}
-    finally{setBusy(false);}
+      const result=await apiFetch<{id:string}>('/projects',{...auth,method:'POST',body:JSON.stringify({...data,milestoneDates:{contactedDate:String(data.contactedDate??'')},products:[]})});
+      createdProjectId=result.id;
+      setSelected(result.id);setRequirements([]);form.reset();
+      let firstUploadFailure:{product:AdminProduct;files:File[]}|null=null;
+      for(const requirement of requestedProducts){
+        const created=await apiFetch<AdminProduct>('/projects/'+result.id+'/products',{...auth,method:'POST',body:JSON.stringify({...requirement,images:undefined,quantity:Number(requirement.quantity)})});
+        const failedFiles:File[]=[];
+        for(const file of requirement.images){
+          try{await apiUpload('/projects/'+result.id+'/products/'+created.id+'/images',file,auth);}
+          catch{failedFiles.push(file);}
+        }
+        if(failedFiles.length&&!firstUploadFailure)firstUploadFailure={product:created,files:failedFiles};
+      }
+      await projects.refetch();
+      if(firstUploadFailure){
+        setEditing(firstUploadFailure.product);setProductFiles(firstUploadFailure.files);
+        setError('Project created. Some customer images could not be uploaded; retry them in the selected product.');
+      }else{
+        setEditing(null);setProductFiles([]);
+      }
+    }catch(e){
+      if(createdProjectId){setSelected(createdProjectId);await projects.refetch();setError('Project created, but a product could not be saved. Open the project and add the missing product. '+(e instanceof Error?e.message:''));}
+      else setError(e instanceof Error?e.message:'Could not create project');
+    }finally{setBusy(false);}
   }
   async function product(e:FormEvent<HTMLFormElement>){
     e.preventDefault();if(!current)return;const form=e.currentTarget;const data=Object.fromEntries(new FormData(form));
     const body={...data,quantity:Number(data.quantity),...(editing?{revision:editing.revision}:{})};
-    const ok=await save('/projects/'+current.id+'/products'+(editing?'/'+editing.id:''),editing?'PATCH':'POST',body);
-    if(ok){setEditing(null);form.reset();}
+    if(busy||!enabled)return;
+    setBusy(true);setError('');
+    try{
+      let productId=editing?.id;
+      let savedProduct=editing;
+      if(editing){
+        await apiFetch('/projects/'+current.id+'/products/'+editing.id,{...auth,method:'PATCH',body:JSON.stringify(body)});
+        savedProduct={...editing,name:String(data.name),specifications:String(data.specifications??''),quantity:Number(data.quantity),sellingPrice:String(data.sellingPrice??'')||null,revision:editing.revision+1};
+      }else{
+        savedProduct=await apiFetch<AdminProduct>('/projects/'+current.id+'/products',{...auth,method:'POST',body:JSON.stringify(body)});
+        productId=savedProduct.id;
+        setEditing(savedProduct);
+      }
+      if(productId){
+        for(const file of productFiles)await apiUpload('/projects/'+current.id+'/products/'+productId+'/images',file,auth);
+      }
+      setProductFiles([]);setEditing(null);form.reset();
+      await projects.refetch();
+    }catch(e){setError(e instanceof Error?e.message:'Could not save product or upload its images');}
+    finally{setBusy(false);}
   }
   async function saveTimeline(e:FormEvent<HTMLFormElement>){
     e.preventDefault();if(!current)return;
@@ -119,8 +188,12 @@ export default function ProjectsPage() {
           <label className="text-sm">Specifications<textarea className={field} value={p.specifications} maxLength={5000} onChange={e=>updateRequirement(p.key,'specifications',e.target.value)}/></label>
           <label className="text-sm">Selling price / piece<input type="number" className={field} min="0" step="0.0001" value={p.sellingPrice} onChange={e=>updateRequirement(p.key,'sellingPrice',e.target.value)}/></label>
           <label className="text-sm sm:col-span-2">Product image HTTPS URL<input type="url" className={field} value={p.productImageUrl} onChange={e=>updateRequirement(p.key,'productImageUrl',e.target.value)}/></label>
+          <div className="space-y-2 sm:col-span-2">
+            <label className="block text-sm font-medium">Customer-provided images<input type="file" multiple accept="image/*" className={field+' mt-1'} onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';addRequirementImages(p.key,files);}}/></label>
+            {p.images.length>0&&<div className="flex flex-wrap gap-2">{p.images.map((file,index)=><span key={p.key+':'+index} className="flex items-center gap-2 rounded-md bg-muted px-2 py-1 text-xs"><span className="max-w-48 truncate">{file.name}</span><button type="button" aria-label={'Remove '+file.name} onClick={()=>removeRequirementImage(p.key,index)} className="text-red-600">×</button></span>)}</div>}
+          </div>
         </div>)}
-        <p className="text-xs text-muted-foreground">After creating the project, upload all customer reference photos to its image bucket.</p>
+        <p className="text-xs text-muted-foreground">Upload the original images directly to each product. No app-level file-size cap or image compression is applied.</p>
       </div>
       <button className={action} disabled={busy}>Create project</button>
     </form>
@@ -198,6 +271,11 @@ export default function ProjectsPage() {
             ['purchasePrice','Internal cost / piece',editing?.purchasePrice??''],
             ['supplierNotes','Internal supplier notes',editing?.supplierNotes??''],
           ].map(([name,label,value])=><label className="block text-sm" key={name}>{label}<input className={field} name={name} defaultValue={value} required={name==='name'||name==='quantity'}/></label>)}
+          <div className="space-y-2">
+            <label className="block text-sm font-medium">Customer-provided images<input type="file" multiple accept="image/*" className={field+' mt-1'} onChange={e=>{setProductFiles(files=>[...files,...Array.from(e.target.files??[])]);e.target.value='';}}/></label>
+            {productFiles.length>0&&<div className="space-y-1">{productFiles.map((file,index)=><div key={file.name+':'+index} className="flex items-center justify-between gap-2 rounded-md bg-muted px-2 py-1 text-xs"><span className="truncate">{file.name}</span><button type="button" className="text-red-600" onClick={()=>setProductFiles(files=>files.filter((_,i)=>i!==index))}>Remove</button></div>)}</div>}
+          </div>
+          {editing&&<div className="space-y-2"><h4 className="text-sm font-medium">Uploaded product images ({productImages.data?.length??0})</h4>{productImages.isLoading&&<p className="text-xs text-muted-foreground">Loading images…</p>}{productImages.isError&&<p className="text-xs text-red-600">Could not load product images. <button type="button" className="underline" onClick={()=>void productImages.refetch()}>Retry</button></p>}<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{productImages.data?.map(image=><ProductImagePreview key={image.id} image={image} endpoint={'/projects/'+current.id+'/products/'+editing.id+'/images/'+image.id+'/file'} token={token} organizationId={organizationId??undefined} disabled={busy} onRemove={()=>{if(window.confirm('Remove this product image?'))void apiFetch('/projects/'+current.id+'/products/'+editing.id+'/images/'+image.id,{...auth,method:'DELETE'}).then(()=>productImages.refetch()).catch(e=>setError(e instanceof Error?e.message:'Could not remove image'));}}/>)}</div></div>}
           <button className={action} disabled={busy}>{editing?'Save revision':'Add product'}</button>
           {editing&&<button type="button" className="ml-3 text-sm underline" onClick={()=>setEditing(null)}>Cancel editing</button>}
         </form>
