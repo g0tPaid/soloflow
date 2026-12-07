@@ -110,7 +110,15 @@ export class OrganizationsService {
       }
     }
 
-    const nextBranding = dto.branding ? { ...currentBranding, ...dto.branding } : undefined;
+    // Transformed ES2022 DTO instances have own undefined fields even when
+    // the caller omitted them. Never let a partial settings update erase
+    // previously stored branding (including invoice artwork and contacts).
+    const brandingPatch = dto.branding ? Object.fromEntries(Object.entries(dto.branding).filter(([,value]) => value !== undefined)) : undefined;
+    if (brandingPatch?.address && typeof brandingPatch.address === 'object' && !Array.isArray(brandingPatch.address)) {
+      const oldAddress = currentBranding.address && typeof currentBranding.address === 'object' && !Array.isArray(currentBranding.address) ? currentBranding.address as Record<string,unknown> : {};
+      brandingPatch.address = { ...oldAddress, ...Object.fromEntries(Object.entries(brandingPatch.address).filter(([,value]) => value !== undefined)) };
+    }
+    const nextBranding = brandingPatch ? { ...currentBranding, ...brandingPatch } : undefined;
 
     const nextFxRates = dto.fxRates
       ? parseFxRates({ ...parseFxRates(org.settings?.fxRates), ...dto.fxRates })
@@ -135,7 +143,7 @@ export class OrganizationsService {
         org.settings?.taxConfig && typeof org.settings.taxConfig === 'object'
           ? (org.settings.taxConfig as Record<string, unknown>)
           : {};
-      settingsUpdate.taxConfig = asJsonValue({ ...currentTaxConfig, ...dto.taxConfig });
+      settingsUpdate.taxConfig = asJsonValue({ ...currentTaxConfig, ...Object.fromEntries(Object.entries(dto.taxConfig).filter(([,value]) => value !== undefined)) });
     }
 
     return this.prisma.organization.update({
