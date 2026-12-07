@@ -1,5 +1,5 @@
-import { Matches, IsBoolean, IsString, IsEmail, IsOptional, IsObject, IsIn } from 'class-validator';
-import { CUSTOMER_TIERS, type CustomerTier } from '@flowbooks/shared';
+import { Matches, IsBoolean, IsString, IsEmail, IsOptional, IsObject, IsIn, IsNumber, Min, Max } from 'class-validator';
+import { CUSTOMER_TIERS, type CustomerTier, CURRENCIES } from '@flowbooks/shared';
 import { ApiProperty } from '@nestjs/swagger';
 import { PartialType } from '@nestjs/swagger';
 
@@ -69,4 +69,17 @@ export class UpdateCustomerDto extends PartialType(CreateCustomerDto) {
   @IsOptional()
   @IsBoolean()
   whatsappMembershipConsent?: boolean;
+}
+
+
+export class UpdateCustomerWalletDto {
+  @ApiProperty({ example: 250.00, minimum: 0, maximum: 9999999999.99, description: 'Manually managed wallet balance. No currency conversion is applied.' })
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(9999999999.99)
+  balance!: number;
+
+  @ApiProperty({ example: 'AED', enum: CURRENCIES.map((currency) => currency.code) })
+  @IsIn(CURRENCIES.map((currency) => currency.code))
+  currency!: string;
 }

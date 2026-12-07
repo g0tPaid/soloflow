@@ -38,6 +38,70 @@ export class CustomersService {
     };
   }
 
+  private async requireWalletAdmin(organizationId: string, userId: string) {
+    const member = await this.prisma.organizationMember.findUnique({
+      where: { organizationId_userId: { organizationId, userId } },
+      select: { role: true, user: { select: { suspendedAt: true } } },
+    });
+    if (!member || member.user.suspendedAt || (member.role !== 'OWNER' && member.role !== 'ADMIN')) {
+      throw new ForbiddenException('Only organization owners and admins can manage customer wallet balances.');
+    }
+  }
+
+  async getWallet(organizationId: string, userId: string, customerId: string) {
+    await this.requireWalletAdmin(organizationId, userId);
+    const customer = await this.findOne(organizationId, customerId);
+    if (customerTierFromFields(customer.customFields) !== 'PLATINUM') {
+      throw new BadRequestException('Wallet balance is available only for Platinum customers.');
+    }
+    const wallet = await this.prisma.customerWallet.findUnique({ where: { customerId } });
+    return wallet ?? { customerId, balance: '0.00', currency: 'USD', createdAt: null, updatedAt: null };
+  }
+
+  async updateWallet(
+    organizationId: string,
+    userId: string,
+    customerId: string,
+    dto: { balance: number; currency: string },
+  ) {
+    await this.requireWalletAdmin(organizationId, userId);
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ customFields: Prisma.JsonValue }[]>`
+        SELECT "customFields" FROM "customers"
+        WHERE "id" = ${customerId} AND "organizationId" = ${organizationId}
+        FOR UPDATE
+      `;
+      const customer = rows[0];
+      if (!customer) throw new NotFoundException('Customer not found');
+      if (customerTierFromFields(customer.customFields) !== 'PLATINUM') {
+        throw new BadRequestException('Wallet balance is available only for Platinum customers.');
+      }
+
+      const existing = await tx.customerWallet.findUnique({ where: { customerId } });
+      const balance = new Prisma.Decimal(dto.balance);
+      const wallet = await tx.customerWallet.upsert({
+        where: { customerId },
+        create: { customerId, balance, currency: dto.currency },
+        update: { balance, currency: dto.currency },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          entityType: 'customer',
+          entityId: customerId,
+          action: 'customer.wallet_balance_updated',
+          metadata: {
+            previousBalance: existing?.balance.toString() ?? '0.00',
+            previousCurrency: existing?.currency ?? 'USD',
+            balance: balance.toFixed(2),
+            currency: dto.currency,
+          },
+        },
+      });
+      return wallet;
+    });
+  }
   /**
    * Everything this customer still owes, grouped by currency, plus their quotes.
    * Cancelled, void, and draft invoices are not money due. Quotes are listed

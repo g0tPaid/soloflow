@@ -1,7 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { CustomerView } from '@/components/customers/customer-view';
 import type { Customer, Invoice } from '@/lib/api';
+
+vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { accessToken: 'test-token' } }) }));
+
+vi.mock('@/components/customers/customer-balance-wallet', () => ({
+  CustomerBalanceWallet: ({ customerId }: { customerId: string }) => (
+    <div data-testid="customer-wallet-balance">Wallet for {customerId}</div>
+  ),
+}));
+vi.mock('@/components/customers/customer-nda-panel', () => ({ CustomerNdaPanel: () => null }));
+vi.mock('@/components/customers/dropship-portal-controls', () => ({ DropshipPortalControls: () => null }));
+
+function renderCustomerView(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 const customer: Customer = {
   id: 'cus_1',
@@ -35,7 +52,7 @@ describe('CustomerView', () => {
         { id: 'item2', name: 'T-shirt', description: 'Black / M', quantity: 1, unitPrice: 30, amount: 30, taxRate: 0 },
       ],
     } as Invoice;
-    render(<CustomerView customer={{...customer, isDropshipper: true}} invoices={[order]} />);
+    renderCustomerView(<CustomerView customer={{...customer, isDropshipper: true}} invoices={[order]} />);
     const summary = screen.getByRole('region', {name: 'Order details for INV-1042'});
     expect(summary).toHaveTextContent('Example Recipient');
     expect(summary).toHaveTextContent('SHOP-2001');
@@ -54,7 +71,7 @@ describe('CustomerView', () => {
     const cancel = vi.fn();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     try {
-      render(<CustomerView customer={customer} invoices={[invoice, {...invoice,id:'inv_2',number:'INV-2',status:'CANCELLED'}]} quotes={[
+      renderCustomerView(<CustomerView customer={customer} invoices={[invoice, {...invoice,id:'inv_2',number:'INV-2',status:'CANCELLED'}]} quotes={[
         {id:'q1',number:'QUO-1',status:'DRAFT',total:10,currency:'AED',issueDate:invoice.issueDate},
         {id:'q2',number:'QUO-2',status:'CONVERTED',total:10,currency:'AED',issueDate:invoice.issueDate}
       ]} onCancelRecord={cancel}/>);
@@ -66,8 +83,39 @@ describe('CustomerView', () => {
       expect(screen.queryByRole('button',{name:'Cancel quote QUO-2'})).not.toBeInTheDocument();
     } finally { confirm.mockRestore(); }
   });
+
+  it('shows the wallet only for Platinum customers in an admin profile view', () => {
+    const platinum = renderCustomerView(
+      <CustomerView
+        customer={{ ...customer, customFields: { customerTier: 'PLATINUM' } }}
+        portalOrganizationId="org_1"
+        invoices={[]}
+      />,
+    );
+    expect(screen.getByTestId('customer-wallet-balance')).toHaveTextContent('cus_1');
+    platinum.unmount();
+
+    const gold = renderCustomerView(
+      <CustomerView
+        customer={{ ...customer, customFields: { customerTier: 'GOLD' } }}
+        portalOrganizationId="org_1"
+        invoices={[]}
+      />,
+    );
+    expect(screen.queryByTestId('customer-wallet-balance')).not.toBeInTheDocument();
+    gold.unmount();
+
+    renderCustomerView(
+      <CustomerView
+        customer={{ ...customer, customFields: { customerTier: 'PLATINUM' } }}
+        invoices={[]}
+      />,
+    );
+    expect(screen.queryByTestId('customer-wallet-balance')).not.toBeInTheDocument();
+  });
+
   it('shows contact details and invoices, with edit on a separate screen', () => {
-    render(<CustomerView customer={customer} invoices={[invoice]} />);
+    renderCustomerView(<CustomerView customer={customer} invoices={[invoice]} />);
 
     expect(screen.getByRole('heading', { name: 'Acme Corp' })).toBeInTheDocument();
     expect(screen.getByText('billing@acme.com')).toBeInTheDocument();
