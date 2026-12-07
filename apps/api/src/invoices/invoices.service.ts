@@ -266,7 +266,7 @@ export class InvoicesService {
 
 
 
-  /** Explicit correction: preserve payment rows and audit the change, never refund funds. */
+  /** Explicit correction: preserve payment rows and return internal wallet credits; no external refund is initiated. */
   async markAsUnpaid(organizationId: string, id: string, expectedPaid: unknown, userId?: string) {
     if (typeof expectedPaid !== 'number' || !Number.isFinite(expectedPaid) || expectedPaid < 0) {
       throw new BadRequestException('Confirm the current paid amount before marking unpaid.');
@@ -1126,6 +1126,9 @@ export class InvoicesService {
       const invoice = await tx.invoice.findFirst({ where: { id, organizationId, vendorId: null, customerId: { not: null } }, include: invoiceDetailInclude });
       if (!invoice || !invoice.customerId) throw new NotFoundException('Customer invoice not found');
       const customerId = invoice.customerId;
+      // Coordinate with manual wallet balance changes in CustomersService.
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "customers" WHERE "id" = ${customerId} AND "organizationId" = ${organizationId} FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException('Customer not found');
       const key = 'invoice-payment:' + id + ':' + requestId;
       // A retry after a lost response must not create another wallet debit or external payment.
       const prior = await tx.customerWalletTransaction.findUnique({ where: { customerId_idempotencyKey: { customerId, idempotencyKey: key } } });
@@ -1173,6 +1176,8 @@ export class InvoicesService {
 
   private async refundWalletPayment(tx: Prisma.TransactionClient, invoice: { customerId: string | null; currency: string; number: string }, payment: { id: string; amount: Prisma.Decimal }) {
     if (!invoice.customerId) throw new BadRequestException('Wallet customer is missing.');
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "customers" WHERE "id" = ${invoice.customerId} FOR UPDATE`;
+    if (!locked.length) throw new NotFoundException('Customer not found');
     const restored = await tx.customerWallet.updateMany({
       where: { customerId: invoice.customerId, currency: invoice.currency },
       data: { balance: { increment: payment.amount } },
