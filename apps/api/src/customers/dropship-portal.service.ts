@@ -433,9 +433,19 @@ export class DropshipPortalService {
           } },
         },
       }) : Promise.resolve([]),
-      customerTier === 'PLATINUM'
-        ? this.prisma.customerWallet.findUnique({ where: { customerId: customer.id }, select: { balance: true, currency: true } })
-        : Promise.resolve(null),
+      this.prisma.customerWallet.findUnique({
+        where: { customerId: customer.id },
+        select: {
+          balance: true,
+          currency: true,
+          transactions: {
+            where: { type: 'WELCOME_GIFT' },
+            orderBy: { createdAt: 'asc' },
+            take: 1,
+            select: { amount: true, currency: true, description: true, createdAt: true },
+          },
+        },
+      }),
     ]);
     const branding = customer.organization?.settings?.branding;
     const portalAnnouncement = branding && typeof branding === 'object' && !Array.isArray(branding) && branding.portalAnnouncementEnabled === true && typeof branding.portalAnnouncement === 'string' ? branding.portalAnnouncement.trim().slice(0, 500) : '';
@@ -449,9 +459,15 @@ export class DropshipPortalService {
       ...(portalAnnouncement ? { portalAnnouncement, portalAnnouncementSpeed } : {}),
       portalPaymentsEnabled: customer.organizationId === 'cmrem7stc0002o30ltqmas7oh',
       customerTier,
-      ...(customerTier === 'PLATINUM' ? { customerWallet: {
-        balance: customerWallet?.balance.toFixed(2) ?? '0.00',
-        currency: customerWallet?.currency ?? 'USD',
+      ...(customerWallet ? { customerWallet: {
+        balance: customerWallet.balance.toFixed(2),
+        currency: customerWallet.currency,
+        welcomeGift: customerWallet.transactions[0] ? {
+          amount: customerWallet.transactions[0].amount.toFixed(2),
+          currency: customerWallet.transactions[0].currency,
+          description: customerWallet.transactions[0].description,
+          createdAt: customerWallet.transactions[0].createdAt.toISOString(),
+        } : null,
       } } : {}),
       customerCountry: customer.address && typeof customer.address === 'object' && !Array.isArray(customer.address) && typeof customer.address.country === 'string' ? customer.address.country.trim() || null : null,
       sourceCustomer: customer.isDropshipper ? { id: customer.id, number: customer.dropshipperNumber, prefix: customer.dropshipperPrefix, sourcingEnabled } : undefined,
