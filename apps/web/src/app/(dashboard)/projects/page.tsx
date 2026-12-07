@@ -107,7 +107,7 @@ export default function ProjectsPage() {
         <label className="text-sm">Customer<select className={field} name="customerId" required defaultValue=""><option value="" disabled>Select customer</option>{customers.data?.data.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
         <label className="text-sm">Project name<input className={field} name="name" required maxLength={200}/></label>
         <label className="text-sm">Currency<select className={field} name="currency" defaultValue="USD" required>{CURRENCIES.map(c=><option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
-        <label className="text-sm">Contact date<input type="date" className={field} name="contactedDate" defaultValue={new Date().toISOString().slice(0,10)} required/></label>
+        <label className="text-sm">Contact date<input type="date" className={field} name="contactedDate" required/></label>
         <label className="text-sm">Requirements<textarea className={field} name="description" maxLength={5000}/></label>
       </div>
       <div className="space-y-3 rounded-lg border p-3">
