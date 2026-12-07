@@ -152,7 +152,7 @@ export class DropshipPortalService {
     return { revoked: true };
   }
 
-  private async resolveTokenHash(token: unknown) {
+  async resolveTokenHash(token: unknown) {
     if (typeof token !== 'string') throw new NotFoundException();
     let tokenHash: string;
     if (/^[A-Za-z0-9_-]{43}$/.test(token)) {
