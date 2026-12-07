@@ -1,3 +1,4 @@
+import { ProjectsController, PortalProjectsController } from './projects.controller';
 import { DropshipPortalController } from './dropship-portal.controller';
 import { DropshipPortalService } from './dropship-portal.service';
 import { TenantMemberGuard } from '../common/tenant-member.guard';
@@ -6,7 +7,7 @@ import { CustomersService } from './customers.service';
 import { CustomersController } from './customers.controller';
 
 @Module({
-  controllers: [DropshipPortalController, CustomersController],
+  controllers: [DropshipPortalController, CustomersController, ProjectsController, PortalProjectsController],
   providers: [DropshipPortalService, TenantMemberGuard, CustomersService],
 })
 export class CustomersModule {}
