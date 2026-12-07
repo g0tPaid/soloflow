@@ -12,6 +12,7 @@ describe('wallet invoice split payments', () => {
   };
   const setup = () => {
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'buyer' }]),
       organizationMember: { findUnique: jest.fn().mockResolvedValue({ role: 'ADMIN', user: { suspendedAt: null } }) },
       invoice: { findFirst: jest.fn().mockResolvedValue(invoice), updateMany: jest.fn().mockResolvedValue({ count: 1 }), findFirstOrThrow: jest.fn().mockResolvedValue({ ...invoice, amountPaid: new Prisma.Decimal('50') }) },
       customerWallet: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
