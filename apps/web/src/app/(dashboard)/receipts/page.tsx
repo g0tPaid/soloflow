@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
-import { BadgeCheck, CheckCircle2, Download } from 'lucide-react';
+import { BadgeCheck, CheckCircle2, Download, Pencil } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { useOrganizationId } from '@/hooks/use-organization';
@@ -144,6 +144,7 @@ export default function ReceiptsPage() {
                     <Download className="h-4 w-4" />
                     Download receipt
                   </Button>
+                  <Button asChild variant="outline" className="w-full sm:w-auto"><Link href={`/invoices/${invoice.id}#edit-receipt`}><Pencil className="h-4 w-4"/>Edit receipt</Link></Button>
                   <Link
                     href={`/invoices/${invoice.id}`}
                     className="text-center text-xs text-muted-foreground hover:underline sm:text-right"
