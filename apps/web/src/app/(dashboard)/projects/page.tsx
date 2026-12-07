@@ -218,6 +218,18 @@ export default function ProjectsPage() {
       </div>
       {current&&<section className="space-y-4 rounded-xl border p-4">
         <h2 className="text-xl font-semibold">{current.name}</h2>
+        <div className="flex flex-wrap gap-2">
+          {current.sampleQuoteId ? (
+            <button type="button" className={action} onClick={()=>router.push('/quotes/'+current.sampleQuoteId+'?projectId='+encodeURIComponent(current.id))}>
+              Open sample quote
+            </button>
+          ) : (
+            <button type="button" className={action} disabled={busy||current.products.length===0} onClick={()=>router.push('/quotes/new?projectId='+encodeURIComponent(current.id))}>
+              Issue sample quote
+            </button>
+          )}
+          {current.sampleQuoteId && <span className="self-center text-xs text-muted-foreground">A sample quote is linked to this project.</span>}
+        </div>
         <ProjectProgress stage={current.stage} completedStages={currentCompletedStages}/>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm">Current stage: <strong>{currentStage}</strong></p>

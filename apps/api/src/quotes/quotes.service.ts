@@ -161,6 +161,7 @@ export class QuotesService {
             validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
             currency: dto.currency || settings?.currency || 'INR',
             notes: dto.notes,
+            portalVisible: dto.portalVisible ?? true,
             discount: dto.discount || 0,
             shipping,
             shippingMethod: dto.shippingMethod ?? null,

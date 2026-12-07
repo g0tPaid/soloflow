@@ -40,6 +40,7 @@ export function ShareQuoteWhatsAppButton({
   size = 'default',
   fullWidth,
   mobileVersion = false,
+  buttonLabel = 'WhatsApp',
 }: {
   quote: {
     number: string;
@@ -53,6 +54,7 @@ export function ShareQuoteWhatsAppButton({
   size?: 'default' | 'lg' | 'sm';
   fullWidth?: boolean;
   mobileVersion?: boolean;
+  buttonLabel?: string;
 }) {
   const [sharing, setSharing] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -102,7 +104,7 @@ export function ShareQuoteWhatsAppButton({
         )}
       >
         {sharing ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />}
-        {sharing ? 'Preparing…' : 'WhatsApp'}
+        {sharing ? 'Preparing…' : buttonLabel}
       </Button>
       {status ? <p className="text-[11px] text-muted-foreground sm:text-right">{status}</p> : null}
     </div>

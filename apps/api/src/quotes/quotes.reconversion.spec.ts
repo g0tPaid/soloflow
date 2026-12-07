@@ -131,3 +131,55 @@ describe('revising an invoiced quote', () => {
     await expect(service.setPortalVisibility('other','q',true)).rejects.toThrow('Quote not found');
   });
 });
+
+
+describe('creating private sample quotations for projects', () => {
+  const createdQuote = {
+    id:'quote_project_1',
+    createdAt:new Date('2026-12-07T00:00:00.000Z'),
+    updatedAt:new Date('2026-12-07T00:00:00.000Z'),
+    customer:{id:'customer_1',name:'Buyer',email:null,phone:null,taxId:null,address:null},
+    items:[],
+  };
+  let quoteCreate: jest.Mock;
+  let service: QuotesService;
+  beforeEach(() => {
+    quoteCreate=jest.fn(async (args:{data:Record<string,unknown>})=>({...createdQuote,...args.data,items:[]}));
+    const tx={
+      quote:{create:quoteCreate},
+      organizationSettings:{upsert:jest.fn()},
+      organization:{findUniqueOrThrow:jest.fn().mockResolvedValue({id:'org_1',name:'Seven Color Trading Co Ltd',settings:null})},
+      quotePdfVersion:{create:jest.fn()},
+    };
+    const prisma={
+      organizationSettings:{findUnique:jest.fn().mockResolvedValue({quotePrefix:'QUO',quoteNextNum:7,currency:'USD'})},
+      quote:{findFirst:jest.fn().mockResolvedValue(null)},
+      product:{findMany:jest.fn().mockResolvedValue([])},
+      $transaction:jest.fn(async (run:(transaction:typeof tx)=>unknown)=>run(tx)),
+    };
+    service=new QuotesService(prisma as never);
+  });
+
+  it('keeps a project quotation hidden until the sender confirms it was sent',async()=>{
+    await service.create('org_1',{
+      customerId:'customer_1',
+      currency:'USD',
+      portalVisible:false,
+      items:[{name:'Sample',description:'Customer sample',quantity:1,unitPrice:20}],
+    } as never);
+    expect(quoteCreate.mock.calls[0][0].data).toMatchObject({
+      customerId:'customer_1',
+      number:'QUO-00007',
+      portalVisible:false,
+    });
+  });
+
+  it('preserves the existing visible-by-default behavior for ordinary quotations',async()=>{
+    await service.create('org_1',{
+      customerId:'customer_1',
+      currency:'USD',
+      items:[{name:'Product',description:'Normal quote',quantity:1,unitPrice:10}],
+    } as never);
+    expect(quoteCreate.mock.calls[0][0].data.portalVisible).toBe(true);
+  });
+});

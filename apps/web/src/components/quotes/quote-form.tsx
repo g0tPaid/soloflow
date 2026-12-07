@@ -83,6 +83,7 @@ interface DraftFormExtras {
   /** Signed-in user and organization. Drafts are stored only when both are present. */
   draftIdentity?: { userId: string; organizationId: string } | null;
   draftRepository?: FormDraftRepository;
+  draftDocumentId?: string;
   onSaved?: () => void | Promise<void>;
 }
 
@@ -92,6 +93,8 @@ interface CreateQuoteFormProps extends DraftFormExtras {
   products: Product[];
   defaultCurrency?: string;
   suggestedNumber?: string;
+  initialValues?: Partial<CreateQuoteInput>;
+  redirectAfterCreate?: (id: string) => string;
   onSubmit: (data: CreateQuoteInput) => Promise<{ id: string }>;
 }
 
@@ -128,11 +131,29 @@ function buildQuoteBaseline(props: QuoteFormProps, today: string): FormDraftCont
       items: toLineItems(quote.items).map(draftLineFromInput),
     });
   }
+  const initial = props.initialValues ?? {};
   return formDraftContent({
-    number: props.suggestedNumber ?? '',
-    issueDate: today,
-    currency: props.defaultCurrency ?? 'INR',
+    customerId: initial.customerId ?? '',
+    number: initial.number ?? props.suggestedNumber ?? '',
+    issueDate: initial.issueDate || today,
+    validUntil: initial.validUntil ?? '',
+    notes: initial.notes ?? '',
+    discount: initial.discount ?? 0,
+    shipping: initial.shipping ?? 0,
+    taxRate: initial.taxRate ?? 0,
+    shippingMethod: initial.shippingMethod ?? null,
+    shippingTerms: initial.shippingTerms ?? null,
+    shippingFromCountry: initial.shippingFromCountry ?? '',
+    shippingToCountry: initial.shippingToCountry ?? '',
+    currency: initial.currency ?? props.defaultCurrency ?? 'INR',
     currencyTouched: false,
+    items: (initial.items ?? []).map(item => draftLineFromInput({
+      ...item,
+      name: item.name ?? '',
+      quantity: Number(item.quantity),
+      unitPrice: Number(item.unitPrice),
+      taxRate: Number(item.taxRate ?? 0),
+    })),
   });
 }
 
@@ -145,6 +166,7 @@ export function QuoteForm(props: QuoteFormProps) {
       props.mode,
       props.mode === 'edit' ? props.quote.id : props.suggestedNumber,
       props.mode === 'edit' ? props.quote.updatedAt : props.defaultCurrency,
+      props.mode === 'create' ? props.initialValues : undefined,
       today,
     ],
   );
@@ -155,7 +177,7 @@ export function QuoteForm(props: QuoteFormProps) {
           userId: identity.userId,
           organizationId: identity.organizationId,
           kind: 'quote' as const,
-          documentId: props.mode === 'edit' ? props.quote.id : NEW_DOCUMENT_DRAFT_ID,
+          documentId: props.mode === 'edit' ? props.quote.id : props.draftDocumentId ?? NEW_DOCUMENT_DRAFT_ID,
         }
       : null;
   const draft = useDocumentDraft({
@@ -176,7 +198,7 @@ export function QuoteForm(props: QuoteFormProps) {
     <QuoteFormEditor
       key={draft.generation}
       {...props}
-      initialContent={scope ? draft.initialContent : undefined}
+      initialContent={scope ? draft.initialContent : baseline}
       draft={draft.controller}
     />
   );
@@ -341,7 +363,9 @@ function QuoteFormEditor(
         return;
       }
       await props.onSaved?.();
-      router.push(`${basePath}/${created.id}?new=1`);
+      router.push(props.mode === 'create' && props.redirectAfterCreate
+        ? props.redirectAfterCreate(created.id)
+        : `${basePath}/${created.id}?new=1`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create quote');
     } finally {
