@@ -10,7 +10,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('private partner shipment view', () => {
   it('shows escaped announcement below the customer card only when supplied', async () => {
-    const payload = {partner:'Buyer',hasMore:false,shipments:[],portalAnnouncement:'New offers • <script>alert(1)</script>'};
+    const payload = {partner:'Buyer',hasMore:false,shipments:[],portalAnnouncement:'New offers • <script>alert(1)</script>',portalAnnouncementSpeed:5};
     vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json(payload)));
     const html=await (await GET(new Request(path),params)).text();
     expect(html).toContain('class="sc-announcement"');
@@ -19,6 +19,15 @@ describe('private partner shipment view', () => {
     expect(html.indexOf('class="sc-announcement"')).toBeGreaterThan(html.indexOf('class="top vip-top"'));
     expect(html.indexOf('class="sc-announcement"')).toBeLessThan(html.indexOf('aria-label="Order overview"'));
     expect(html).toContain('prefers-reduced-motion:reduce');
+    const duration = (page: string) => Number(page.match(/style="--sc-announcement-duration:([\d.]+)s"/)?.[1]);
+    payload.portalAnnouncementSpeed=10;
+    const fast = await (await GET(new Request(path),params)).text();
+    expect(duration(fast)).toBeLessThan(duration(html));
+    payload.portalAnnouncementSpeed=1;
+    const slow = await (await GET(new Request(path),params)).text();
+    expect(duration(slow)).toBeGreaterThan(duration(html));
+    payload.portalAnnouncementSpeed=99;
+    expect(duration(await (await GET(new Request(path),params)).text())).toBe(duration(html));
     payload.portalAnnouncement='  ';
     expect(await (await GET(new Request(path),params)).text()).not.toContain('class="sc-announcement"');
   });

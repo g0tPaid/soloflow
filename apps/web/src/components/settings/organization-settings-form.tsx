@@ -54,7 +54,18 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
   const [whatsappOnboardingChanged, setWhatsappOnboardingChanged] = useState(false);
   const [portalAnnouncementEnabled, setPortalAnnouncementEnabled] = useState(branding.portalAnnouncementEnabled === true);
   const [portalAnnouncement, setPortalAnnouncement] = useState(typeof branding.portalAnnouncement === 'string' ? branding.portalAnnouncement.slice(0, 500) : '');
-  const [portalAnnouncementChanged, setPortalAnnouncementChanged] = useState(false);
+  const [portalAnnouncementSpeed, setPortalAnnouncementSpeed] = useState(() => {
+    const speed = branding.portalAnnouncementSpeed;
+    return typeof speed === 'number' && Number.isInteger(speed) && speed >= 1 && speed <= 10 ? speed : 5;
+  });
+  const [announcementPublishing, setAnnouncementPublishing] = useState(false);
+  const [announcementFeedback, setAnnouncementFeedback] = useState('');
+  const [announcementError, setAnnouncementError] = useState('');
+  const [announcementPaused, setAnnouncementPaused] = useState(false);
+  const previewMessage = portalAnnouncement.replace(/\s+/g,' ').trim() || 'Latest news • Discover our sourcing offers';
+  const previewDuration = Math.max(13, Math.min(75, Math.ceil(previewMessage.length / 5.5))) * Math.pow(1.22, 5 - portalAnnouncementSpeed);
+  const publishedAnnouncement = branding.portalAnnouncementEnabled === true && Boolean(branding.portalAnnouncement?.trim());
+  const hasUnpublishedAnnouncement = portalAnnouncementEnabled !== (branding.portalAnnouncementEnabled === true) || portalAnnouncement.trim() !== (branding.portalAnnouncement ?? '') || portalAnnouncementSpeed !== (branding.portalAnnouncementSpeed ?? 5);
   const [costCurrency, setCostCurrency] = useState(
     (organization.settings?.costCurrency || 'CNY').toUpperCase(),
   );
@@ -112,7 +123,27 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
     },
   });
 
+  async function publishAnnouncement() {
+    if (announcementPublishing || submitting) return;
+    setAnnouncementFeedback('');
+    setAnnouncementError('');
+    if (portalAnnouncementEnabled && !portalAnnouncement.trim()) {
+      setAnnouncementError('Enter announcement text or turn the banner off.');
+      return;
+    }
+    setAnnouncementPublishing(true);
+    try {
+      await onSubmit({ branding: { portalAnnouncementEnabled, portalAnnouncement: portalAnnouncement.trim(), portalAnnouncementSpeed } });
+      setAnnouncementFeedback(portalAnnouncementEnabled ? 'Announcement published to customer dashboards.' : 'Announcement hidden from customer dashboards.');
+    } catch (err) {
+      setAnnouncementError(err instanceof Error ? err.message : 'Could not publish announcement.');
+    } finally {
+      setAnnouncementPublishing(false);
+    }
+  }
+
   async function handleSave(data: UpdateOrganizationInput) {
+    if (announcementPublishing || submitting) return;
     setSubmitting(true);
     setError('');
     setSaved(false);
@@ -146,7 +177,6 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
           invoiceAccent: normalizeInvoiceAccent(invoiceAccent),
           showInvoiceLogo,
           ...(whatsappOnboardingChanged ? { whatsappAutoOnboarding } : {}),
-          ...(portalAnnouncementChanged ? { portalAnnouncementEnabled, portalAnnouncement: portalAnnouncement.trim() } : {}),
         },
         costCurrency: entryCode,
         dashboardCurrency: dashboardCurrency.toUpperCase(),
@@ -175,11 +205,26 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
           <CardDescription>Manage the small scrolling news and offers banner below the customer card on every private dashboard in this organization.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <label className="flex items-center gap-3 text-sm font-medium"><input type="checkbox" className="h-4 w-4 accent-red-600" checked={portalAnnouncementEnabled} onChange={e=>{setPortalAnnouncementEnabled(e.target.checked);setPortalAnnouncementChanged(true);}}/> Show announcement banner</label>
+          <label className="flex items-center gap-3 text-sm font-medium"><input type="checkbox" className="h-4 w-4 accent-red-600" checked={portalAnnouncementEnabled} onChange={e=>{setPortalAnnouncementEnabled(e.target.checked);setAnnouncementFeedback('');}}/> Show announcement banner</label>
           <Label htmlFor="portal-announcement">News / offers text</Label>
-          <textarea id="portal-announcement" rows={3} maxLength={500} className={textareaClassName} value={portalAnnouncement} onChange={e=>{setPortalAnnouncement(e.target.value);setPortalAnnouncementChanged(true);}} placeholder="Example: New arrivals this week • Ask us about our latest sourcing offers"/>
-          <p className="text-xs text-muted-foreground">{portalAnnouncement.length}/500 · Use a bullet (•) to separate multiple updates. Save settings to publish. Blank or disabled announcements are hidden.</p>
-          {portalAnnouncementEnabled && portalAnnouncement.trim() && <div className="flex items-center gap-2 overflow-hidden rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-900"><strong className="shrink-0 text-[10px]">NEWS</strong><span className="truncate">{portalAnnouncement}</span></div>}
+          <textarea id="portal-announcement" rows={3} maxLength={500} className={textareaClassName} value={portalAnnouncement} onChange={e=>{setPortalAnnouncement(e.target.value);setAnnouncementFeedback('');}} placeholder="Example: New arrivals this week • Ask us about our latest sourcing offers"/>
+          <p className="text-xs text-muted-foreground">{portalAnnouncement.length}/500 · Use a bullet (•) to separate updates. Changes below are private until you publish.</p>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between"><Label htmlFor="portal-announcement-speed">Scrolling speed</Label><strong className="text-sm tabular-nums">{portalAnnouncementSpeed}/10</strong></div>
+            <input id="portal-announcement-speed" type="range" min={1} max={10} step={1} value={portalAnnouncementSpeed} onChange={e=>{setPortalAnnouncementSpeed(Number(e.target.value));setAnnouncementFeedback('');}} className="w-full accent-rose-700"/>
+            <div className="flex justify-between text-xs text-muted-foreground"><span>Slow</span><span>Normal</span><span>Fast</span></div>
+          </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between"><Label>Live preview · private</Label><button type="button" className="text-xs text-primary underline" onClick={()=>setAnnouncementPaused(p=>!p)}>{announcementPaused?'Resume':'Pause'}</button></div>
+            <style>{'@keyframes sc-settings-ticker{from{transform:translateX(-50%)}to{transform:translateX(0)}}@media(prefers-reduced-motion:reduce){.sc-settings-ticker{animation:none!important;min-width:0!important;width:auto!important;white-space:normal!important}.sc-settings-ticker [aria-hidden=true]{display:none}}'}</style>
+            <div style={{display:'flex',alignItems:'center',gap:8,minHeight:26,padding:'3px 9px',border:'1px solid #ecd9df',borderRadius:12,background:'linear-gradient(110deg,#fff3f6,#fff)',color:'#74243a',fontSize:11,overflow:'hidden'}}>
+              <span style={{display:'inline-flex',alignItems:'center',gap:4,flex:'none',fontSize:9,fontWeight:750,letterSpacing:'.07em',color:'#a72543'}}><img src="https://sourcing.center/_next/image?q=75&amp;url=%2Fseven-color-mark-clear.png&amp;w=128" width={14} height={14} alt="" referrerPolicy="no-referrer" style={{objectFit:'contain'}}/>NEWS</span>
+              <div style={{flex:1,minWidth:0,overflow:'hidden',whiteSpace:'nowrap'}}><div key={portalAnnouncementSpeed} className="sc-settings-ticker" style={{display:'flex',width:'max-content',minWidth:'200%',whiteSpace:'nowrap',animation:'sc-settings-ticker '+previewDuration+'s linear infinite',animationPlayState:announcementPaused?'paused':'running'}}><span style={{flex:'1 0 auto',paddingRight:40}}>{previewMessage}</span><span aria-hidden="true" style={{flex:'1 0 auto',paddingRight:40}}>{previewMessage}</span></div></div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-muted-foreground">{publishedAnnouncement?'Currently live':'Currently hidden'}{hasUnpublishedAnnouncement?' · Unpublished changes':''}</p><Button type="button" disabled={announcementPublishing||submitting} onClick={()=>void publishAnnouncement()}>{announcementPublishing?'Publishing…':portalAnnouncementEnabled?'Publish announcement':'Hide announcement'}</Button></div>
+          {announcementFeedback&&<p role="status" className="text-sm text-emerald-700">{announcementFeedback}</p>}
+          {announcementError&&<p role="alert" className="text-sm text-destructive">{announcementError}</p>}
         </CardContent>
       </Card>
       <Card>
@@ -651,7 +696,7 @@ export function OrganizationSettingsForm({ organization, onSubmit }: Props) {
       {error && <p className="text-sm text-destructive">{error}</p>}
       {saved && <p className="text-sm text-green-600">Company details saved. They will appear on new invoice PDFs.</p>}
 
-      <Button type="submit" disabled={submitting}>
+      <Button type="submit" disabled={submitting||announcementPublishing}>
         {submitting ? 'Saving...' : 'Save company details'}
       </Button>
     </form>
