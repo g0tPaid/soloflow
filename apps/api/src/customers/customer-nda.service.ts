@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import { CustomerNdaStatus, Prisma } from '@flowbooks/database';
+import { Prisma } from '@flowbooks/database';
 import { PrismaService } from '../prisma/prisma.service';
 import { DropshipPortalService } from './dropship-portal.service';
 import { newPortalLink, shortCodeForHash } from './dropship-portal-token';
@@ -8,6 +8,12 @@ import { createCustomerNdaPdf, type CustomerNdaSnapshot } from './customer-nda-p
 
 const CONSENT_TEXT = 'I accept this agreement and consent to electronic signing. I understand that my electronic signature will be attached to this agreement and recorded with the signing time and available audit information.';
 const SIGNING_DAYS = 30;
+const CustomerNdaStatus = {
+  DRAFT: 'DRAFT',
+  PENDING: 'PENDING',
+  SIGNED: 'SIGNED',
+  CANCELLED: 'CANCELLED',
+} as const;
 
 const clauses = [
   ['1. PURPOSE', 'The parties wish to discuss or work together on product sourcing, supplier identification, product development, manufacturing, OEM/ODM, packaging, quality control, logistics, purchasing and related commercial activities (the Purpose). Either party may disclose confidential information to the other.'],
