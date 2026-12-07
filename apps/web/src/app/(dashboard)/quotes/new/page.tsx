@@ -155,6 +155,7 @@ function NewQuotePageContent() {
           suggestedNumber={nextNumberData?.number}
           initialValues={initialValues}
           redirectAfterCreate={projectId ? id => `/quotes/${id}?new=1&projectId=${encodeURIComponent(projectId)}` : undefined}
+          draftDocumentId={projectId ? 'project-quote-'+projectId : undefined}
           draftIdentity={
             session?.user?.id && organizationId
               ? { userId: session.user.id, organizationId }
