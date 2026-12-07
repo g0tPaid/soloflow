@@ -293,7 +293,17 @@ export default function ProjectsPage() {
           <button className="mt-2 text-primary underline" onClick={()=>{setEditing(p);setProductFiles([]);}}>Edit proposal</button>
           <button className="ml-3 text-red-600 underline" disabled={busy} onClick={()=>{if(window.confirm('Remove this product from the project?'))void save('/projects/'+current.id+'/products/'+p.id,'DELETE',{});}}>Remove</button>
         </div>)}
-        <p className="rounded-lg bg-muted p-3 font-semibold">Project total: {money(current.products.reduce((sum,p)=>sum+Number(p.sellingPrice??0)*p.quantity,0),current.currency)} {current.products.some(p=>p.sellingPrice===null)&&<span className="text-xs font-normal">(priced products only)</span>}</p>
+        <section aria-label="Prepare project quotation" className="space-y-3 rounded-xl border border-primary/20 bg-muted/40 p-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0"><p className="text-xs text-muted-foreground">Project quotation · {current.customer.name}</p><p className="text-sm">{current.products.length} products · {current.products.reduce((sum,p)=>sum+p.quantity,0)} pcs</p></div>
+            <div className="text-right"><p className="text-xs text-muted-foreground">Project total</p><p className="text-lg font-semibold tabular-nums">{money(current.products.reduce((sum,p)=>sum+Number(p.sellingPrice??0)*p.quantity,0),current.currency)}</p>{current.products.some(p=>p.sellingPrice===null)&&<span className="text-xs text-muted-foreground">Priced products only</span>}</div>
+          </div>
+          <button type="button" className={action+' flex w-full items-center justify-center gap-2 py-3 font-semibold'} disabled={busy||uploading||(!current.sampleQuoteId&&(current.products.length===0||current.products.some(p=>p.sellingPrice===null||p.sellingPrice.trim()===''||!Number.isFinite(Number(p.sellingPrice))||Number(p.sellingPrice)<0)))} onClick={()=>router.push(current.sampleQuoteId?'/quotes/'+current.sampleQuoteId+'?projectId='+encodeURIComponent(current.id):'/quotes/new?projectId='+encodeURIComponent(current.id))}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h8l4 4v14H6zM14 3v5h5M9 12h6M9 16h6"/></svg>
+            {current.sampleQuoteId?'Open linked quote':'Prepare quote'}
+          </button>
+          <p className="text-xs text-muted-foreground">{current.sampleQuoteId?'A quote is already linked. Open it to review or edit it without creating a duplicate.':current.products.length===0?'Add and save products first.':current.products.some(p=>p.sellingPrice===null||p.sellingPrice.trim()===''||!Number.isFinite(Number(p.sellingPrice))||Number(p.sellingPrice)<0)?'Save a valid selling price for every product before preparing the quotation.':'Opens a private quote draft with this customer, currency and all saved product names, specifications, quantities and selling prices. Review before sending.'}</p>
+        </section>
         <form id="project-product-form" key={current.id+':'+(editing?.id??'new')} onSubmit={product} className="space-y-3 rounded-lg border p-3">
           <h3 className="font-semibold">{editing?'Revise product':'Add product'}</h3>
           {[
