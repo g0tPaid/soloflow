@@ -165,14 +165,21 @@ describe('private partner shipment view', () => {
     expect(upstream).toHaveBeenCalledWith(expect.stringContaining('/dropship-portal/invoice-download'), expect.objectContaining({ body: JSON.stringify({ token, number: 'INV-OTHER' }), cache: 'no-store' }));
   });
 
-  it('prioritizes payment for entirely unpaid invoices but retains partially paid fulfillment checkpoints', async () => {
+  it('retains recorded shipment checkpoints on issued invoices independently of payment', async () => {
     const invoice = (status: string, amountPaid: string) => ({ number: 'INV-1', status, currency: 'USD', total: '25', amountPaid, subtotal: '25', shipping: '0', discount: '0', taxAmount: '0', fulfillmentStatus: 'QC_COMPLETED', items: [] });
-    for (const [status, amount] of [['SENT','0'], ['PARTIAL','0'], ['DRAFT','0']]) {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [invoice(status, amount)] })));
+    for (const status of ['SENT', 'VIEWED', 'PARTIAL', 'OVERDUE']) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [{...invoice(status, '0'), fulfillmentStatus: 'LOCAL_ORDERING_COMPLETED', shippingMethod: 'AIR'}] })));
       const html = await (await GET(new Request(path), params)).text();
-      expect(html).toContain('<span class="badge awaiting">Awaiting payment</span>');
-      expect(html).toContain('<strong>Awaiting payment</strong>');
+      expect(html).toContain('Local ordering completed');
+      expect(html).toContain('Awaiting warehouse arrival');
+      expect(html).toContain('1 of 8 completed');
+      expect(html).toContain('Awaiting payment');
+      expect(html).not.toContain('Payment completed');
+      expect(html).not.toContain('href="?receipt=INV-1"');
     }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [invoice('DRAFT', '0')] })));
+    const draft = await (await GET(new Request(path), params)).text();
+    expect(draft).toContain('<span class="badge awaiting">Awaiting payment</span>');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [invoice('PAID','25')] })));
     const paid = await (await GET(new Request(path), params)).text();
     expect(paid).not.toContain('<strong>Awaiting payment</strong>');
@@ -191,7 +198,7 @@ describe('private partner shipment view', () => {
 
   it('never advances a new unpaid invoice just because its calculated balance is zero', async () => {
     const make = (status: string, total: string, amountPaid: string) => ({ number: 'INV-NEW', status, currency: 'USD', total, amountPaid, subtotal: total, shipping: '0', discount: '0', taxAmount: '0', fulfillmentStatus: 'QC_COMPLETED', items: [] });
-    for (const record of [make('DRAFT','0','0'), make('SENT','0','0'), make('DRAFT','25','25'), make('SENT','25','25'), make('PAID','25','0')]) {
+    for (const record of [make('DRAFT','0','0'), {...make('SENT','0','0'), fulfillmentStatus: null}, make('DRAFT','25','25'), {...make('SENT','25','25'), fulfillmentStatus: null}, make('PAID','25','0')]) {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [record] })));
       const html = await (await GET(new Request(path), params)).text();
       expect(html).toContain('<span class="badge awaiting">Awaiting payment</span>');

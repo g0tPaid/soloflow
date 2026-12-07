@@ -125,10 +125,10 @@ function portalProgress(shipment: Shipment) {
   const inactive = shipment.status === 'CANCELLED' || shipment.status === 'VOID';
   const balance = invoiceBalance(shipment);
   const paid = shipment.status === 'PAID' && (balance?.paid ?? false);
-  // A recorded shipment on a partially paid order is real operational progress.
-  // Keep the outstanding payment step incomplete without hiding saved checkpoints.
-  const partialProgress = shipment.status === 'PARTIAL' && balance !== null && Number(shipment.amountPaid) > 0 && fulfillmentRank(shipment.fulfillmentStatus) > 0;
-  const awaitingPayment = !inactive && !paid && !partialProgress;
+  // Issued orders can progress operationally before payment is received.
+  // Preserve saved checkpoints without ever marking an outstanding payment complete.
+  const recordedProgress = ['SENT', 'VIEWED', 'PARTIAL', 'OVERDUE'].includes(shipment.status ?? '') && fulfillmentRank(shipment.fulfillmentStatus) > 0;
+  const awaitingPayment = !inactive && !paid && !recordedProgress;
   const fulfillment = awaitingPayment ? null : shipment.fulfillmentStatus;
   const invoiceStatus = !inactive && !paid ? 'SENT' : shipment.status;
   return { inactive, awaitingPayment, stages: shipmentProgress(fulfillment, invoiceStatus, shipment.shippingMethod),
