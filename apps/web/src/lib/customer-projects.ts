@@ -30,6 +30,7 @@ export interface ProjectDetails {
   courier?: string;
   trackingNumber?: string;
   trackingUrl?: string;
+  completedStages?: ProjectStage[];
 }
 
 export interface ProjectFinancialRecordSummary {
@@ -66,4 +67,13 @@ export interface CustomerProject {
 
 export function projectStageIndex(stage: string) {
   return PROJECT_STAGES.indexOf(normalizeProjectStage(stage));
+}
+
+/** Resolve persisted completion independently; older projects infer completed steps before their active stage. */
+export function completedProjectStages(stage: string, saved?: unknown): ProjectStage[] {
+  if (Array.isArray(saved)) {
+    const selected = new Set(saved.filter((value): value is string => typeof value === 'string'));
+    return PROJECT_STAGES.filter(label => selected.has(label));
+  }
+  return PROJECT_STAGES.slice(0, Math.max(0, projectStageIndex(stage)));
 }

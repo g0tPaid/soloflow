@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { apiFetch, apiUpload, apiFetchBlob, type Customer, type PaginatedResult } from '@/lib/api';
 import { canManageProjects } from '@/lib/project-access';
-import { PROJECT_STAGES, normalizeProjectStage, type CustomerProject, type ProjectProduct } from '@/lib/customer-projects';
+import { PROJECT_STAGES, completedProjectStages, type CustomerProject, type ProjectProduct, type ProjectStage } from '@/lib/customer-projects';
 import { CURRENCIES, PROJECT_MILESTONES } from '@flowbooks/shared';
 import { compressImageFile } from '@/lib/compress-image';
 import { ProjectProgress } from '@/components/customer-projects';
@@ -65,6 +65,8 @@ export default function ProjectsPage() {
   const projects=useQuery({queryKey:['sourcing-projects',organizationId],queryFn:()=>apiFetch<AdminProject[]>('/projects',auth),enabled});
   const customers=useQuery({queryKey:['project-customers',organizationId],queryFn:()=>apiFetch<PaginatedResult<Customer>>('/customers?limit=100',auth),enabled});
   const current=projects.data?.find(p=>p.id===selected);
+  const currentCompletedStages=current?completedProjectStages(current.stage,current.details?.completedStages):[];
+  const currentStage=currentCompletedStages.length===PROJECT_STAGES.length?'All stages completed':PROJECT_STAGES.find(stage=>!currentCompletedStages.includes(stage))??PROJECT_STAGES[0];
   const images=useQuery({queryKey:['project-images',organizationId,selected],queryFn:()=>apiFetch<ReferenceImage[]>('/projects/'+selected+'/images',auth),enabled:enabled&&!!selected});
   const financialRecords=useQuery({queryKey:['project-financial-records',organizationId,selected],queryFn:()=>apiFetch<FinancialRecords>('/projects/'+selected+'/financial-records',auth),enabled:enabled&&!!selected});
   const productImages=useQuery({queryKey:['project-product-images',organizationId,selected,editing?.id],queryFn:()=>apiFetch<ProductImage[]>('/projects/'+selected+'/products/'+editing!.id+'/images',auth),enabled:enabled&&!!selected&&!!editing});
@@ -94,6 +96,14 @@ export default function ProjectsPage() {
     try{await apiFetch(endpoint,{...auth,method,body:JSON.stringify(body)});await projects.refetch();return true;}
     catch(e){setError(e instanceof Error?e.message:'Could not save');return false;}
     finally{setBusy(false);}
+  }
+  async function updateStageCompletion(stage:ProjectStage,checked:boolean){
+    if(!current||busy)return;
+    const next=checked
+      ? [...currentCompletedStages,stage]
+      : currentCompletedStages.filter(item=>item!==stage);
+    const ordered=PROJECT_STAGES.filter(item=>next.includes(item));
+    await save('/projects/'+current.id,'PATCH',{details:{completedStages:ordered}});
   }
   async function create(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=e.currentTarget;const data=Object.fromEntries(new FormData(form));
@@ -208,11 +218,23 @@ export default function ProjectsPage() {
       </div>
       {current&&<section className="space-y-4 rounded-xl border p-4">
         <h2 className="text-xl font-semibold">{current.name}</h2>
-        <ProjectProgress stage={current.stage}/>
-        <div className="flex flex-wrap gap-2">
-          <select aria-label="Project stage" className={field} value={normalizeProjectStage(current.stage)} disabled={busy} onChange={e=>void save('/projects/'+current.id,'PATCH',{stage:e.target.value})}>{PROJECT_STAGES.map(s=><option key={s}>{s}</option>)}</select>
+        <ProjectProgress stage={current.stage} completedStages={currentCompletedStages}/>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm">Current stage: <strong>{currentStage}</strong></p>
           <button className={action} disabled={busy} onClick={()=>void save('/projects/'+current.id,'PATCH',{published:!current.published})}>{current.published?'Hide from customer':'Publish to customer'}</button>
         </div>
+        <section className="space-y-3 rounded-lg border p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><h3 className="font-semibold">Stage completion</h3><p className="text-xs text-muted-foreground">Tick each stage when it is completed. You can complete stages independently; the customer sees the same checkmarks.</p></div>
+            <strong className="text-sm tabular-nums">{currentCompletedStages.length}/{PROJECT_STAGES.length} complete</strong>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {PROJECT_STAGES.map((stage,index)=><label key={stage} className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+              <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-emerald-600" checked={currentCompletedStages.includes(stage)} disabled={busy} onChange={e=>void updateStageCompletion(stage,e.target.checked)}/>
+              <span><span className="block text-xs text-muted-foreground">Stage {index+1}</span><span className="font-medium">{stage}</span></span>
+            </label>)}
+          </div>
+        </section>
         <form key={current.id+':timeline:'+current.updatedAt} onSubmit={saveTimeline} className="space-y-4 rounded-xl border p-4">
           <div><h3 className="font-semibold">Project dates & milestones</h3><p className="text-xs text-muted-foreground">Record the date for each step. The active step is also dated automatically when you advance it.</p></div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

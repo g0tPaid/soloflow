@@ -16,7 +16,7 @@ const stages = PROJECT_STAGES as readonly string[];
 const milestoneDateKeys = PROJECT_MILESTONES.map(item => item.key) as readonly string[];
 const detailKeys = [
   'meetingTime','meetingLink','productionExpectedFrom','productionExpectedTo',
-  'presentationMethod','presentationNotes','courier','trackingNumber','trackingUrl',
+  'presentationMethod','presentationNotes','courier','trackingNumber','trackingUrl','completedStages',
 ] as const;
 const assetCategories = ['Logo','Product reference','Artwork / design','Packaging','Sample photo','Other'] as const;
 
@@ -72,6 +72,13 @@ function mergeDetails(existing:unknown, input:unknown):Prisma.InputJsonObject {
   const values=record(input);
   for(const [key,value] of Object.entries(values)){
     if(!detailKeys.includes(key as typeof detailKeys[number]))throw new BadRequestException('Invalid project detail');
+    if(key==='completedStages'){
+      if(!Array.isArray(value)||value.length>PROJECT_STAGES.length||
+        value.some(stage=>typeof stage!=='string'||!stages.includes(stage))||
+        new Set(value).size!==value.length)throw new BadRequestException('Choose valid, unique completed project stages');
+      result[key]=PROJECT_STAGES.filter(stage=>value.includes(stage));
+      continue;
+    }
     if(value===null||value===''){result[key]='';continue;}
     if(typeof value!=='string')throw new BadRequestException('Invalid project detail');
     if(key==='meetingTime'&&!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))throw new BadRequestException('Use a valid meeting time');
@@ -155,7 +162,7 @@ export class ProjectsController {
     const milestoneDateValues=record(mergeMilestoneDates({},b.milestoneDates??{contactedDate:new Date().toISOString().slice(0,10)}));
     if(!milestoneDateValues.contactedDate)milestoneDateValues.contactedDate=new Date().toISOString().slice(0,10);
     const milestoneDates=milestoneDateValues as unknown as Prisma.InputJsonObject;
-    const details=mergeDetails({},b.details);
+    const details=mergeDetails({}, {...record(b.details),completedStages:[]});
     return this.prisma.sourcingProject.create({data:{
       customerId,name:txt(b.name,200,true),description:txt(b.description,5000),currency,
       stage:PROJECT_STAGES[0],milestoneDates,details,
@@ -168,19 +175,34 @@ export class ProjectsController {
     await this.manager(org,req.user.sub); const b=bodyObject(input);
     const current=await this.prisma.sourcingProject.findFirst({where:{id,customer:{organizationId:org,isActive:true}}});
     if(!current) throw new NotFoundException();
-    const stage=b.stage===undefined?normalizeProjectStage(current.stage):txt(b.stage,100,true);
+    let stage=b.stage===undefined?normalizeProjectStage(current.stage):txt(b.stage,100,true);
     if(!stages.includes(stage)) throw new BadRequestException('Invalid stage');
     if(b.published!==undefined && typeof b.published!=='boolean') throw new BadRequestException('Invalid publish flag');
     const published=typeof b.published==='boolean'?b.published:current.published;
     const currency=b.currency===undefined?current.currency:txt(b.currency,3,true).toUpperCase();
     if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
     const milestoneDateValues=record(mergeMilestoneDates(current.milestoneDates,b.milestoneDates));
-    if(b.stage!==undefined && normalizeProjectStage(current.stage)!==stage){
+    const detailsInput=record(b.details);
+    const hasCompletedStages=Object.prototype.hasOwnProperty.call(detailsInput,'completedStages');
+    const details=mergeDetails(current.details,b.details);
+    if(hasCompletedStages){
+      const completed=record(details).completedStages as string[];
+      const existingDetails=record(current.details);
+      const existingCompleted=Array.isArray(existingDetails.completedStages)
+        ? existingDetails.completedStages.filter((value):value is string=>typeof value==='string'&&stages.includes(value))
+        : PROJECT_STAGES.slice(0,Math.max(0,stages.indexOf(normalizeProjectStage(current.stage))));
+      stage=PROJECT_STAGES.find(label=>!completed.includes(label))??PROJECT_STAGES[PROJECT_STAGES.length-1];
+      const today=new Date().toISOString().slice(0,10);
+      for(const label of completed){
+        if(existingCompleted.includes(label))continue;
+        const milestone=PROJECT_MILESTONES.find(item=>item.label===label);
+        if(milestone&&!milestoneDateValues[milestone.key])milestoneDateValues[milestone.key]=today;
+      }
+    }else if(b.stage!==undefined && normalizeProjectStage(current.stage)!==stage){
       const milestone=PROJECT_MILESTONES.find(item=>item.label===stage);
       if(milestone && !milestoneDateValues[milestone.key])milestoneDateValues[milestone.key]=new Date().toISOString().slice(0,10);
     }
     const milestoneDates=milestoneDateValues as unknown as Prisma.InputJsonObject;
-    const details=mergeDetails(current.details,b.details);
     const quoteInput=optionalId(b.sampleQuoteId);
     const invoiceInput=optionalId(b.sampleInvoiceId);
     const paymentInput=optionalId(b.samplePaymentId);
