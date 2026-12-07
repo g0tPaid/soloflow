@@ -62,17 +62,22 @@ describe('Sourcing Center MCP HTTP transport', () => {
     expect(validateClient).toHaveBeenCalledWith(pair.clientId,pair.redirectUri);
     expect(begin).toHaveBeenCalledWith(expect.objectContaining(pair));
   });
-  it('redirects a successful reviewer demo approval to the exact callback and includes issuer',async()=>{
+  it('shows a visible ChatGPT handoff link after successful reviewer demo approval',async()=>{
     approveDemo.mockResolvedValue({code:'c'.repeat(43),request:{redirectUri:config.additionalClient.redirectUri,state:'state-value'}});
     const response=await fetch(base+'/authorize/demo',{method:'POST',redirect:'manual',
       headers:{Origin:config.origin,Cookie:'__Host-sc-chatgpt='+'b'.repeat(43),'Content-Type':'application/x-www-form-urlencoded'},
       body:new URLSearchParams({flow:'f'.repeat(43),username:'sc-reviewer',password:'not-a-real-password'}).toString()});
-    expect(response.status).toBe(303);
-    const location=new URL(response.headers.get('location')!);
-    expect(location.origin+location.pathname).toBe(config.additionalClient.redirectUri);
-    expect(location.searchParams.get('code')).toBe('c'.repeat(43));
-    expect(location.searchParams.get('state')).toBe('state-value');
-    expect(location.searchParams.get('iss')).toBe(config.origin);
+    expect(response.status).toBe(200);
+    const page=await response.text();
+    const target=new URL(config.additionalClient.redirectUri);
+    target.searchParams.set('code','c'.repeat(43));target.searchParams.set('state','state-value');target.searchParams.set('iss',config.origin);
+    expect(page).toContain('Reviewer demo approved');
+    expect(page).toContain('data-oauth-handoff');
+    expect(page).toContain('data-continue');
+    expect(page).toContain(target.toString().replace(/&/g,'&amp;'));
+    expect(page).toContain('Continue to ChatGPT');
+    expect(page).toContain('/assets/authorization.js');
+    expect(response.headers.get('cache-control')).toContain('no-store');
   });
   it('shows an accessible loading state and serves its same-origin assets for reviewer demo submission',async()=>{
     begin.mockResolvedValue({id:'test-flow',browser:'test-cookie'});
@@ -89,7 +94,9 @@ describe('Sourcing Center MCP HTTP transport', () => {
     const script=await fetch(base+'/assets/authorization.js');
     expect(script.status).toBe(200);
     expect(script.headers.get('content-type')).toContain('javascript');
-    expect(await script.text()).toContain("button.setAttribute('aria-busy','true')");
+    const scriptText=await script.text();
+    expect(scriptText).toContain("button.setAttribute('aria-busy','true')");
+    expect(scriptText).toContain("window.location.replace(link.href)");
     const css=await fetch(base+'/assets/authorization.css');
     expect(await css.text()).toContain('.button-spinner');
   });
