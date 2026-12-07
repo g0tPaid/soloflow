@@ -111,9 +111,12 @@ describe('Customer wallet', () => {
   it('allows every tier to update a wallet while locking the customer row', async () => {
     tx.$queryRaw.mockResolvedValue([{ id: 'cus_1' }]);
     await expect(service.updateWallet('org_1', 'admin_1', 'cus_1', { balance: 10, currency: 'USD' }))
-      .resolves.toMatchObject({ customerId: 'cus_1', currency: 'AED' });
+      .resolves.toMatchObject({ customerId: 'cus_1' });
     expect(tx.$queryRaw).toHaveBeenCalled();
-    expect(tx.customerWallet.upsert).toHaveBeenCalled();
+    expect(tx.customerWallet.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { customerId: 'cus_1' },
+      create: expect.objectContaining({ currency: 'USD' }),
+    }));
   });
 
   it('rejects a customer belonging to another organization', async () => {
