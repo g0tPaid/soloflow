@@ -21,7 +21,7 @@ describe('wallet invoice split payments', () => {
       auditLog: { create: jest.fn().mockResolvedValue({}) },
     };
     const prisma = { $transaction: jest.fn().mockImplementation(fn => fn(tx)) };
-    const service = new InvoicesService(prisma as unknown as PrismaService, {} as InventoryService);
+    const service = new InvoicesService(prisma as unknown as PrismaService, { syncInvoiceSaleStock: jest.fn() } as unknown as InventoryService);
     return { tx, service, prisma };
   };
   const dto = { amount: 30, walletAmount: 5, walletRequestId: requestId, method: 'BANK' as const };
@@ -68,7 +68,7 @@ describe('wallet invoice split payments', () => {
     const walletPayment = { id: 'wallet-payment', organizationId: 'org', amount: new Prisma.Decimal('5'), method: PaymentMethod.WALLET, voidedAt: null };
     tx.invoice.findFirst.mockResolvedValue({ ...invoice, amountPaid: new Prisma.Decimal('5'), payments: [walletPayment] });
     Object.assign(tx.invoice, { update: jest.fn().mockResolvedValue({ id: 'invoice' }) });
-    tx.invoice.findFirstOrThrow.mockResolvedValue({ ...invoice, status: InvoiceStatus.PARTIAL, amountPaid: new Prisma.Decimal('0') });
+    tx.invoice.findFirstOrThrow.mockResolvedValue({ ...invoice, status: InvoiceStatus.SENT, amountPaid: new Prisma.Decimal('0') });
     await service.markAsUnpaid('org', 'invoice', 5, 'admin');
     expect(tx.customerWallet.updateMany).toHaveBeenCalledWith({ where: { customerId: 'buyer', currency: 'USD' }, data: { balance: { increment: walletPayment.amount } } });
     expect(tx.customerWalletTransaction.create).toHaveBeenCalledWith({ data: expect.objectContaining({ type: 'INVOICE_REFUND', idempotencyKey: 'invoice-refund:wallet-payment' }) });
