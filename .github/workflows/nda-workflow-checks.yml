@@ -1,0 +1,31 @@
+name: NDA workflow checks
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flowbooks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - run: pnpm --filter './packages/*' build
+      - run: pnpm --filter @flowbooks/api lint
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand src/customers/customer-nda-pdf.spec.ts
+      - run: pnpm --filter @flowbooks/web exec tsc --noEmit
+      - run: node --check integrations/whatsapp-api/server.cjs

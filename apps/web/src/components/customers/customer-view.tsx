@@ -6,6 +6,7 @@ import { api, apiFetch } from '@/lib/api';
 import { DropshipShipmentImport } from '@/components/customers/dropship-shipment-import';
 import { DropshipStock } from '@/components/customers/dropship-stock';
 import { DropshipPortalControls } from '@/components/customers/dropship-portal-controls';
+import { CustomerNdaPanel } from '@/components/customers/customer-nda-panel';
 import { FilePlus, Pencil, Trash2, MessageCircle, XCircle } from 'lucide-react';
 import { FulfillmentControls } from '@/components/invoices/fulfillment-controls';
 import { InvoiceStatusBadge } from '@/components/invoices/invoice-status-badge';
@@ -248,6 +249,8 @@ export function CustomerView({
           {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
         </div>
       </div>
+
+      {portalOrganizationId ? <CustomerNdaPanel customerId={customer.id} organizationId={portalOrganizationId} /> : null}
 
       {customer.isDropshipper && portalOrganizationId ? (
         <div key={customer.id} className="space-y-6">

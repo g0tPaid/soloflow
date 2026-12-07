@@ -235,6 +235,7 @@ model Organization {
   exportAccountingHistory ExportAccountingHistory[]
   googleCalendarConnections GoogleCalendarConnection[]
   customerMeetings CustomerMeeting[]
+  customerNdas CustomerNda[]
 
   @@map("organizations")
 }
@@ -373,6 +374,7 @@ model Customer {
   meetings CustomerMeeting[]
   importedShipments DropshipImportedShipment?
   sourcingProjects SourcingProject[]
+  ndas CustomerNda[]
 
   @@index([organizationId])
   @@index([organizationId, email])
@@ -961,4 +963,67 @@ model SourcingProjectImage {
   project SourcingProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
   @@index([projectId, createdAt])
   @@map("sourcing_project_images")
+}
+
+
+enum CustomerNdaStatus {
+  DRAFT
+  PENDING
+  SIGNED
+  CANCELLED
+}
+
+model CustomerNda {
+  id                 String           @id @default(cuid())
+  organizationId     String
+  customerId         String
+  number             String
+  status             CustomerNdaStatus @default(DRAFT)
+  createdById        String
+  tokenHash          String?          @unique
+  snapshot           Json
+  customerSignature  String?          @db.Text
+  consentText        String?          @db.Text
+  consentAt          DateTime?
+  signerName         String?
+  signerEmail        String?
+  signerPhone        String?
+  signedAt           DateTime?
+  signedIp           String?
+  signedUserAgent    String?
+  signedPdf          Bytes?
+  signedPdfSha256    String?
+  sentAt             DateTime?
+  lastSentAt         DateTime?
+  sentCount          Int              @default(0)
+  expiresAt          DateTime?
+  cancelledAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  events       CustomerNdaEvent[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, customerId, createdAt])
+  @@index([customerId, status])
+  @@map("customer_ndas")
+}
+
+model CustomerNdaEvent {
+  id             String   @id @default(cuid())
+  organizationId String
+  ndaId          String
+  actorType      String
+  actorId        String?
+  action         String
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now())
+
+  nda CustomerNda @relation(fields: [ndaId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, ndaId, createdAt])
+  @@map("customer_nda_events")
 }
