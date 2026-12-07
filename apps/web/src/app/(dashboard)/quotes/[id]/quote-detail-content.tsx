@@ -230,6 +230,7 @@ export function QuoteDetailPageContent({ params }: { params: Promise<{ id: strin
               <h2 className="font-semibold">Sample quote for project</h2>
             </div>
             {projectQuery.isLoading ? <p className="text-sm text-muted-foreground">Linking quote to project…</p> : null}
+            {projectQuery.isSuccess && !linkedProject ? <p role="alert" className="text-sm text-destructive">Project not found or you do not have permission to manage it.</p> : null}
             {linkedProject ? (
               <p className="text-sm">Project: <strong>{linkedProject.name}</strong> · {linkedProject.customer.name}</p>
             ) : null}
