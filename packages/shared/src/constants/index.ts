@@ -415,3 +415,61 @@ export const NAV_MODULES = [
   { key: 'settings', label: 'Company Details', href: '/settings', enabled: true },
   { key: 'team', label: 'Team', href: '/settings/team', enabled: true },
 ] as const;
+
+
+/** Staff-managed sourcing project workflow. Kept separate from normal order fulfillment. */
+export const PROJECT_STAGES = [
+  'Contacted Sourcing Center',
+  'Meeting scheduled',
+  'Photos and logos received',
+  'Analysis and product development',
+  'Sample quotation prepared and sent',
+  'Sample quotation agreed',
+  'Sample invoice issued',
+  'Sample invoice confirmed',
+  'Payment received',
+  'Sample production started',
+  'Samples received at office',
+  'Customer sample presentation',
+  'Samples dispatched',
+] as const;
+
+export type ProjectStage = (typeof PROJECT_STAGES)[number];
+
+export const PROJECT_MILESTONES = [
+  { key: 'contactedDate', label: PROJECT_STAGES[0] },
+  { key: 'meetingDate', label: PROJECT_STAGES[1] },
+  { key: 'assetsReceivedDate', label: PROJECT_STAGES[2] },
+  { key: 'analysisDate', label: PROJECT_STAGES[3] },
+  { key: 'sampleQuotationDate', label: PROJECT_STAGES[4] },
+  { key: 'sampleQuotationAgreedDate', label: PROJECT_STAGES[5] },
+  { key: 'sampleInvoiceDate', label: PROJECT_STAGES[6] },
+  { key: 'sampleInvoiceConfirmedDate', label: PROJECT_STAGES[7] },
+  { key: 'paymentReceivedDate', label: PROJECT_STAGES[8] },
+  { key: 'productionStartDate', label: PROJECT_STAGES[9] },
+  { key: 'samplesReceivedDate', label: PROJECT_STAGES[10] },
+  { key: 'presentationDate', label: PROJECT_STAGES[11] },
+  { key: 'dispatchDate', label: PROJECT_STAGES[12] },
+] as const;
+
+export type ProjectMilestoneDateKey = (typeof PROJECT_MILESTONES)[number]['key'];
+
+/** Map earlier project labels to the closest new milestone without rewriting existing records. */
+export const LEGACY_PROJECT_STAGE_MAP: Record<string, ProjectStage> = {
+  'Project created': 'Contacted Sourcing Center',
+  'Designs received': 'Photos and logos received',
+  'Sourcing in progress': 'Analysis and product development',
+  'Products & pricing': 'Analysis and product development',
+  'Quotation ready': 'Sample quotation prepared and sent',
+  'Awaiting payment': 'Sample invoice issued',
+  'Production in progress': 'Sample production started',
+  'Quality control': 'Samples received at office',
+  'Awaiting shipment': 'Customer sample presentation',
+  'Shipped': 'Samples dispatched',
+  'Project completed': 'Samples dispatched',
+};
+
+export function normalizeProjectStage(stage: string): ProjectStage {
+  if ((PROJECT_STAGES as readonly string[]).includes(stage)) return stage as ProjectStage;
+  return LEGACY_PROJECT_STAGE_MAP[stage] ?? PROJECT_STAGES[0];
+}
