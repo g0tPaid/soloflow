@@ -122,22 +122,24 @@ describe('DropshipPortalService', () => {
     });
     prisma.invoice.findMany.mockResolvedValue([]);
     prisma.customerWallet.findUnique.mockResolvedValue({
-      balance: new Prisma.Decimal('5.00'),
+      balance: new Prisma.Decimal('2.00'),
       currency: 'USD',
       transactions: [{
+        type: 'WELCOME_GIFT',
         amount: new Prisma.Decimal('5.00'),
         currency: 'USD',
         description: 'Sourcing Center welcome gift',
         createdAt: new Date('2026-12-07T10:00:00.000Z'),
-      }],
+      }, { type: 'INVOICE_PAYMENT', amount: new Prisma.Decimal('3.00'), currency: 'USD', description: 'Payment for invoice INV-1', createdAt: new Date('2026-12-07T11:00:00.000Z') }],
     });
 
     const result = await service.shipments(token, 0, 'all', true);
     expect(result).toMatchObject({
       customerTier: 'SILVER',
       customerWallet: {
-        balance: '5.00',
+        balance: '2.00',
         currency: 'USD',
+        history: [{ type: 'INVOICE_PAYMENT', amount: '3.00', currency: 'USD', description: 'Payment for invoice INV-1' }],
         welcomeGift: {
           amount: '5.00',
           currency: 'USD',
@@ -151,10 +153,9 @@ describe('DropshipPortalService', () => {
         balance: true,
         currency: true,
         transactions: {
-          where: { type: 'WELCOME_GIFT' },
+          where: { type: { in: ['WELCOME_GIFT', 'INVOICE_PAYMENT', 'INVOICE_REFUND'] } },
           orderBy: { createdAt: 'asc' },
-          take: 1,
-          select: { amount: true, currency: true, description: true, createdAt: true },
+          select: { type: true, amount: true, currency: true, description: true, createdAt: true },
         },
       },
     });
