@@ -1121,7 +1121,6 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({
           customerId: data.customerId,
-          portalVisible: options?.portalVisible,
           number: data.number?.trim() || undefined,
           clientRequestId: data.clientRequestId || undefined,
           issueDate: data.issueDate,
@@ -1244,6 +1243,7 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({
           customerId: data.customerId,
+          portalVisible: options?.portalVisible,
           number: data.number?.trim() || undefined,
           issueDate: data.issueDate,
           validUntil,
