@@ -1,0 +1,23 @@
+name: Sourcing Center customer access checks
+on:
+  push:
+    branches:
+      - feature/sourcing-center-chatgpt-customer-access
+permissions:
+  contents: read
+jobs:
+  customer-access-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @flowbooks/database generate
+      - run: pnpm --filter @flowbooks/database build
+      - run: pnpm --filter @flowbooks/shared build
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand --testPathPattern=chatgpt-plugin
+      - run: pnpm --filter @flowbooks/api build
