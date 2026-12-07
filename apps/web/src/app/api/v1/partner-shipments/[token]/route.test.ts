@@ -325,28 +325,41 @@ describe('private partner shipment view', () => {
     expect(html).toContain(tier[0]+tier.slice(1).toLowerCase()+' Tier Customer');
   });
 
-  it('shows the Platinum wallet balance in the private dashboard and hides it for other tiers', async () => {
-    const payload = {
-      partner: 'Platinum Buyer',
-      customerTier: 'PLATINUM',
-      customerWallet: { balance: '125.50', currency: 'AED' },
+  it('shows the My Wallet welcome gift card for every customer tier', async () => {
+    const payload: Record<string, any> = {
+      partner: 'New Buyer',
+      customerTier: 'SILVER',
+      customerWallet: {
+        balance: '5.00',
+        currency: 'USD',
+        welcomeGift: {
+          amount: '5.00',
+          currency: 'USD',
+          description: 'Sourcing Center welcome gift',
+          createdAt: '2026-12-07T10:00:00.000Z',
+        },
+      },
       hasMore: false,
       shipments: [],
     };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(payload)));
-    const html = await (await GET(new Request(path), params)).text();
-    expect(html).toContain('class="platinum-wallet" aria-label="Platinum wallet balance"');
-    expect(html).toContain('Platinum wallet');
-    expect(html).toContain('Current balance');
-    expect(html).toContain('AED');
-    expect(html).toContain('125.50');
-    expect(html.indexOf('class="platinum-wallet"')).toBeGreaterThan(html.indexOf('class="top vip-top"'));
-    expect(html.indexOf('class="platinum-wallet"')).toBeLessThan(html.indexOf('class="sc-announcement"') === -1 ? html.indexOf('aria-label="Order overview"') : html.indexOf('class="sc-announcement"'));
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(payload)));
 
-    payload.customerTier = 'GOLD';
-    const goldHtml = await (await GET(new Request(path), params)).text();
-    expect(goldHtml).not.toContain('class="platinum-wallet"');
-    expect(goldHtml).not.toContain('125.50');
+    for (const tier of ['BRONZE', 'SILVER', 'GOLD', 'PLATINUM']) {
+      payload.customerTier = tier;
+      const html = await (await GET(new Request(path), params)).text();
+      expect(html).toContain('class="customer-wallet" aria-label="My Wallet"');
+      expect(html).toContain('My Wallet');
+      expect(html).toContain('Welcome Gift');
+      expect(html).toContain('Available balance');
+      expect(html).toContain('5.00');
+      expect(html).not.toContain('Added Funds');
+      expect(html.indexOf('class="customer-wallet"')).toBeGreaterThan(html.indexOf('class="top vip-top"'));
+      expect(html.indexOf('class="customer-wallet"')).toBeLessThan(html.indexOf('class="sc-announcement"') === -1 ? html.indexOf('aria-label="Order overview"') : html.indexOf('class="sc-announcement"'));
+    }
+
+    payload.customerWallet = undefined;
+    const olderCustomerHtml = await (await GET(new Request(path), params)).text();
+    expect(olderCustomerHtml).not.toContain('class="customer-wallet"');
   });
 
   it('shows the Dropshipping Partner badge only for actual dropship customers, including without a customer number', async () => {
