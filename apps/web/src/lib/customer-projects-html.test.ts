@@ -19,6 +19,13 @@ describe('customer projects portal rendering',()=>{
     expect(result).toContain('aria-valuenow="23"');
     expect(result).toContain('2026-12-01');
     expect(result).toContain('2026-12-20');
+    expect(result).toContain('class="project-stage-title"');
+    expect(result).toContain('class="project-stage-date"');
+    expect(result).toContain('STAGE 01');
+    expect(result).toContain('STAGE 13');
+    expect(result).toContain('<svg viewBox="0 0 24 24"');
+    expect(result).toContain('Date: <time datetime="2026-12-01">2026-12-01</time>');
+    expect(result).toContain('Date not set');
     expect(result).toContain('Sample quotation');
     expect(result).toContain('QUO-1');
     expect(result).toContain('INV-1');
