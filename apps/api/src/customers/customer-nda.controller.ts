@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Header, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Header, HttpCode, Param, Post, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiExcludeController, ApiHeader, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { TENANT_HEADER } from '@flowbooks/shared';
@@ -48,7 +48,7 @@ export class CustomerNdaController {
   @Header('Content-Type', 'application/pdf')
   @Header('Cache-Control', 'private, no-store')
   download(@Headers(TENANT_HEADER) orgId: string, @Req() req: Request & { user: { sub: string } }, @Param('customerId') customerId: string, @Param('ndaId') ndaId: string) {
-    return this.ndas.downloadAdmin(orgId, req.user.sub, customerId, ndaId).then(result => result.pdf);
+    return this.ndas.downloadAdmin(orgId, req.user.sub, customerId, ndaId).then(result => new StreamableFile(result.pdf, { type: 'application/pdf', disposition: 'attachment; filename=\"' + result.filename + '\"' }));
   }
 }
 
@@ -86,6 +86,6 @@ export class PublicNdaController {
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Robots-Tag', 'noindex, nofollow')
   download(@Body('portalToken') portalToken: unknown, @Body('ndaToken') ndaToken: unknown, @Body('clientIp') clientIp: unknown, @Body('userAgent') userAgent: unknown) {
-    return this.ndas.downloadPublic(portalToken, ndaToken, typeof clientIp === 'string' ? clientIp : undefined, typeof userAgent === 'string' ? userAgent : undefined).then(result => result.pdf);
+    return this.ndas.downloadPublic(portalToken, ndaToken, typeof clientIp === 'string' ? clientIp : undefined, typeof userAgent === 'string' ? userAgent : undefined).then(result => new StreamableFile(result.pdf, { type: 'application/pdf', disposition: 'attachment; filename=\"' + result.filename + '\"' }));
   }
 }
