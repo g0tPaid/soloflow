@@ -161,18 +161,18 @@ type PortalQuote = {
   items: (Omit<Item, 'imageUrl'> & { imageUrl?: string | null })[];
 };
 
-function quoteSection(quotes: PortalQuote[], imagesDeferred = false) {
+function quoteSection(quotes: PortalQuote[], imagesDeferred = false, archived = false) {
   const labels: Record<string, string> = { DRAFT: 'Draft quotation', SENT: 'Awaiting response', ACCEPTED: 'Accepted', REJECTED: 'Declined', EXPIRED: 'Expired', CANCELLED: 'Cancelled', CONVERTED: 'Converted to invoice' };
   const issued = quotes.filter(quote => Object.prototype.hasOwnProperty.call(labels, quote.status));
   if (!issued.length) return '';
-  return '<section aria-label="Quotations"><h2>Quotations (' + issued.length + ')</h2><div class="shipments list">' +
+  return (archived ? '<details class="wallet-details" data-order="converted-quotation-history"><summary><span>Original quotations (' + issued.length + ')</span><span class="wallet-chevron" aria-hidden="true"></span></summary><p class="partner">These quotations were converted to invoices. Historical prices and products are preserved; see your current invoice above for the latest order details.</p><div class="shipments list">' : '<section aria-label="Quotations"><h2>Quotations (' + issued.length + ')</h2><div class="shipments list">') +
     issued.map(quote => {
       const price = (value: string) => money(value, quote.currency);
       const status = quote.status === 'SENT' && quote.validUntil && Date.parse(quote.validUntil) < Date.now() ? 'Expired' : labels[quote.status];
       return '<article class="wallet-order quote-card"><header><div><p class="eyebrow">Quotation</p><h2>' + escapeHtml(quote.number) +
         '</h2><p class="wallet-date">Quoted on ' + escapeHtml(quote.issueDate.slice(0, 10)) + '</p></div><span class="badge' +
         (['DRAFT', 'SENT'].includes(quote.status) ? ' awaiting' : '') + '">' + escapeHtml(status) + '</span></header><dl class="totals">' +
-        detail('Quote total', price(quote.total)) + '</dl><details class="wallet-details quote-details" data-order="quote:' + escapeHtml(quote.number) + '" open><summary><span>View quotation details · ' + quote.items.length + (quote.items.length === 1 ? ' item' : ' items') + '</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' + (quote.validUntil ? '<dl class="details">' + detail('Valid until', quote.validUntil.slice(0, 10)) + '</dl>' : '') + '<ul aria-label="Quoted products" class="quote-products">' + (quote.items.length ? '' : '<li class="quote-empty">No products listed.</li>') +
+        detail(archived ? 'Original quote total' : 'Quote total', price(quote.total)) + '</dl><details class="wallet-details quote-details" data-order="quote:' + escapeHtml(quote.number) + '"' + (archived ? '' : ' open') + '><summary><span>View quotation details · ' + quote.items.length + (quote.items.length === 1 ? ' item' : ' items') + '</span><span class="wallet-chevron" aria-hidden="true"></span></summary>' + (quote.validUntil ? '<dl class="details">' + detail('Valid until', quote.validUntil.slice(0, 10)) + '</dl>' : '') + '<ul aria-label="Quoted products" class="quote-products">' + (quote.items.length ? '' : '<li class="quote-empty">No products listed.</li>') +
         quote.items.map(item => {
           const title = item.name || item.description || 'Product';
           const image = imageUrl(item.imageUrl ?? null);
@@ -185,7 +185,7 @@ function quoteSection(quotes: PortalQuote[], imagesDeferred = false) {
         (Number(quote.discount) > 0 ? detail('Discount', price(quote.discount)) : '') +
         (Number(quote.taxAmount) > 0 ? detail('Tax', price(quote.taxAmount)) : '') + detail('Total', price(quote.total)) +
         '</dl></details></article>';
-    }).join('') + '</div></section>';
+    }).join('') + (archived ? '</div></details>' : '</div></section>');
 }
 
 function trackShipmentButton() {
@@ -947,7 +947,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       : null;
     const nav = '<nav aria-label="Shipment layout"><a aria-current="' + (view === 'list') + '" href="' + href('list') +
       '">List</a><a aria-current="' + (view === 'grid') + '" href="' + href('grid') + '">Grid</a></nav>';
-    const quotations = paymentOnly ? '' : quoteSection(data.quotes ?? [], imagesDeferred);
+    const quotations = paymentOnly ? '' : quoteSection((data.quotes ?? []).filter(q=>q.status!=='CONVERTED'), imagesDeferred);
+    const archivedQuotations = paymentOnly ? '' : quoteSection((data.quotes ?? []).filter(q=>q.status==='CONVERTED'), imagesDeferred, true);
     const projectCards = paymentOnly ? '' : renderCustomerProjects(await projectsPromise);
     const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
       .filter(entry => paymentOnly ? invoiceBalance(entry.shipment)?.paid === (filter === 'paid') : !activeOnly || walletState(entry.shipment).active)
@@ -963,9 +964,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + (filter ? '&amp;orders=' + filter : '') + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
       (live === null ? '<p class="partner">Live staff tracking is temporarily unavailable. Showing saved order history.</p>' : '') +
       '<section aria-label="All shipments" class="shipments ' + view + '">' +
-      (cards || (paymentOnly ? '<p class="empty">No '+filter+' invoices to display.</p>' : visibleHistory.length || deferred || live === null ? '' : totalOrders ? '<p class="empty">No active orders.</p>' : quotations ? '' : firstOrderCard())) +
+      (cards || (paymentOnly ? '<p class="empty">No '+filter+' invoices to display.</p>' : visibleHistory.length || deferred || live === null ? '' : totalOrders ? '<p class="empty">No active orders.</p>' : quotations || archivedQuotations ? '' : firstOrderCard())) +
       '</section>' +
-      importedHistory(visibleHistory.map(entry => entry.row), view, visibleHistory.map(entry => entry.photos)) + (paymentOnly ? '' : inventory(data.stock ?? [])) +
+      importedHistory(visibleHistory.map(entry => entry.row), view, visibleHistory.map(entry => entry.photos)) + archivedQuotations + (paymentOnly ? '' : inventory(data.stock ?? [])) +
       '<div class="wallet-tools wallet-bottom-tools" aria-label="Portal controls">' + nav + trackShipmentButton() + '</div><footer class="wallet-footer">Secure private portal</footer><a class="wallet-support" href="https://wa.me/8618059262730" target="_blank" rel="noopener noreferrer" aria-label="Contact Sourcing Center on WhatsApp"><span class="wallet-support-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.435 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413z"/></svg></span><span class="wallet-support-label">WhatsApp</span></a>', 200, { deferred, ifNoneMatch: request.headers.get('if-none-match'), branded: search.get('brand') === 'sourcing-center' });
   } catch {
     return documentBody('<h1>Shipments are temporarily unavailable</h1><p>Please try again shortly.</p>', 503);
