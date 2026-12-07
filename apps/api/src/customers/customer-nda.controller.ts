@@ -18,7 +18,6 @@ export function parseNdaPdf(filename:unknown,base64:unknown) {
 
 @Controller('customers/:customerId/nda')
 @UseGuards(JwtAuthGuard,TenantMemberGuard,ProjectAdminGuard)
-@Header('Cache-Control','private, no-store')
 export class CustomerNdaController {
   constructor(private readonly prisma:PrismaService){}
   private async customer(org:string,id:string){
@@ -26,11 +25,13 @@ export class CustomerNdaController {
     if(!customer)throw new NotFoundException('Customer not found');
   }
   @Get()
+  @Header('Cache-Control','private, no-store')
   async list(@Headers(TENANT_HEADER) org:string,@Param('customerId') id:string){
     await this.customer(org,id);
     return this.prisma.customerNdaDocument.findMany({where:{customerId:id,customer:{organizationId:org}},select:metadata,orderBy:{createdAt:'desc'}});
   }
   @Post()
+  @Header('Cache-Control','private, no-store')
   async upload(@Headers(TENANT_HEADER) org:string,@Param('customerId') id:string,@Req() req:{user:{sub:string}},@Body('filename') filename:unknown,@Body('base64') base64:unknown,@Body('confirmed') confirmed:unknown){
     await this.customer(org,id);
     if(confirmed!==true)throw new BadRequestException('Confirm that the uploaded PDF is the customer-signed document');
@@ -38,6 +39,7 @@ export class CustomerNdaController {
     return this.prisma.customerNdaDocument.upsert({where:{customerId_sha256:{customerId:id,sha256:doc.sha256}},create:{customerId:id,filename:doc.filename,sha256:doc.sha256,sizeBytes:doc.pdf.length,pdf:doc.pdf,uploadedBy:req.user.sub},update:{},select:metadata});
   }
   @Get(':documentId/file')
+  @Header('Cache-Control','private, no-store')
   @Header('X-Content-Type-Options','nosniff')
   async file(@Headers(TENANT_HEADER) org:string,@Param('customerId') id:string,@Param('documentId') documentId:string){
     const doc=await this.prisma.customerNdaDocument.findFirst({where:{id:documentId,customerId:id,customer:{organizationId:org}},select:{filename:true,pdf:true}});
