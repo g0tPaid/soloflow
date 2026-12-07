@@ -3,7 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, createHmac } from 'node:crypto';
-import { createReadStream, Readable } from 'node:stream';
+import { createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
 import { copyFile, mkdir, stat } from 'node:fs/promises';
 
 export interface UploadResult {
