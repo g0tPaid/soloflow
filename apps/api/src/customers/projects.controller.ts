@@ -49,18 +49,18 @@ function record(value:unknown):Record<string,unknown> {
 }
 function mergeMilestoneDates(existing:unknown, input:unknown):Prisma.InputJsonObject {
   const result={...record(existing)};
-  if(input===undefined)return result as Prisma.InputJsonObject;
+  if(input===undefined)return result as unknown as Prisma.InputJsonObject;
   const values=record(input);
   for(const [key,value] of Object.entries(values)){
     if(!milestoneDateKeys.includes(key))throw new BadRequestException('Invalid project milestone date');
     if(value===null||value==='')result[key]='';
     else result[key]=dateOnly(value);
   }
-  return result as Prisma.InputJsonObject;
+  return result as unknown as Prisma.InputJsonObject;
 }
 function mergeDetails(existing:unknown, input:unknown):Prisma.InputJsonObject {
   const result={...record(existing)};
-  if(input===undefined)return result as Prisma.InputJsonObject;
+  if(input===undefined)return result as unknown as Prisma.InputJsonObject;
   const values=record(input);
   for(const [key,value] of Object.entries(values)){
     if(!detailKeys.includes(key as typeof detailKeys[number]))throw new BadRequestException('Invalid project detail');
@@ -79,7 +79,7 @@ function mergeDetails(existing:unknown, input:unknown):Prisma.InputJsonObject {
   }
   const from=result.productionExpectedFrom, to=result.productionExpectedTo;
   if(typeof from==='string'&&from&&typeof to==='string'&&to&&from>to)throw new BadRequestException('Production end date must be on or after the start date');
-  return result as Prisma.InputJsonObject;
+  return result as unknown as Prisma.InputJsonObject;
 }
 function productData(b:Record<string,unknown>) {
   if(typeof b.quantity!=='number'||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>100000000) throw new BadRequestException('Invalid quantity');
@@ -122,7 +122,7 @@ export class ProjectsController {
     if(!Array.isArray(requirements)||requirements.length>100) throw new BadRequestException('Maximum 100 products per request');
     const milestoneDateValues=record(mergeMilestoneDates({},b.milestoneDates??{contactedDate:new Date().toISOString().slice(0,10)}));
     if(!milestoneDateValues.contactedDate)milestoneDateValues.contactedDate=new Date().toISOString().slice(0,10);
-    const milestoneDates=milestoneDateValues as Prisma.InputJsonObject;
+    const milestoneDates=milestoneDateValues as unknown as Prisma.InputJsonObject;
     const details=mergeDetails({},b.details);
     return this.prisma.sourcingProject.create({data:{
       customerId,name:txt(b.name,200,true),description:txt(b.description,5000),currency,
@@ -147,7 +147,7 @@ export class ProjectsController {
       const milestone=PROJECT_MILESTONES.find(item=>item.label===stage);
       if(milestone && !milestoneDateValues[milestone.key])milestoneDateValues[milestone.key]=new Date().toISOString().slice(0,10);
     }
-    const milestoneDates=milestoneDateValues as Prisma.InputJsonObject;
+    const milestoneDates=milestoneDateValues as unknown as Prisma.InputJsonObject;
     const details=mergeDetails(current.details,b.details);
     const quoteInput=optionalId(b.sampleQuoteId);
     const invoiceInput=optionalId(b.sampleInvoiceId);
