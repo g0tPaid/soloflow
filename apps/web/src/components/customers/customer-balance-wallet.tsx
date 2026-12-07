@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useSession } from 'next-auth/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -46,7 +46,7 @@ export function CustomerBalanceWallet({
     },
   });
 
-  function saveWallet(event: React.FormEvent<HTMLFormElement>) {
+  function saveWallet(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setValidationError('');
     const amount = Number(balance);
