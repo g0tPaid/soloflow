@@ -68,8 +68,9 @@ export const REQUIRED_SCHEMA_STATEMENTS = [
           AFTER INSERT ON "customers"
           FOR EACH ROW EXECUTE FUNCTION create_customer_welcome_wallet();
       END IF;
+    EXCEPTION WHEN duplicate_object THEN NULL;
     END;
-    $$`,
+    $`,
   `CREATE TABLE IF NOT EXISTS "export_accounting_workspaces" (
   "organizationId" TEXT PRIMARY KEY REFERENCES "organizations"("id") ON DELETE CASCADE,
   "revision" INTEGER NOT NULL CHECK ("revision" > 0),
