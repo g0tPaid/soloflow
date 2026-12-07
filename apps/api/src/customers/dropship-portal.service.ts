@@ -435,12 +435,14 @@ export class DropshipPortalService {
     ]);
     const branding = customer.organization?.settings?.branding;
     const portalAnnouncement = branding && typeof branding === 'object' && !Array.isArray(branding) && branding.portalAnnouncementEnabled === true && typeof branding.portalAnnouncement === 'string' ? branding.portalAnnouncement.trim().slice(0, 500) : '';
+    const rawAnnouncementSpeed = branding && typeof branding === 'object' && !Array.isArray(branding) ? branding.portalAnnouncementSpeed : undefined;
+    const portalAnnouncementSpeed = typeof rawAnnouncementSpeed === 'number' && Number.isInteger(rawAnnouncementSpeed) && rawAnnouncementSpeed >= 1 && rawAnnouncementSpeed <= 10 ? rawAnnouncementSpeed : 5;
     const sourcingEnabled = Boolean(anchor);
     const stockByProduct = new Map(stock.map((row) => [row.id, row]));
     return {
       ...(light ? { imagesDeferred: invoices.some(invoice => invoice.items.length > 0) || quotes.length > 0 || stock.length > 0 } : {}),
       partner: customer.name,
-      ...(portalAnnouncement ? { portalAnnouncement } : {}),
+      ...(portalAnnouncement ? { portalAnnouncement, portalAnnouncementSpeed } : {}),
       portalPaymentsEnabled: customer.organizationId === 'cmrem7stc0002o30ltqmas7oh',
       customerTier: customerTierFromFields(customer.customFields),
       customerCountry: customer.address && typeof customer.address === 'object' && !Array.isArray(customer.address) && typeof customer.address.country === 'string' ? customer.address.country.trim() || null : null,
