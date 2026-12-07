@@ -138,6 +138,7 @@ export default function ProjectsPage() {
       if(editing){
         await apiFetch('/projects/'+current.id+'/products/'+editing.id,{...auth,method:'PATCH',body:JSON.stringify(body)});
         savedProduct={...editing,name:String(data.name),specifications:String(data.specifications??''),quantity:Number(data.quantity),sellingPrice:String(data.sellingPrice??'')||null,revision:editing.revision+1};
+        setEditing(savedProduct);
       }else{
         savedProduct=await apiFetch<AdminProduct>('/projects/'+current.id+'/products',{...auth,method:'POST',body:JSON.stringify(body)});
         productId=savedProduct.id;
@@ -201,7 +202,7 @@ export default function ProjectsPage() {
     <div className="grid gap-4 lg:grid-cols-[minmax(240px,1fr)_2fr]">
       <div className="space-y-2">
         <h2 className="font-semibold">All projects</h2>
-        {projects.data?.map(p=><button key={p.id} onClick={()=>{setSelected(p.id);setEditing(null);}} className={'w-full rounded-xl border p-3 text-left '+(p.id===selected?'border-primary':'')}>
+        {projects.data?.map(p=><button key={p.id} onClick={()=>{setSelected(p.id);setEditing(null);setProductFiles([]);}} className={'w-full rounded-xl border p-3 text-left '+(p.id===selected?'border-primary':'')}>
           <strong>{p.name}</strong><p className="text-xs text-muted-foreground">{p.customer.name} · {p.stage}</p><p className="text-xs">{p.published?'Published':'Private draft'}</p>
         </button>)}
       </div>
@@ -255,7 +256,7 @@ export default function ProjectsPage() {
           {p.sellingPrice!==null&&<p>Line total: {money(Number(p.sellingPrice)*p.quantity,current.currency)}</p>}
           <p className="text-muted-foreground">Internal purchase cost: {p.purchasePrice??'Not set'}</p>
           
-          <button className="mt-2 text-primary underline" onClick={()=>setEditing(p)}>Edit proposal</button>
+          <button className="mt-2 text-primary underline" onClick={()=>{setEditing(p);setProductFiles([]);}}>Edit proposal</button>
           <button className="ml-3 text-red-600 underline" disabled={busy} onClick={()=>{if(window.confirm('Remove this product from the project?'))void save('/projects/'+current.id+'/products/'+p.id,'DELETE',{});}}>Remove</button>
         </div>)}
         <p className="rounded-lg bg-muted p-3 font-semibold">Project total: {money(current.products.reduce((sum,p)=>sum+Number(p.sellingPrice??0)*p.quantity,0),current.currency)} {current.products.some(p=>p.sellingPrice===null)&&<span className="text-xs font-normal">(priced products only)</span>}</p>
@@ -277,7 +278,7 @@ export default function ProjectsPage() {
           </div>
           {editing&&<div className="space-y-2"><h4 className="text-sm font-medium">Uploaded product images ({productImages.data?.length??0})</h4>{productImages.isLoading&&<p className="text-xs text-muted-foreground">Loading images…</p>}{productImages.isError&&<p className="text-xs text-red-600">Could not load product images. <button type="button" className="underline" onClick={()=>void productImages.refetch()}>Retry</button></p>}<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{productImages.data?.map(image=><ProductImagePreview key={image.id} image={image} endpoint={'/projects/'+current.id+'/products/'+editing.id+'/images/'+image.id+'/file'} token={token} organizationId={organizationId??undefined} disabled={busy} onRemove={()=>{if(window.confirm('Remove this product image?'))void apiFetch('/projects/'+current.id+'/products/'+editing.id+'/images/'+image.id,{...auth,method:'DELETE'}).then(()=>productImages.refetch()).catch(e=>setError(e instanceof Error?e.message:'Could not remove image'));}}/>)}</div></div>}
           <button className={action} disabled={busy}>{editing?'Save revision':'Add product'}</button>
-          {editing&&<button type="button" className="ml-3 text-sm underline" onClick={()=>setEditing(null)}>Cancel editing</button>}
+          {editing&&<button type="button" className="ml-3 text-sm underline" onClick={()=>{setEditing(null);setProductFiles([]);}}>Cancel editing</button>}
         </form>
       </section>}
     </div>
