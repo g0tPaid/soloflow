@@ -4,6 +4,7 @@ import { TENANT_HEADER, PROJECT_STAGES, PROJECT_MILESTONES, normalizeProjectStag
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TenantMemberGuard } from '../common/tenant-member.guard';
+import { ProjectAdminGuard } from './project-admin.guard';
 import { DropshipPortalService } from './dropship-portal.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
@@ -128,7 +129,7 @@ function optionalId(value:unknown):string|null|undefined {
 }
 
 @Controller('projects')
-@UseGuards(JwtAuthGuard,TenantMemberGuard)
+@UseGuards(JwtAuthGuard,TenantMemberGuard,ProjectAdminGuard)
 export class ProjectsController {
   constructor(private readonly prisma:PrismaService,private readonly storage:StorageService) {}
   private async manager(org:string,user:string) {
