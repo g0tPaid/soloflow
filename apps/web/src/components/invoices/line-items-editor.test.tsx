@@ -8,7 +8,10 @@ import type { LineItemInput } from '@/lib/line-items';
 
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { accessToken: 'test-token' } }) }));
 vi.mock('@/hooks/use-organization', () => ({ useOrganizationId: () => ({ organizationId: 'org-1' }) }));
-vi.mock('@/lib/api', () => ({ api: { products: { create: vi.fn() } } }));
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
+  return { ...actual, api: { ...actual.api, products: { ...actual.api.products, create: vi.fn() } } };
+});
 
 function line(name: string): LineItemInput {
   return { name, description: '', quantity: 1, unitPrice: 10, taxRate: 0 };
