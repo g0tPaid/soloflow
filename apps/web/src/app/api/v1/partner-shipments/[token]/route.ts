@@ -73,6 +73,16 @@ function escapeHtml(value: unknown) {
   })[c]!);
 }
 
+
+function announcementBanner(value: unknown) {
+  const message = typeof value === 'string' ? value.trim().slice(0, 500) : '';
+  if (!message) return '';
+  const text = escapeHtml(message);
+  const duration = Math.max(18, Math.min(100, Math.ceil(message.length / 4)));
+  return '<style>.sc-announcement{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;min-height:29px;margin:4px 0 12px;padding:3px 9px;border:1px solid #ecd9df;border-radius:12px;background:linear-gradient(110deg,#fff3f6,#fff);color:#74243a;font-size:11px;line-height:1.4;overflow:hidden}.sc-announcement-tag{flex:none;font-size:9px;font-weight:750;letter-spacing:.07em;color:#a72543}.sc-announcement-window{flex:1;min-width:0;overflow:hidden}.sc-announcement-track{display:flex;width:max-content;white-space:nowrap;animation:sc-announcement-scroll var(--sc-announcement-duration,24s) linear infinite}.sc-announcement-track span{padding-right:40px}.sc-announcement-pause{flex:none;font-size:10px;cursor:pointer;display:flex;align-items:center;gap:3px}.sc-announcement-toggle{width:12px;height:12px;margin:0;accent-color:#a72543;flex:none}.sc-announcement:hover .sc-announcement-track,.sc-announcement:focus-within .sc-announcement-track,.sc-announcement-toggle:checked~.sc-announcement-window .sc-announcement-track{animation-play-state:paused}.sc-announcement-toggle:checked~.sc-announcement-window .sc-announcement-track{animation:none;display:block;width:auto;white-space:normal;overflow-wrap:anywhere}.sc-announcement-toggle:checked~.sc-announcement-window [aria-hidden=true]{display:none}@keyframes sc-announcement-scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}@media(prefers-reduced-motion:reduce){.sc-announcement-track{animation:none;display:block;width:auto;white-space:normal;overflow-wrap:anywhere}.sc-announcement-track [aria-hidden=true]{display:none}.sc-announcement-toggle,.sc-announcement-pause{display:none}}</style>' +
+    '<aside class="sc-announcement" aria-label="Company news and offers" style="--sc-announcement-duration:'+duration+'s"><span class="sc-announcement-tag">NEWS</span><input id="sc-announcement-pause" class="sc-announcement-toggle" type="checkbox" aria-label="Pause scrolling and show full announcement"><div class="sc-announcement-window"><div class="sc-announcement-track"><span>'+text+'</span><span aria-hidden="true">'+text+'</span></div></div><label class="sc-announcement-pause" for="sc-announcement-pause">Pause</label></aside>';
+}
+
 function imageUrl(value: string | null) {
   if (!value) return null;
   if (/^\/uploads\/[\w./%+-]+$/.test(value) && !value.includes('..')) return value;
@@ -852,7 +862,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     } catch { return new Response(null, { status: 503, headers: photoHeaders }); }
   }
   try {
-    type PortalData = { partner: string; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
+    type PortalData = { partner: string; portalAnnouncement?: string; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
     const projectsPromise: Promise<CustomerProject[]> = process.env.SOURCING_PROJECTS_ENABLED === 'true'
       ? fetch(getServerApiBaseUrl() + '/dropship-portal/projects', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500)})
         .then(async r=>r.ok?await r.json() as CustomerProject[]:[]).catch(()=>[])
@@ -944,7 +954,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       (customerId ? '<p class="customer-id">Customer ID <strong>' + escapeHtml(customerId) + '</strong></p>' : '') +
       (data.sourceCustomer ? '<div class="dropship-partner-line"><span class="dropship-partner-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4M12 11v10M7.5 5l9 4"/></svg>Dropshipping Partner</span></div>' : '') +
       vipArrival() + tierBadge(data.customerTier) + '</div></div>' +
-      orderTabs + overview + paymentSummary(data.shipments, filter, view) + projectCards + quotations +
+      announcementBanner(data.portalAnnouncement) + orderTabs + overview + paymentSummary(data.shipments, filter, view) + projectCards + quotations +
       '<p class="partner wallet-update">' + totalOrders + ' orders · Updates automatically every 30 seconds</p>' +
       (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + (filter ? '&amp;orders=' + filter : '') + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
       (live === null ? '<p class="partner">Live staff tracking is temporarily unavailable. Showing saved order history.</p>' : '') +

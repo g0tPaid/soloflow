@@ -114,6 +114,21 @@ describe('DropshipPortalService', () => {
     expect(prisma.invoice.findFirst).toHaveBeenCalledTimes(1);
   });
 
+  it('returns only enabled announcement text from the authenticated customer organization', async () => {
+    const branding = {portalAnnouncementEnabled:true,portalAnnouncement:'  New offers • December news  ',accountNumber:'private'};
+    prisma.dropshipPortal.findFirst.mockResolvedValue({customer:{id:'buyer',organizationId:'org',name:'Buyer',isDropshipper:false,organization:{settings:{branding}}}});
+    prisma.invoice.findMany.mockResolvedValue([]);
+    const result = await service.shipments(token,0,'all',true);
+    expect(result.portalAnnouncement).toBe('New offers • December news');
+    expect(result).not.toHaveProperty('organization');
+    expect(JSON.stringify(result)).not.toContain('accountNumber');
+    branding.portalAnnouncementEnabled=false;
+    expect(await service.shipments(token,0,'all',true)).not.toHaveProperty('portalAnnouncement');
+    branding.portalAnnouncementEnabled=true;
+    branding.portalAnnouncement='  ';
+    expect(await service.shipments(token,0,'all',true)).not.toHaveProperty('portalAnnouncement');
+  });
+
   it('returns saved and issued quotes for the active customer in complete mode', async () => {
     prisma.dropshipPortal.findFirst.mockResolvedValue({ customer: { id: 'buyer', organizationId: 'org', name: 'Buyer', isDropshipper: false } });
     prisma.invoice.findMany.mockResolvedValue([]);
