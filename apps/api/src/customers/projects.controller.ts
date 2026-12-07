@@ -1,10 +1,16 @@
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, Body, Controller, Get, Post, Patch, Delete, Param, Headers, Header, HttpCode, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, Body, Controller, Get, Post, Patch, Delete, Param, Headers, Header, HttpCode, Req, UseGuards, UseInterceptors, UploadedFile, StreamableFile } from '@nestjs/common';
 import { Prisma } from '@flowbooks/database';
 import { TENANT_HEADER, PROJECT_STAGES, PROJECT_MILESTONES, normalizeProjectStage } from '@flowbooks/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TenantMemberGuard } from '../common/tenant-member.guard';
 import { DropshipPortalService } from './dropship-portal.service';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { StorageService } from '../storage/storage.service';
 
 const stages = PROJECT_STAGES as readonly string[];
 const milestoneDateKeys = PROJECT_MILESTONES.map(item => item.key) as readonly string[];
@@ -91,6 +97,30 @@ function bodyObject(value:unknown):Record<string,unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('Invalid request');
   return value as Record<string,unknown>;
 }
+const projectImageExtensions:Record<string,string> = {
+  'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif',
+  'image/bmp':'bmp','image/tiff':'tif','image/avif':'avif','image/heic':'heic','image/heif':'heif',
+};
+async function validProjectImage(filePath:string, contentType:string):Promise<boolean> {
+  if(!projectImageExtensions[contentType])return false;
+  const handle=await fs.open(filePath,'r');
+  const header=Buffer.alloc(32);
+  let length=0;
+  try { const read=await handle.read(header,0,header.length,0); length=read.bytesRead; }
+  finally { await handle.close(); }
+  const bytes=header.subarray(0,length);
+  if(contentType==='image/jpeg')return bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff;
+  if(contentType==='image/png')return bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+  if(contentType==='image/webp')return bytes.length>=12&&bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
+  if(contentType==='image/gif')return bytes.length>=6&&['GIF87a','GIF89a'].includes(bytes.toString('ascii',0,6));
+  if(contentType==='image/bmp')return bytes.length>=2&&bytes.toString('ascii',0,2)==='BM';
+  if(contentType==='image/tiff')return bytes.length>=4&&(bytes.subarray(0,4).equals(Buffer.from([0x49,0x49,0x2a,0x00]))||bytes.subarray(0,4).equals(Buffer.from([0x4d,0x4d,0x00,0x2a])));
+  if(contentType==='image/avif'||contentType==='image/heic'||contentType==='image/heif'){
+    if(bytes.length<12||bytes.toString('ascii',4,8)!=='ftyp')return false;
+    return ['avif','avis','heic','heix','hevc','hevx','mif1','msf1'].includes(bytes.toString('ascii',8,12));
+  }
+  return false;
+}
 function optionalId(value:unknown):string|null|undefined {
   if(value===undefined)return undefined;
   if(value===null||value==='')return null;
@@ -100,7 +130,7 @@ function optionalId(value:unknown):string|null|undefined {
 @Controller('projects')
 @UseGuards(JwtAuthGuard,TenantMemberGuard)
 export class ProjectsController {
-  constructor(private readonly prisma:PrismaService) {}
+  constructor(private readonly prisma:PrismaService,private readonly storage:StorageService) {}
   private async manager(org:string,user:string) {
     const m=await this.prisma.organizationMember.findUnique({where:{organizationId_userId:{organizationId:org,userId:user}},select:{role:true}});
     if(m?.role!=='ADMIN' && m?.role!=='OWNER') throw new ForbiddenException('Project management requires an admin');
@@ -223,6 +253,78 @@ export class ProjectsController {
     if(result.count!==1) throw new NotFoundException();
     return {ok:true};
   }
+  @Get(':id/products/:productId/images')
+  @Header('Cache-Control','private, no-store')
+  async productImages(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string,@Param('productId') productId:string) {
+    await this.manager(org,req.user.sub);
+    const product=await this.prisma.sourcingProjectProduct.findFirst({where:{id:productId,projectId:id,project:{customer:{organizationId:org,isActive:true}}},select:{id:true}});
+    if(!product)throw new NotFoundException();
+    const images=await this.prisma.sourcingProjectProductImage.findMany({where:{productId},orderBy:{createdAt:'asc'}});
+    return images.map(image=>({id:image.id,name:image.name,contentType:image.contentType,sizeBytes:image.sizeBytes.toString(),createdAt:image.createdAt}));
+  }
+
+  @Post(':id/products/:productId/images')
+  @Header('Cache-Control','private, no-store')
+  @UseInterceptors(FileInterceptor('file',{storage:diskStorage({destination:tmpdir(),filename:(_req,_file,callback)=>callback(null,randomUUID())})}))
+  async uploadProductImage(
+    @Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string,@Param('productId') productId:string,
+    @UploadedFile() file?:{path:string;originalname:string;mimetype:string;size:number},
+  ) {
+    await this.manager(org,req.user.sub);
+    const product=await this.prisma.sourcingProjectProduct.findFirst({where:{id:productId,projectId:id,project:{customer:{organizationId:org,isActive:true}}},select:{id:true}});
+    if(!product)throw new NotFoundException();
+    if(!file?.path)throw new BadRequestException('Choose an image to upload');
+    const contentType=String(file.mimetype??'').toLowerCase();
+    const extension=projectImageExtensions[contentType];
+    let storageKey:string|undefined;
+    try{
+      if(!extension||!(await validProjectImage(file.path,contentType)))throw new BadRequestException('Choose a valid image file');
+      const name=String(file.originalname??'customer-image').split(/[\\/]/).pop()?.replace(/[\\u0000-\\u001f\\u007f]/g,'').slice(0,255)||'customer-image';
+      storageKey=`projects/${org}/${id}/products/${productId}/${randomUUID()}.${extension}`;
+      await this.storage.uploadFile(file.path,storageKey,contentType);
+      try{
+        const image=await this.prisma.sourcingProjectProductImage.create({data:{productId,name,contentType,sizeBytes:BigInt(file.size),storageKey}});
+        return {id:image.id,name:image.name,contentType:image.contentType,sizeBytes:image.sizeBytes.toString(),createdAt:image.createdAt};
+      }catch(error){
+        await this.storage.delete(storageKey).catch(()=>undefined);
+        throw error;
+      }
+    }finally{
+      await fs.unlink(file.path).catch(()=>undefined);
+    }
+  }
+
+  @Get(':id/products/:productId/images/:imageId/file')
+  @Header('Cache-Control','private, no-store')
+  async productImageFile(
+    @Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string,@Param('productId') productId:string,@Param('imageId') imageId:string,
+  ) {
+    await this.manager(org,req.user.sub);
+    const image=await this.prisma.sourcingProjectProductImage.findFirst({
+      where:{id:imageId,productId,product:{id:productId,projectId:id,project:{customer:{organizationId:org,isActive:true}}}},
+      select:{name:true,contentType:true,storageKey:true},
+    });
+    if(!image)throw new NotFoundException();
+    const filename=image.name.replace(/["\\\\\r\\n]/g,'_');
+    return new StreamableFile(await this.storage.readStream(image.storageKey),{type:image.contentType,disposition:`inline; filename="${filename}"`});
+  }
+
+  @Delete(':id/products/:productId/images/:imageId')
+  @Header('Cache-Control','private, no-store')
+  async removeProductImage(
+    @Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string,@Param('productId') productId:string,@Param('imageId') imageId:string,
+  ) {
+    await this.manager(org,req.user.sub);
+    const image=await this.prisma.sourcingProjectProductImage.findFirst({
+      where:{id:imageId,productId,product:{id:productId,projectId:id,project:{customer:{organizationId:org,isActive:true}}}},
+      select:{id:true,storageKey:true},
+    });
+    if(!image)throw new NotFoundException();
+    await this.storage.delete(image.storageKey);
+    await this.prisma.sourcingProjectProductImage.delete({where:{id:image.id}});
+    return {ok:true};
+  }
+
   @Get(':id/images')
   @Header('Cache-Control','private, no-store')
   async images(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string) {
