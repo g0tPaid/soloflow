@@ -211,6 +211,14 @@ export interface WorkspaceSearchResponse {
   invoices: WorkspaceSearchInvoice[];
 }
 
+export interface CustomerWalletBalance {
+  customerId: string;
+  balance: string | number;
+  currency: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
 export interface Customer {
   alternatePhone?: string | null;
   customFields?: Record<string, unknown> | null;
@@ -891,6 +899,10 @@ export const api = {
       ),
   },
   customers: {
+    getWallet: (token: string, organizationId: string, id: string) =>
+      apiFetch<CustomerWalletBalance>(`/customers/${id}/wallet`, { token, organizationId }),
+    updateWallet: (token: string, organizationId: string, id: string, data: { balance: number; currency: string }) =>
+      apiFetch<CustomerWalletBalance>(`/customers/${id}/wallet`, { method: 'PATCH', token, organizationId, body: JSON.stringify(data) }),
     sendWelcome: (token: string, organizationId: string, id: string) =>
       apiFetch<{ status: 'accepted' | 'failed' }>(`/customers/${id}/whatsapp-welcome`, { method: 'POST', token, organizationId, body: JSON.stringify({ consent: true }) }),
     remove: (token: string, organizationId: string, id: string) =>
