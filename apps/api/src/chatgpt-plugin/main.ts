@@ -4,7 +4,7 @@ import { PrismaClient } from '@flowbooks/database';
 import Redis from 'ioredis';
 import { BrowserAuthorization } from './browser-authorization';
 import { CustomerAccessIdentity } from './customer-access-identity';
-import { CustomerOAuthGrants } from './customer-oauth-grants';
+import { approvedClient, CustomerOAuthGrants } from './customer-oauth-grants';
 import { CustomerOrderReader } from './customer-order-reader';
 import { ReviewerDemo, demoNamespace, isDemo, demoList, demoGet } from './reviewer-demo';
 import { createMcpApp } from './mcp-app';
@@ -93,6 +93,15 @@ async function main() {
   const clientId = 'https://chatgpt.com/oauth/client.json';
   const redirectUri = 'https://chatgpt.com/connector_platform_oauth_redirect';
   const resource = origin+'/mcp';
+  const reviewCallbackId = process.env.SOURCING_CHATGPT_REVIEW_CALLBACK_ID;
+  if (reviewCallbackId && !/^[A-Za-z0-9_-]{8,64}$/.test(reviewCallbackId)) throw new Error('Invalid review callback configuration.');
+  const additionalClient = reviewCallbackId ? {
+    clientId: 'https://chatgpt.com/oauth/' + reviewCallbackId + '/client.json',
+    redirectUri: 'https://chatgpt.com/connector/oauth/' + reviewCallbackId,
+  } : undefined;
+  const clientSettings = { clientId, redirectUri, additionalClient };
+  const domainChallengeToken = process.env.SOURCING_CHATGPT_OPENAI_DOMAIN_CHALLENGE;
+  if (domainChallengeToken && !/^[A-Za-z0-9_-]{16,256}$/.test(domainChallengeToken)) throw new Error('Invalid domain challenge configuration.');
   const organizationId = required('SOURCING_CHATGPT_ORGANIZATION_ID');
   const otpSecret = required('SOURCING_CHATGPT_OTP_SECRET');
   const profileSecret = required('SOURCING_CHATGPT_PROFILE_SECRET');
@@ -145,7 +154,7 @@ async function main() {
     accessOptions = { mode: 'test', customerId: allowedCustomer.id, email: allowedEmail };
   }
   const identity = new CustomerAccessIdentity(prisma,organizationId,accessOptions,profileSecret,demo);
-  const grants = new CustomerOAuthGrants(redis,identity,{clientId,redirectUri,resource});
+  const grants = new CustomerOAuthGrants(redis,identity,{...clientSettings,resource});
   const browser = new BrowserAuthorization(redis,prisma,identity,grants,otpSecret,async (email,code)=>{
     const response = await fetch('https://api.resend.com/emails',{
       method:'POST',headers:{Authorization:'Bearer '+resendKey,'Content-Type':'application/json'},
@@ -155,9 +164,10 @@ async function main() {
     });
     if (!response.ok) { console.warn('ChatGPT email delivery HTTP status: '+response.status); throw new Error('Verification email failed.'); }
   },demo);
-  let verifiedUntil = 0;
-  const validateClient = async () => {
-    if (Date.now()<verifiedUntil) return;
+  const verifiedUntil = new Map<string, number>();
+  const validateClient = async (clientId: string, redirectUri: string) => {
+    if (!approvedClient(clientSettings, clientId, redirectUri)) throw new Error('Unrecognized OAuth client.');
+    if (Date.now() < (verifiedUntil.get(clientId) ?? 0)) return;
     const response=await fetch(clientId,{redirect:'error',signal:AbortSignal.timeout(5000),headers:{Accept:'application/json'}});
     if (!response.ok) throw new Error('Client metadata unavailable.');
     const raw=await response.text();
@@ -165,7 +175,7 @@ async function main() {
     const doc=JSON.parse(raw);
     const methods=Array.isArray(doc.token_endpoint_auth_methods_supported)?doc.token_endpoint_auth_methods_supported:[doc.token_endpoint_auth_method];
     if(doc.client_id!==clientId || !Array.isArray(doc.redirect_uris) || !doc.redirect_uris.includes(redirectUri) || !methods.includes('none')) throw new Error('Unrecognized OAuth client.');
-    verifiedUntil=Date.now()+300000;
+    verifiedUntil.set(clientId, Date.now()+300000);
   };
   const liveOrders=new CustomerOrderReader(prisma,organizationId);
   const orders={
@@ -180,7 +190,7 @@ async function main() {
       return liveOrders.get(subject,number);
     }
   };
-  const app=createMcpApp({origin,clientId,redirectUri,resource,profileSecret,demoEnabled:!!demo},{browser,grants,orders,validateClient});
+  const app=createMcpApp({origin,...clientSettings,resource,profileSecret,demoEnabled:!!demo,domainChallengeToken},{browser,grants,orders,validateClient});
   const server=app.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('Sourcing Center MCP service listening.'));
   const stop=()=>{server.close(()=>{void Promise.allSettled([prisma.$disconnect(),redis.quit()]).then(()=>process.exit(0));});};
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
