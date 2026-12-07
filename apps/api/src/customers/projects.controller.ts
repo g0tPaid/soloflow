@@ -50,6 +50,7 @@ function record(value:unknown):Record<string,unknown> {
 function mergeMilestoneDates(existing:unknown, input:unknown):Prisma.InputJsonObject {
   const result={...record(existing)};
   if(input===undefined)return result as unknown as Prisma.InputJsonObject;
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid project milestone dates');
   const values=record(input);
   for(const [key,value] of Object.entries(values)){
     if(!milestoneDateKeys.includes(key))throw new BadRequestException('Invalid project milestone date');
@@ -61,6 +62,7 @@ function mergeMilestoneDates(existing:unknown, input:unknown):Prisma.InputJsonOb
 function mergeDetails(existing:unknown, input:unknown):Prisma.InputJsonObject {
   const result={...record(existing)};
   if(input===undefined)return result as unknown as Prisma.InputJsonObject;
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid project details');
   const values=record(input);
   for(const [key,value] of Object.entries(values)){
     if(!detailKeys.includes(key as typeof detailKeys[number]))throw new BadRequestException('Invalid project detail');
@@ -275,7 +277,7 @@ export class PortalProjectsController {
       const [quote,invoice,payment]=await Promise.all([
         project.sampleQuoteId?this.prisma.quote.findFirst({where:{id:project.sampleQuoteId,organizationId:portal.customer.organizationId,customerId:portal.customerId,portalVisible:true,deletedAt:null,status:{notIn:['DRAFT','CANCELLED']}},select:{number:true,status:true,currency:true,total:true}}):null,
         project.sampleInvoiceId?this.prisma.invoice.findFirst({where:{id:project.sampleInvoiceId,organizationId:portal.customer.organizationId,customerId:portal.customerId,vendorId:null,status:{notIn:['DRAFT','CANCELLED','VOID']}},select:{number:true,status:true,currency:true,total:true,amountPaid:true}}):null,
-        project.samplePaymentId?this.prisma.payment.findFirst({where:{id:project.samplePaymentId,organizationId:portal.customer.organizationId,voidedAt:null,invoice:{id:project.sampleInvoiceId??undefined,organizationId:portal.customer.organizationId,customerId:portal.customerId,vendorId:null}},select:{amount:true,paidAt:true,method:true,invoice:{select:{number:true}}}}):null,
+        project.samplePaymentId?this.prisma.payment.findFirst({where:{id:project.samplePaymentId,organizationId:portal.customer.organizationId,voidedAt:null,invoice:{id:project.sampleInvoiceId??undefined,organizationId:portal.customer.organizationId,customerId:portal.customerId,vendorId:null}},select:{amount:true,paidAt:true,method:true,invoice:{select:{number:true,currency:true}}}}):null,
       ]);
       const {sampleQuoteId,sampleInvoiceId,samplePaymentId,...safeProject}=project;
       return {
@@ -284,7 +286,7 @@ export class PortalProjectsController {
         financialRecords:{
           quote:quote?{...quote,total:quote.total.toString()}:null,
           invoice:invoice?{...invoice,total:invoice.total.toString(),amountPaid:invoice.amountPaid.toString()}:null,
-          payment:payment?{amount:payment.amount.toString(),paidAt:payment.paidAt,method:payment.method,invoiceNumber:payment.invoice.number}:null,
+          payment:payment?{amount:payment.amount.toString(),paidAt:payment.paidAt,method:payment.method,currency:payment.invoice.currency,invoiceNumber:payment.invoice.number}:null,
         },
       };
     }));
