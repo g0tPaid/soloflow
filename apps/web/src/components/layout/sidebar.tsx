@@ -64,6 +64,7 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   team: UserPlus,
   exporter: Globe2,
   ndas: FileSignature,
+  invitationLetters: FileText,
   exportAccounting: Landmark,
 };
 
@@ -82,7 +83,7 @@ const sidebarModules = [...NAV_MODULES.flatMap((item) =>
         { ...item, key: 'quotesV5', label: 'Quote 5 · Mobile', href: '/quotes-v5' },
       ]
     : [item],
-), { key: 'exporter', label: 'Exporter Module', href: '/exporter', enabled: true }, { key: 'exportAccounting', label: 'Exporter Module 2', href: '/export-accounting', enabled: true }, { key: 'ndas', label: 'NDA Management', href: '/ndas', enabled: true }];
+), { key: 'exporter', label: 'Exporter Module', href: '/exporter', enabled: true }, { key: 'exportAccounting', label: 'Exporter Module 2', href: '/export-accounting', enabled: true }, { key: 'ndas', label: 'NDA Management', href: '/ndas', enabled: true }, { key: 'invitationLetters', label: 'Invitation letters', href: '/invitation-letters', enabled: true }];
 
 function SidebarDesktop({ organizationName }: { organizationName?: string }) {
   const pathname = usePathname();
@@ -122,7 +123,7 @@ function SidebarDesktop({ organizationName }: { organizationName?: string }) {
       </div>
 
       <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
-        {sidebarModules.filter((item) => (item.key !== 'projects' || canManageProjects(organization?.role)) && (item.key !== 'ndas' || organization?.role === 'OWNER' || organization?.role === 'ADMIN')).map((item) => {
+        {sidebarModules.filter((item) => (!['projects','invitationLetters'].includes(item.key) || canManageProjects(organization?.role)) && (item.key !== 'ndas' || organization?.role === 'OWNER' || organization?.role === 'ADMIN')).map((item) => {
           const Icon = iconMap[item.key] || LayoutDashboard;
           const isActive =
             item.href === DROPSHIPPER_INVOICE_PATH
