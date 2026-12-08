@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, ScanLine } from 'lucide-react';
 import {
   CURRENCIES,
   convertCurrencyMaybe,
@@ -34,7 +34,14 @@ type LineRow = {
   unitCostCny: number;
 };
 
+export type PurchaseScan = {
+  vendorName: string | null; trn: string | null; number: string | null; issueDate: string | null;
+  currency: string | null; subtotal: number | null; vat: number | null; total: number | null;
+  lines: { description: string | null; quantity: number | null; unitPrice: number | null; amount: number | null }[];
+};
+
 type Props = {
+  onScanPurchase?: (file: File) => Promise<PurchaseScan>;
   vendors: Vendor[];
   defaultCurrency?: string;
   costCurrency?: string;
@@ -64,6 +71,7 @@ export function AddExpenseForm({
   fxRates,
   fxEnabled = true,
   onSubmit,
+  onScanPurchase,
 }: Props) {
   const router = useRouter();
   const rates = useMemo(() => parseFxRates(fxRates), [fxRates]);
@@ -86,6 +94,58 @@ export function AddExpenseForm({
   const [rows, setRows] = useState<LineRow[]>([newRow()]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  const [scan, setScan] = useState<PurchaseScan | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const [scanMessage, setScanMessage] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  async function readPurchase(file: File) {
+    if (!onScanPurchase) return;
+    setScan(null); setScanError(''); setScanMessage('');
+    if (!['application/pdf','image/jpeg','image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setScanError('Choose a PDF, JPEG or PNG up to 5 MB.'); return;
+    }
+    setScanning(true);
+    try { setScan(await onScanPurchase(file)); }
+    catch (err) { setScanError(err instanceof Error ? err.message : 'Could not scan invoice.'); }
+    finally { setScanning(false); }
+  }
+
+  function applyPurchase() {
+    if (!scan) return;
+    const normalized = (s?: string | null) => (s ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
+    const matches = scan.trn
+      ? vendors.filter(v => v.taxId?.replace(/\s/g, '') === scan.trn)
+      : scan.vendorName ? vendors.filter(v => normalized(v.name) === normalized(scan.vendorName)) : [];
+    setVendorId(matches.length === 1 ? matches[0].id : '');
+    if (scan.number && scan.number.length <= 50) setNumber(scan.number);
+    if (scan.issueDate) setIssueDate(scan.issueDate);
+    const notices = [];
+    if (matches.length !== 1) notices.push('Select the vendor and check its TRN manually.');
+    if (!scan.number || scan.number.length > 50 || !scan.issueDate) notices.push('Check the invoice number and date.');
+    const subtotal = scan.subtotal, vat = scan.vat, total = scan.total;
+    const lines = scan.lines;
+    const close = (a: number, b: number) => Math.abs(a - b) <= 0.02;
+    const validLines = lines.length > 0 && lines.every(l => l.description && l.quantity !== null && l.quantity > 0 && l.unitPrice !== null && l.amount !== null && close(roundMoney(l.quantity * l.unitPrice), l.amount));
+    const lineTotal = lines.reduce((s, l) => s + (l.amount ?? 0), 0);
+    const rate = subtotal !== null && vat !== null && close(vat, 0) ? 0 :
+      subtotal !== null && vat !== null && close(roundMoney(subtotal * 0.05), vat) ? 5 : null;
+    if (scan.currency === 'AED' && (entryCurrency === 'AED' || (fxEnabled && rates.AED > 0 && rates[entryCurrency] > 0)) &&
+      validLines && subtotal !== null && vat !== null && total !== null && rate !== null &&
+      close(lineTotal, subtotal) && close(subtotal + vat, total)) {
+      currencyTouched.current = true; setCurrency('AED');
+      const nextRows = lines.map(l => ({ ...newRow(), description: l.description!, quantity: l.quantity!, unitPrice: 0,
+        unitCostCny: convertCurrencyMaybe(l.unitPrice!, 'AED', entryCurrency, rates, fxEnabled) }));
+      const converted = nextRows.reduce((s, l) => s + roundMoney(l.quantity * roundMoney(convertCurrencyMaybe(l.unitCostCny, entryCurrency, 'AED', rates, fxEnabled))), 0);
+      if (close(converted, subtotal)) {
+        setRows(nextRows); setShipping(0); setShippingCostCny(0); setInputTaxRate(rate);
+        notices.push('Purchase costs filled; sale prices set to zero. Verify amounts and payment status before saving.');
+      } else notices.push('Currency rounding prevents a reliable match; enter line costs manually.');
+    } else notices.push('Amounts could not be reconciled as a single-rate AED purchase. Enter costs and VAT manually using the preview.');
+    setScanMessage(notices.join(' '));
+  }
 
   const selectedVendor = vendors.find((v) => v.id === vendorId);
   const vendorHasTrn = Boolean(selectedVendor?.taxId?.trim());
@@ -173,6 +233,30 @@ export function AddExpenseForm({
 
   return (
     <div className="space-y-6">
+      {onScanPurchase && <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><ScanLine className="h-5 w-5" /> Scan UAE purchase invoice</CardTitle>
+          <CardDescription>Upload a vendor bill to extract its details with Google Document AI. Review the result before recording the expense.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <input ref={fileInput} type="file" accept="application/pdf,image/jpeg,image/png" className="hidden" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readPurchase(file); }} />
+          <Button type="button" variant="outline" disabled={scanning || submitting} loading={scanning} onClick={() => fileInput.current?.click()}>
+            <ScanLine className="mr-2 h-4 w-4" /> {scanning ? 'Reading invoice…' : 'Upload or scan invoice'}
+          </Button>
+          <p className="text-xs text-muted-foreground">PDF, JPG, PNG · Up to 5 MB · Invoice sent to Google for extraction. No expense is saved automatically.</p>
+          {scanError && <p role="alert" className="text-sm text-destructive">{scanError}</p>}
+          {scan && <div className="space-y-3 rounded-lg border p-3 text-sm">
+            <p className="font-medium">Check extracted details against the original bill</p>
+            <dl className="grid grid-cols-2 gap-2">
+              {Object.entries({ Vendor: scan.vendorName, TRN: scan.trn, Invoice: scan.number, Date: scan.issueDate, Currency: scan.currency, Subtotal: scan.subtotal, VAT: scan.vat, Total: scan.total }).map(([key, value]) => <div key={key}><dt className="text-muted-foreground">{key}</dt><dd>{value ?? 'Not detected'}</dd></div>)}
+            </dl>
+            <div className="space-y-1">{scan.lines.map((l,i) => <p key={i}>{l.description ?? 'Unknown item'} · Qty {l.quantity ?? '?'} · Unit {l.unitPrice ?? '?'} · Amount {l.amount ?? '?'}</p>)}</div>
+            <p className="text-xs text-muted-foreground">Applying a reconciled scan replaces line items and shipping amounts. The existing form records a paid expense; use only for bills that are already paid.</p>
+            <Button type="button" onClick={applyPurchase} disabled={scanning || submitting}>Use extracted details</Button>
+            {scanMessage && <p role="status" className="text-sm">{scanMessage}</p>}
+          </div>}
+        </CardContent>
+      </Card>}
       <Card>
         <CardHeader>
           <CardTitle>Past invoice details</CardTitle>
