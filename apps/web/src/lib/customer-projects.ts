@@ -26,6 +26,7 @@ export interface ProjectMeetingMinutes {
   timeZone: string;
   participants: string;
   discussion: string;
+  visibleInPortal?: boolean;
 }
 
 export interface ProjectDetails {

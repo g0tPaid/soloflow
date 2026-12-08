@@ -81,7 +81,8 @@ function mergeDetails(existing:unknown, input:unknown):Prisma.InputJsonObject {
       try { new Intl.DateTimeFormat('en',{timeZone}); } catch { throw new BadRequestException('Use a valid meeting time zone'); }
       const participants=txt(minutes.participants,600,true);
       const discussion=txt(minutes.discussion,3000,true);
-      result[key]={date,time,timeZone,participants,discussion};
+      if(minutes.visibleInPortal!==undefined&&typeof minutes.visibleInPortal!=='boolean')throw new BadRequestException('Invalid meeting minutes visibility');
+      result[key]={date,time,timeZone,participants,discussion,visibleInPortal:minutes.visibleInPortal===true};
       continue;
     }
     if(key==='completedStages'){
@@ -474,7 +475,12 @@ export class PortalProjectsController {
         project.samplePaymentId?this.prisma.payment.findFirst({where:{id:project.samplePaymentId,organizationId:portal.customer.organizationId,voidedAt:null,invoice:{id:project.sampleInvoiceId??undefined,organizationId:portal.customer.organizationId,customerId:portal.customerId,vendorId:null}},select:{amount:true,paidAt:true,method:true,invoice:{select:{number:true,currency:true}}}}):null,
       ]);
       const {sampleQuoteId,sampleInvoiceId,samplePaymentId,details,...safeProject}=project;
-      const safeDetails=Object.fromEntries(Object.entries(record(details)).filter(([key])=>key!=='meetingMinutes'));
+      const {meetingMinutes,...safeDetails}=record(details);
+      const minutes=record(meetingMinutes);
+      if(minutes.visibleInPortal===true){
+        const {date,time,timeZone,participants,discussion}=minutes;
+        safeDetails.meetingMinutes={date,time,timeZone,participants,discussion};
+      }
       return {
         ...safeProject,
         details:safeDetails,

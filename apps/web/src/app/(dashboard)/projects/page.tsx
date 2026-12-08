@@ -216,6 +216,7 @@ export default function ProjectsPage() {
       date:String(values.get('date')??''),time:String(values.get('time')??''),
       timeZone:String(values.get('timeZone')??''),participants:String(values.get('participants')??''),
       discussion:String(values.get('discussion')??''),
+      visibleInPortal:values.get('visibleInPortal')==='on',
     };
     setMinutesSavedFor('');
     if(await save('/projects/'+current.id,'PATCH',{details:{meetingMinutes}})){
@@ -342,6 +343,7 @@ export default function ProjectsPage() {
           </div>
           <label className="block text-sm">Participants<textarea className={field} name="participants" rows={2} required maxLength={600} defaultValue={minutes?.participants??''} placeholder="Enter participant names"/></label>
           <label className="block text-sm">What was discussed<textarea className={field} name="discussion" rows={5} required maxLength={3000} defaultValue={minutes?.discussion??''}/></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="visibleInPortal" defaultChecked={minutes?.visibleInPortal??!minutes}/>Show on the customer’s private project link</label>
           <div className="flex flex-wrap items-center gap-3">
             <button type="submit" className={action} disabled={busy}>Save meeting minutes</button>
             <button type="button" className={action} disabled={!minutesWhatsApp||sendingMinutes} onClick={()=>void sendMeetingMinutes()}>{sendingMinutes?'Sending…':'Send WhatsApp template'}</button>
