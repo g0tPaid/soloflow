@@ -18,7 +18,6 @@ const cookieOptions = { httpOnly: true, secure: true, sameSite: 'lax' as const, 
 type AuthRequest = { user: { sub: string } };
 type OAuthState = { org: string; user: string; verifier: string; proof: string };
 type Page = { nextPageToken?: string };
-type Account = { name: string };
 type Location = { name: string; title: string; storeCode?: string };
 const identity = (org: string, user: string) => ({ organizationId_userId: { organizationId: org, userId: user } });
 const context = (org: string, user: string) => JSON.stringify(['business-profile', org, user]);
@@ -139,28 +138,18 @@ export class GoogleBusinessProfileController {
       client_id: config.id, client_secret: config.secret, refresh_token: refresh, grant_type: 'refresh_token',
     }));
     if (!token.access_token) throw new BadRequestException('Reconnect your Google account.');
-    const accessToken = token.access_token;
-    const accountsUrl = new URL('https://mybusinessaccountmanagement.googleapis.com/v1/accounts');
-    accountsUrl.searchParams.set('pageSize', '20');
+    // Google's wildcard parent includes listings managed indirectly through a location group.
+    const url = new URL('https://mybusinessbusinessinformation.googleapis.com/v1/accounts/-/locations');
+    url.searchParams.set('readMask', 'name,title,storeCode');
+    url.searchParams.set('pageSize', '100');
     const locations = new Map<string, Location>();
     do {
-      const accounts = await this.googleGet<Page & { accounts?: Account[] }>(accountsUrl, accessToken);
-      for (const account of accounts.accounts ?? []) {
-        if (!/^accounts\/\d+$/.test(account.name)) continue;
-        const url = new URL('https://mybusinessbusinessinformation.googleapis.com/v1/' + account.name + '/locations');
-        url.searchParams.set('readMask', 'name,title,storeCode');
-        url.searchParams.set('pageSize', '100');
-        do {
-          const page = await this.googleGet<Page & { locations?: Location[] }>(url, accessToken);
-          for (const location of page.locations ?? []) {
-            locations.set(location.name, { name: location.name, title: location.title, storeCode: location.storeCode });
-          }
-          if (!page.nextPageToken) break;
-          url.searchParams.set('pageToken', page.nextPageToken);
-        } while (true);
+      const page = await this.googleGet<Page & { locations?: Location[] }>(url, token.access_token);
+      for (const location of page.locations ?? []) {
+        locations.set(location.name, { name: location.name, title: location.title, storeCode: location.storeCode });
       }
-      if (!accounts.nextPageToken) break;
-      accountsUrl.searchParams.set('pageToken', accounts.nextPageToken);
+      if (!page.nextPageToken) break;
+      url.searchParams.set('pageToken', page.nextPageToken);
     } while (true);
     return { locations: [...locations.values()] };
   }
