@@ -31,10 +31,18 @@ async function proxyRequest(request: NextRequest, path: string[]) {
   const organizationId = request.headers.get('x-organization-id');
   if (organizationId) headers.set('x-organization-id', organizationId);
 
+  const businessProfileOAuth = path.length === 2 && path[0] === 'google-business-profile'
+    && ((path[1] === 'connect' && request.method === 'POST') || (path[1] === 'callback' && request.method === 'GET'));
+  if (businessProfileOAuth && path[1] === 'callback') {
+    const proof = request.cookies.get('soloflow_business_profile_oauth')?.value;
+    if (proof && /^[A-Za-z0-9_-]{43}$/.test(proof)) headers.set('cookie', 'soloflow_business_profile_oauth=' + proof);
+  }
+
   const init: RequestInit & { duplex?: 'half' } = {
     method: request.method,
     headers,
     cache: 'no-store',
+    ...(businessProfileOAuth ? { redirect: 'manual' as const } : {}),
   };
 
   if (request.method !== 'GET' && request.method !== 'HEAD' && request.body) {
@@ -48,6 +56,16 @@ async function proxyRequest(request: NextRequest, path: string[]) {
     for (const name of ['content-type', 'content-length', 'content-disposition', 'cache-control', 'x-content-type-options']) {
       const value = upstream.headers.get(name);
       if (value) responseHeaders.set(name, value);
+    }
+    if (businessProfileOAuth) {
+      for (const cookie of upstream.headers.getSetCookie()) {
+        if (cookie.startsWith('soloflow_business_profile_oauth=')) responseHeaders.append('set-cookie', cookie);
+      }
+      const location = upstream.headers.get('location');
+      if (location === '/business-profile?google=connected' || location === '/business-profile?google=connection_failed') {
+        responseHeaders.set('location', location);
+      }
+      responseHeaders.set('referrer-policy', 'no-referrer');
     }
     return new NextResponse(upstream.body, {
       status: upstream.status,
