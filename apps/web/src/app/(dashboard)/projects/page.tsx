@@ -68,9 +68,10 @@ export default function ProjectsPage() {
   const customers=useQuery({queryKey:['project-customers',organizationId],queryFn:()=>apiFetch<PaginatedResult<Customer>>('/customers?limit=100',auth),enabled});
   const current=projects.data?.find(p=>p.id===selected);
   const [minutesSavedFor,setMinutesSavedFor]=useState('');
+  const [minutesEditedFor,setMinutesEditedFor]=useState('');
   const minutes=current?.details?.meetingMinutes;
   const phone=current?.customer.phone?.replace(/[\s().-]/g,'').replace(/^00/,'+');
-  const minutesWhatsApp=current&&minutes&&phone&&/^\+[1-9]\d{6,14}$/.test(phone)
+  const minutesWhatsApp=current&&minutes&&minutesEditedFor!==current.id&&phone&&/^\+[1-9]\d{6,14}$/.test(phone)
     ? 'https://wa.me/'+phone.slice(1)+'?text='+encodeURIComponent([
       'Meeting minutes | '+current.name,
       'Date and time: '+minutes.date+' at '+minutes.time+' ('+minutes.timeZone+')',
@@ -193,7 +194,10 @@ export default function ProjectsPage() {
       discussion:String(values.get('discussion')??''),
     };
     setMinutesSavedFor('');
-    if(await save('/projects/'+current.id,'PATCH',{details:{meetingMinutes}}))setMinutesSavedFor(current.id);
+    if(await save('/projects/'+current.id,'PATCH',{details:{meetingMinutes}})){
+      setMinutesEditedFor('');
+      setMinutesSavedFor(current.id);
+    }
   }
   async function saveTimeline(e:FormEvent<HTMLFormElement>){
     e.preventDefault();if(!current)return;
@@ -305,7 +309,7 @@ export default function ProjectsPage() {
           </div>
           <button className={action} disabled={busy} aria-busy={busy}>{busy&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}Save project details</button>
         </form>
-        <form key={current.id+':minutes:'+current.updatedAt} onSubmit={saveMeetingMinutes} onChange={()=>setMinutesSavedFor('')} className="space-y-3 rounded-xl border p-4">
+        <form key={current.id+':minutes:'+current.updatedAt} onSubmit={saveMeetingMinutes} onChange={()=>{setMinutesSavedFor('');setMinutesEditedFor(current.id);}} className="space-y-3 rounded-xl border p-4">
           <h3 className="font-semibold">Meeting minutes</h3>
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="text-sm">Meeting date<input className={field} type="date" name="date" required defaultValue={minutes?.date??''}/></label>
@@ -316,10 +320,14 @@ export default function ProjectsPage() {
           <label className="block text-sm">What was discussed<textarea className={field} name="discussion" rows={5} required maxLength={3000} defaultValue={minutes?.discussion??''}/></label>
           <div className="flex flex-wrap items-center gap-3">
             <button type="submit" className={action} disabled={busy}>Save meeting minutes</button>
-            {minutesWhatsApp&&<a href={minutesWhatsApp} target="_blank" rel="noopener noreferrer" className="rounded-lg border px-4 py-2 text-sm">Send saved minutes via WhatsApp</a>}
+            {minutesWhatsApp
+              ? <a href={minutesWhatsApp} target="_blank" rel="noopener noreferrer" className="rounded-lg border px-4 py-2 text-sm">Send via WhatsApp</a>
+              : <button type="button" disabled className="rounded-lg border px-4 py-2 text-sm opacity-50">Send via WhatsApp</button>}
             {minutesSavedFor===current.id&&<span role="status" className="text-sm text-muted-foreground">Meeting minutes saved</span>}
           </div>
-          {minutes&&!minutesWhatsApp&&<p className="text-sm text-muted-foreground">Add an international phone number to the customer profile to send the minutes.</p>}
+          {!minutesWhatsApp&&<p className="text-sm text-muted-foreground">{!minutes||minutesEditedFor===current.id
+            ? 'Save the meeting minutes to enable WhatsApp sharing.'
+            : 'Add the customer’s phone number with + and the country code to enable WhatsApp sharing.'}</p>}
         </form>
         <label className="block text-sm">Project currency<select className={field} value={current.currency} disabled={busy} onChange={e=>{if(window.confirm('Change the currency label for this project? Existing prices will not be converted.'))void save('/projects/'+current.id,'PATCH',{currency:e.target.value});}}>{!CURRENCIES.some(c=>c.code===current.currency)&&<option>{current.currency}</option>}{CURRENCIES.map(c=><option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
         <div className="space-y-3 rounded-xl border border-dashed p-4">
