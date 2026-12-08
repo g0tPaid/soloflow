@@ -20,7 +20,16 @@ export interface ProjectProduct {
   revision: number;
 }
 
+export interface ProjectMeetingMinutes {
+  date: string;
+  time: string;
+  timeZone: string;
+  participants: string;
+  discussion: string;
+}
+
 export interface ProjectDetails {
+  meetingMinutes?: ProjectMeetingMinutes;
   meetingTime?: string;
   meetingLink?: string;
   productionExpectedFrom?: string;

@@ -8,13 +8,13 @@ import { useQuery } from '@tanstack/react-query';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { apiFetch, apiUpload, apiFetchBlob, type Customer, type PaginatedResult } from '@/lib/api';
 import { canManageProjects } from '@/lib/project-access';
-import { PROJECT_STAGES, completedProjectStages, type CustomerProject, type ProjectProduct, type ProjectStage } from '@/lib/customer-projects';
+import { PROJECT_STAGES, completedProjectStages, type CustomerProject, type ProjectProduct, type ProjectStage, type ProjectMeetingMinutes } from '@/lib/customer-projects';
 import { CURRENCIES, PROJECT_MILESTONES } from '@flowbooks/shared';
 import { compressImageFile } from '@/lib/compress-image';
 import { ProjectProgress } from '@/components/customer-projects';
 
 type AdminProduct = ProjectProduct & { purchasePrice?:string|null; supplierNotes?:string|null };
-type AdminProject = Omit<CustomerProject,'products'> & { customer:{id:string;name:string}; published:boolean; updatedAt:string; sampleQuoteId:string|null; sampleInvoiceId:string|null; samplePaymentId:string|null; products:AdminProduct[] };
+type AdminProject = Omit<CustomerProject,'products'> & { customer:{id:string;name:string;phone?:string|null}; published:boolean; updatedAt:string; sampleQuoteId:string|null; sampleInvoiceId:string|null; samplePaymentId:string|null; products:AdminProduct[] };
 type FinancialRecords={quotes:{id:string;number:string;status:string;currency:string;total:string}[];invoices:{id:string;number:string;status:string;currency:string;total:string;amountPaid:string}[];payments:{id:string;amount:string;paidAt:string;method:string;invoiceNumber:string;currency:string}[]};
 const field='w-full rounded-lg border bg-background px-3 py-2 text-sm';
 type Requirement = {key:number;name:string;specifications:string;quantity:string;sellingPrice:string;productImageUrl:string;images:File[]};
@@ -67,6 +67,18 @@ export default function ProjectsPage() {
   const projects=useQuery({queryKey:['sourcing-projects',organizationId],queryFn:()=>apiFetch<AdminProject[]>('/projects',auth),enabled});
   const customers=useQuery({queryKey:['project-customers',organizationId],queryFn:()=>apiFetch<PaginatedResult<Customer>>('/customers?limit=100',auth),enabled});
   const current=projects.data?.find(p=>p.id===selected);
+  const [minutesSavedFor,setMinutesSavedFor]=useState('');
+  const minutes=current?.details?.meetingMinutes;
+  const phone=current?.customer.phone?.replace(/[\s().-]/g,'').replace(/^00/,'+');
+  const minutesWhatsApp=current&&minutes&&phone&&/^\+[1-9]\d{6,14}$/.test(phone)
+    ? 'https://wa.me/'+phone.slice(1)+'?text='+encodeURIComponent([
+      'Meeting minutes | '+current.name,
+      'Date and time: '+minutes.date+' at '+minutes.time+' ('+minutes.timeZone+')',
+      'Participants: '+minutes.participants,
+      'Discussion:\n'+minutes.discussion,
+      'Sourcing Center',
+    ].join('\n\n'))
+    : null;
   const currentCompletedStages=current?completedProjectStages(current.stage,current.details?.completedStages):[];
   const currentStage=currentCompletedStages.length===PROJECT_STAGES.length?'All stages completed':PROJECT_STAGES.find(stage=>!currentCompletedStages.includes(stage))??PROJECT_STAGES[0];
   const images=useQuery({queryKey:['project-images',organizationId,selected],queryFn:()=>apiFetch<ReferenceImage[]>('/projects/'+selected+'/images',auth),enabled:enabled&&!!selected});
@@ -170,6 +182,18 @@ export default function ProjectsPage() {
       await projects.refetch();
     }catch(e){setError(e instanceof Error?e.message:'Could not save product or upload its images');}
     finally{setBusy(false);}
+  }
+  async function saveMeetingMinutes(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    if(!current)return;
+    const values=new FormData(e.currentTarget);
+    const meetingMinutes:ProjectMeetingMinutes={
+      date:String(values.get('date')??''),time:String(values.get('time')??''),
+      timeZone:String(values.get('timeZone')??''),participants:String(values.get('participants')??''),
+      discussion:String(values.get('discussion')??''),
+    };
+    setMinutesSavedFor('');
+    if(await save('/projects/'+current.id,'PATCH',{details:{meetingMinutes}}))setMinutesSavedFor(current.id);
   }
   async function saveTimeline(e:FormEvent<HTMLFormElement>){
     e.preventDefault();if(!current)return;
@@ -280,6 +304,22 @@ export default function ProjectsPage() {
             {financialRecords.isError&&<p className="text-xs text-red-600">Could not load existing financial records. <button type="button" className="underline" onClick={()=>void financialRecords.refetch()}>Retry</button></p>}
           </div>
           <button className={action} disabled={busy} aria-busy={busy}>{busy&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}Save project details</button>
+        </form>
+        <form key={current.id+':minutes:'+current.updatedAt} onSubmit={saveMeetingMinutes} onChange={()=>setMinutesSavedFor('')} className="space-y-3 rounded-xl border p-4">
+          <h3 className="font-semibold">Meeting minutes</h3>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="text-sm">Meeting date<input className={field} type="date" name="date" required defaultValue={minutes?.date??''}/></label>
+            <label className="text-sm">Meeting time<input className={field} type="time" name="time" required defaultValue={minutes?.time??''}/></label>
+            <label className="text-sm">Time zone<input className={field} name="timeZone" required maxLength={100} defaultValue={minutes?.timeZone??'Asia/Shanghai'}/></label>
+          </div>
+          <label className="block text-sm">Participants<textarea className={field} name="participants" rows={2} required maxLength={600} defaultValue={minutes?.participants??''} placeholder="Enter participant names"/></label>
+          <label className="block text-sm">What was discussed<textarea className={field} name="discussion" rows={5} required maxLength={3000} defaultValue={minutes?.discussion??''}/></label>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="submit" className={action} disabled={busy}>Save meeting minutes</button>
+            {minutesWhatsApp&&<a href={minutesWhatsApp} target="_blank" rel="noopener noreferrer" className="rounded-lg border px-4 py-2 text-sm">Send saved minutes via WhatsApp</a>}
+            {minutesSavedFor===current.id&&<span role="status" className="text-sm text-muted-foreground">Meeting minutes saved</span>}
+          </div>
+          {minutes&&!minutesWhatsApp&&<p className="text-sm text-muted-foreground">Add an international phone number to the customer profile to send the minutes.</p>}
         </form>
         <label className="block text-sm">Project currency<select className={field} value={current.currency} disabled={busy} onChange={e=>{if(window.confirm('Change the currency label for this project? Existing prices will not be converted.'))void save('/projects/'+current.id,'PATCH',{currency:e.target.value});}}>{!CURRENCIES.some(c=>c.code===current.currency)&&<option>{current.currency}</option>}{CURRENCIES.map(c=><option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
         <div className="space-y-3 rounded-xl border border-dashed p-4">

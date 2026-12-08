@@ -16,7 +16,7 @@ const stages = PROJECT_STAGES as readonly string[];
 const milestoneDateKeys = PROJECT_MILESTONES.map(item => item.key) as readonly string[];
 const detailKeys = [
   'meetingTime','meetingLink','productionExpectedFrom','productionExpectedTo',
-  'presentationMethod','presentationNotes','courier','trackingNumber','trackingUrl','completedStages',
+  'presentationMethod','presentationNotes','courier','trackingNumber','trackingUrl','completedStages','meetingMinutes',
 ] as const;
 const assetCategories = ['Logo','Product reference','Artwork / design','Packaging','Sample photo','Other'] as const;
 
@@ -72,6 +72,18 @@ function mergeDetails(existing:unknown, input:unknown):Prisma.InputJsonObject {
   const values=record(input);
   for(const [key,value] of Object.entries(values)){
     if(!detailKeys.includes(key as typeof detailKeys[number]))throw new BadRequestException('Invalid project detail');
+    if(key==='meetingMinutes'){
+      const minutes=bodyObject(value);
+      const date=dateOnly(minutes.date);
+      const time=txt(minutes.time,5,true);
+      if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))throw new BadRequestException('Use a valid meeting time');
+      const timeZone=txt(minutes.timeZone,100,true);
+      try { new Intl.DateTimeFormat('en',{timeZone}); } catch { throw new BadRequestException('Use a valid meeting time zone'); }
+      const participants=txt(minutes.participants,600,true);
+      const discussion=txt(minutes.discussion,3000,true);
+      result[key]={date,time,timeZone,participants,discussion};
+      continue;
+    }
     if(key==='completedStages'){
       if(!Array.isArray(value)||value.length>PROJECT_STAGES.length||
         value.some(stage=>typeof stage!=='string'||!stages.includes(stage))||
@@ -146,7 +158,7 @@ export class ProjectsController {
   @Header('Cache-Control','private, no-store')
   async list(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}}) {
     await this.manager(org,req.user.sub);
-    const rows=await this.prisma.sourcingProject.findMany({where:{customer:{organizationId:org}},include:{customer:{select:{id:true,name:true}},products:{orderBy:{createdAt:'asc'}}},orderBy:{createdAt:'desc'},take:200});
+    const rows=await this.prisma.sourcingProject.findMany({where:{customer:{organizationId:org}},include:{customer:{select:{id:true,name:true,phone:true}},products:{orderBy:{createdAt:'asc'}}},orderBy:{createdAt:'desc'},take:200});
     return rows.map(project=>({...project,stage:normalizeProjectStage(project.stage)}));
   }
   @Post()
@@ -410,9 +422,11 @@ export class PortalProjectsController {
         project.sampleInvoiceId?this.prisma.invoice.findFirst({where:{id:project.sampleInvoiceId,organizationId:portal.customer.organizationId,customerId:portal.customerId,vendorId:null,status:{notIn:['DRAFT','CANCELLED','VOID']}},select:{number:true,status:true,currency:true,total:true,amountPaid:true}}):null,
         project.samplePaymentId?this.prisma.payment.findFirst({where:{id:project.samplePaymentId,organizationId:portal.customer.organizationId,voidedAt:null,invoice:{id:project.sampleInvoiceId??undefined,organizationId:portal.customer.organizationId,customerId:portal.customerId,vendorId:null}},select:{amount:true,paidAt:true,method:true,invoice:{select:{number:true,currency:true}}}}):null,
       ]);
-      const {sampleQuoteId,sampleInvoiceId,samplePaymentId,...safeProject}=project;
+      const {sampleQuoteId,sampleInvoiceId,samplePaymentId,details,...safeProject}=project;
+      const safeDetails=Object.fromEntries(Object.entries(record(details)).filter(([key])=>key!=='meetingMinutes'));
       return {
         ...safeProject,
+        details:safeDetails,
         stage:normalizeProjectStage(project.stage),
         financialRecords:{
           quote:quote?{...quote,total:quote.total.toString()}:null,
