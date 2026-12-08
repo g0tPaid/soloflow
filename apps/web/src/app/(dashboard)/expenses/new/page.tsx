@@ -3,9 +3,9 @@
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { api, apiFetch } from '@/lib/api';
 import { useOrganizationId } from '@/hooks/use-organization';
-import { AddExpenseForm } from '@/components/expenses/add-expense-form';
+import { AddExpenseForm, type PurchaseScan } from '@/components/expenses/add-expense-form';
 import { Card, CardContent } from '@/components/ui/card';
 import type { CreateExpenseInput } from '@flowbooks/shared';
 
@@ -21,6 +21,23 @@ export default function NewExpensePage() {
   });
 
   const vendors = vendorsData?.data ?? [];
+
+  async function handleScan(file: File): Promise<PurchaseScan> {
+    const token = session?.accessToken;
+    if (!token || !organizationId) throw new Error('Sign in and select an organization first.');
+    const content = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result ?? '');
+        const comma = result.indexOf(',');
+        if (comma < 0) reject(new Error('Could not read invoice file.'));
+        else resolve(result.slice(comma + 1));
+      };
+      reader.onerror = () => reject(new Error('Could not read invoice file.'));
+      reader.readAsDataURL(file);
+    });
+    return apiFetch<PurchaseScan>('/expenses/purchase-ocr', { method: 'POST', token, organizationId, body: JSON.stringify({ mimeType: file.type, content }) });
+  }
 
   async function handleCreate(data: CreateExpenseInput) {
     const token = session?.accessToken;
@@ -105,6 +122,7 @@ export default function NewExpensePage() {
           fxRates={organization.settings?.fxRates}
           fxEnabled={organization.settings?.fxEnabled !== false}
           onSubmit={handleCreate}
+          onScanPurchase={handleScan}
         />
       )}
     </div>
