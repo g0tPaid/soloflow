@@ -4,7 +4,7 @@ import { PrismaClient } from '@flowbooks/database';
 /**
  * Idempotent ALTERs matching packages/database/prisma/migrations.
  * Covers production DBs where migrate history was marked applied (or skipped)
- * but columns/enums were never added — the failure mode behind login 500s and
+ * but columns/enums were never added - the failure mode behind login 500s and
  * invoice create 500s.
  */
 export const REQUIRED_SCHEMA_STATEMENTS = [
@@ -434,7 +434,7 @@ export const DATA_BACKFILL_STATEMENTS = [
    WHERE i."status" = 'PAID'
      AND i."total" > 0
      AND NOT EXISTS (SELECT 1 FROM "payments" p WHERE p."invoiceId" = i."id")`,
-  // Only documents whose lines are all still 0. A later save (0, 1, 2, …) must not be rewritten on the next boot.
+  // Only documents whose lines are all still 0. A later save (0, 1, 2, .) must not be rewritten on the next boot.
   `WITH ranked AS (
     SELECT
       i."id",
@@ -552,6 +552,20 @@ $$`);
       await tx.customerMeeting.findFirst({select:{id:true,organizationId:true,customerId:true,hostUserId:true,startsAt:true,endsAt:true,timeZone:true,status:true,meetUrl:true,createdAt:true,updatedAt:true}});
     });
     this.logger.log('Google Calendar database tables verified');
+    await this.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('soloflow-google-business-profile-schema-v1', 0))::text AS locked`;
+      await tx.$executeRaw`CREATE TABLE IF NOT EXISTS "google_business_profile_connections" (
+        "organizationId" TEXT NOT NULL REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+        "userId" TEXT NOT NULL REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+        "encryptedRefreshToken" TEXT NOT NULL,
+        "updatedAt" TIMESTAMP(3) NOT NULL,
+        PRIMARY KEY ("organizationId", "userId")
+      )`;
+      await tx.googleBusinessProfileConnection.findFirst({
+        select: { organizationId: true, userId: true, encryptedRefreshToken: true, updatedAt: true },
+      });
+    });
+    this.logger.log('Google Business Profile database table verified');
   }
 
   async onModuleDestroy() {
