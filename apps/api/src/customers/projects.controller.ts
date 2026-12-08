@@ -7,7 +7,7 @@ import { TenantMemberGuard } from '../common/tenant-member.guard';
 import { ProjectAdminGuard } from './project-admin.guard';
 import { DropshipPortalService } from './dropship-portal.service';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { StorageService } from '../storage/storage.service';
@@ -181,6 +181,57 @@ export class ProjectsController {
       products:{create:requirements.map(item=>productData(bodyObject(item)))},
     }});
   }
+  @Post(':id/meeting-minutes/whatsapp')
+  @HttpCode(200)
+  @Header('Cache-Control','private, no-store')
+  async sendMeetingMinutes(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string) {
+    await this.manager(org,req.user.sub);
+    const url=process.env.WHATSAPP_WELCOME_API_URL;
+    const apiKey=process.env.WHATSAPP_WELCOME_API_KEY;
+    if(org!==process.env.WHATSAPP_ONBOARDING_ORGANIZATION_ID||!url||!apiKey)return {state:'not_configured'};
+    const project=await this.prisma.sourcingProject.findFirst({
+      where:{id,customer:{organizationId:org,isActive:true}},
+      select:{name:true,details:true,customer:{select:{name:true,phone:true}}},
+    });
+    if(!project)throw new NotFoundException();
+    const minutes=record(record(project.details).meetingMinutes);
+    const phone=project.customer.phone?.replace(/[\s().-]/g,'').replace(/^00/,'+');
+    if(!phone||!/^\+[1-9]\d{6,14}$/.test(phone))return {state:'missing_phone'};
+    if(!minutes.date||!minutes.time||!minutes.timeZone||!minutes.participants||!minutes.discussion)return {state:'missing_minutes'};
+    const values=[project.customer.name,project.name,String(minutes.date)+' at '+String(minutes.time)+' ('+String(minutes.timeZone)+')',String(minutes.participants),String(minutes.discussion)]
+      .map(value=>value.replace(/\s+/g,' ').trim());
+    const limits=[70,100,80,120,360];
+    if(values.some((value,index)=>!value||value.length>limits[index]))return {state:'too_long'};
+
+    const key='project_minutes_'+createHash('sha256').update(JSON.stringify([org,id,phone,values])).digest('hex');
+    const claim=await this.prisma.auditLog.createMany({skipDuplicates:true,data:[{
+      id:key,organizationId:org,userId:req.user.sub,action:'project.meeting_minutes.whatsapp',entityType:'project',entityId:id,
+      metadata:{state:'sending'},
+    }]});
+    if(!claim.count){
+      const previous=await this.prisma.auditLog.findUnique({where:{id:key},select:{metadata:true}});
+      return {state:record(previous?.metadata).state==='accepted'?'already_sent':'unknown'};
+    }
+
+    try {
+      const response=await fetch(url,{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),
+        headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
+        body:JSON.stringify({type:'project_meeting_minutes',action:'send',to:phone.slice(1),values}),
+      });
+      const result=await response.json() as {accepted?:boolean;message_id?:string;state?:string};
+      if(response.ok&&result.accepted&&result.message_id){
+        await this.prisma.auditLog.update({where:{id:key},data:{metadata:{state:'accepted',messageId:result.message_id}}});
+        return {state:'accepted'};
+      }
+      if((response.status===409||response.status===422)&&result.state){
+        await this.prisma.auditLog.delete({where:{id:key}});
+        return {state:result.state};
+      }
+    } catch { /* Retain the claim when the provider may have accepted the message. */ }
+    return {state:'unknown'};
+  }
+
   @Patch(':id')
   @Header('Cache-Control','private, no-store')
   async update(@Headers(TENANT_HEADER) org:string,@Req() req:{user:{sub:string}},@Param('id') id:string,@Body() input:unknown) {

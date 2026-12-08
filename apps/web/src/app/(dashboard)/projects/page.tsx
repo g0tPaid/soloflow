@@ -69,6 +69,8 @@ export default function ProjectsPage() {
   const current=projects.data?.find(p=>p.id===selected);
   const [minutesSavedFor,setMinutesSavedFor]=useState('');
   const [minutesEditedFor,setMinutesEditedFor]=useState('');
+  const [minutesNotification,setMinutesNotification]=useState<{projectId:string;message:string}|null>(null);
+  const [sendingMinutes,setSendingMinutes]=useState(false);
   const minutes=current?.details?.meetingMinutes;
   const phone=current?.customer.phone?.replace(/[\s().-]/g,'').replace(/^00/,'+');
   const minutesWhatsApp=current&&minutes&&minutesEditedFor!==current.id&&phone&&/^\+[1-9]\d{6,14}$/.test(phone)
@@ -183,6 +185,28 @@ export default function ProjectsPage() {
       await projects.refetch();
     }catch(e){setError(e instanceof Error?e.message:'Could not save product or upload its images');}
     finally{setBusy(false);}
+  }
+  async function sendMeetingMinutes(){
+    if(!current||!minutesWhatsApp||sendingMinutes)return;
+    setSendingMinutes(true);
+    setMinutesNotification(null);
+    try{
+      const result=await apiFetch<{state:string}>('/projects/'+current.id+'/meeting-minutes/whatsapp',{...auth,method:'POST'});
+      const messages:Record<string,string>={
+        accepted:'WhatsApp accepted the meeting minutes notification.',
+        already_sent:'This version of the meeting minutes was already sent.',
+        template_pending:'Meta is reviewing the meeting minutes template. Try again after approval.',
+        template_not_ready:'The meeting minutes template is not ready in WhatsApp Manager.',
+        not_configured:'WhatsApp template sending is unavailable for this organization.',
+        too_long:'The template supports up to 120 characters for participants and 360 for the discussion summary. Use Open in WhatsApp to share the full minutes.',
+        missing_phone:'Add the customer’s phone number with a country code.',
+        missing_minutes:'Save the meeting minutes first.',
+        rejected:'WhatsApp rejected the notification.',
+        unknown:'WhatsApp delivery could not be confirmed. Check the conversation before sending another copy.',
+      };
+      setMinutesNotification({projectId:current.id,message:messages[result.state]??'WhatsApp delivery could not be confirmed.'});
+    }catch{setMinutesNotification({projectId:current.id,message:'WhatsApp delivery could not be confirmed. Check the conversation before retrying.'});}
+    finally{setSendingMinutes(false);}
   }
   async function saveMeetingMinutes(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
@@ -320,11 +344,11 @@ export default function ProjectsPage() {
           <label className="block text-sm">What was discussed<textarea className={field} name="discussion" rows={5} required maxLength={3000} defaultValue={minutes?.discussion??''}/></label>
           <div className="flex flex-wrap items-center gap-3">
             <button type="submit" className={action} disabled={busy}>Save meeting minutes</button>
-            {minutesWhatsApp
-              ? <a href={minutesWhatsApp} target="_blank" rel="noopener noreferrer" className="rounded-lg border px-4 py-2 text-sm">Send via WhatsApp</a>
-              : <button type="button" disabled className="rounded-lg border px-4 py-2 text-sm opacity-50">Send via WhatsApp</button>}
+            <button type="button" className={action} disabled={!minutesWhatsApp||sendingMinutes} onClick={()=>void sendMeetingMinutes()}>{sendingMinutes?'Sending…':'Send WhatsApp template'}</button>
+            {minutesWhatsApp&&<a href={minutesWhatsApp} target="_blank" rel="noopener noreferrer" className="rounded-lg border px-4 py-2 text-sm">Open in WhatsApp</a>}
             {minutesSavedFor===current.id&&<span role="status" className="text-sm text-muted-foreground">Meeting minutes saved</span>}
           </div>
+          {minutesNotification?.projectId===current.id&&<p role="status" className="text-sm">{minutesNotification.message}</p>}
           {!minutesWhatsApp&&<p className="text-sm text-muted-foreground">{!minutes||minutesEditedFor===current.id
             ? 'Save the meeting minutes to enable WhatsApp sharing.'
             : 'Add the customer’s phone number with + and the country code to enable WhatsApp sharing.'}</p>}
