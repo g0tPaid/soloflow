@@ -129,7 +129,7 @@ model ExporterAudit {
   @@map("exporter_audit")
 }
 
-// ─── Auth (Auth.js compatible) ───────────────────────────────────────────────
+// ��� Auth (Auth.js compatible) �����������������������������������������������
 
 model User {
   id            String    @id @default(cuid())
@@ -150,6 +150,7 @@ model User {
   invitesSent   OrganizationInvite[] @relation("OrganizationInviteInviter")
   auditLogs     AuditLog[]
   googleCalendarConnections GoogleCalendarConnection[]
+  googleBusinessProfileConnections GoogleBusinessProfileConnection[]
   hostedMeetings CustomerMeeting[]
 
   @@map("users")
@@ -195,7 +196,7 @@ model VerificationToken {
   @@map("verification_tokens")
 }
 
-// ─── Multi-Tenant ────────────────────────────────────────────────────────────
+// ��� Multi-Tenant ������������������������������������������������������������
 
 enum MemberRole {
   OWNER
@@ -234,6 +235,7 @@ model Organization {
   exportAccountingWorkspace ExportAccountingWorkspace?
   exportAccountingHistory ExportAccountingHistory[]
   googleCalendarConnections GoogleCalendarConnection[]
+  googleBusinessProfileConnections GoogleBusinessProfileConnection[]
   customerMeetings CustomerMeeting[]
   customerNdas CustomerNda[]
 
@@ -329,7 +331,7 @@ model CustomRole {
   @@map("custom_roles")
 }
 
-// ─── Feature Flags / Plugin Architecture ─────────────────────────────────────
+// ��� Feature Flags / Plugin Architecture �������������������������������������
 
 model FeatureFlag {
   id             String  @id @default(cuid())
@@ -345,7 +347,7 @@ model FeatureFlag {
   @@map("feature_flags")
 }
 
-// ─── Business Entities ───────────────────────────────────────────────────────
+// ��� Business Entities �������������������������������������������������������
 
 model Customer {
   id             String   @id @default(cuid())
@@ -816,7 +818,7 @@ model QuoteItem {
   @@map("quote_items")
 }
 
-// ─── Extensibility ───────────────────────────────────────────────────────────
+// ��� Extensibility �����������������������������������������������������������
 
 enum CustomFieldType {
   TEXT
@@ -847,7 +849,7 @@ model CustomFieldDefinition {
   @@map("custom_field_definitions")
 }
 
-// ─── Audit ───────────────────────────────────────────────────────────────────
+// ��� Audit �������������������������������������������������������������������
 
 model AuditLog {
   id             String   @id @default(cuid())
@@ -1048,4 +1050,15 @@ model CustomerNdaEvent {
 
   @@index([organizationId, ndaId, createdAt])
   @@map("customer_nda_events")
+}
+
+model GoogleBusinessProfileConnection {
+  organizationId String
+  userId String
+  encryptedRefreshToken String
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([organizationId, userId])
+  @@map("google_business_profile_connections")
 }
