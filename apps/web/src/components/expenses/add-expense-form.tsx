@@ -135,11 +135,11 @@ export function AddExpenseForm({
     if (scan.currency === 'AED' && (entryCurrency === 'AED' || (fxEnabled && rates.AED > 0 && rates[entryCurrency] > 0)) &&
       validLines && subtotal !== null && vat !== null && total !== null && rate !== null &&
       close(lineTotal, subtotal) && close(subtotal + vat, total)) {
-      currencyTouched.current = true; setCurrency('AED');
       const nextRows = lines.map(l => ({ ...newRow(), description: l.description!, quantity: l.quantity!, unitPrice: 0,
         unitCostCny: convertCurrencyMaybe(l.unitPrice!, 'AED', entryCurrency, rates, fxEnabled) }));
       const converted = nextRows.reduce((s, l) => s + roundMoney(l.quantity * roundMoney(convertCurrencyMaybe(l.unitCostCny, entryCurrency, 'AED', rates, fxEnabled))), 0);
       if (close(converted, subtotal)) {
+        currencyTouched.current = true; setCurrency('AED');
         setRows(nextRows); setShipping(0); setShippingCostCny(0); setInputTaxRate(rate);
         notices.push('Purchase costs filled; sale prices set to zero. Verify amounts and payment status before saving.');
       } else notices.push('Currency rounding prevents a reliable match; enter line costs manually.');
