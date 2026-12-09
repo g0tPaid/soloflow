@@ -15,13 +15,19 @@ describe('createCustomerNdaPdf', () => {
     expect(pdf.subarray(0, 8).toString('ascii')).toBe('%PDF-1.4');
     expect(pdf.toString('latin1')).toContain('/Seal');
     expect(pdf.toString('latin1')).toContain('DRAFT - This copy is not an executed agreement.');
+    expect(pdf.toString('latin1')).toContain('Status: Ready for review and digital signature');
+    expect(pdf.toString('latin1')).toContain('Company execution location: Xiamen, China');
+    expect(pdf.toString('latin1')).toContain('/Logo');
+    expect(pdf.toString('latin1')).not.toContain('Digitally signed by customer');
   });
 
   it('includes a customer signature image in the signed PDF', () => {
     const signature = 'data:image/jpeg;base64,/9j/2Q==';
     const pdf = createCustomerNdaPdf(snapshot, signature, new Date('2026-12-07T12:00:00.000Z'), 'I accept this agreement.');
     expect(pdf.toString('latin1')).toContain('/CustomerSig');
-    expect(pdf.toString('latin1')).toContain('Signed at: 2026-12-07T12:00:00.000Z');
+    expect(pdf.toString('latin1')).toContain('Customer signed at: 2026-12-07T12:00:00.000Z');
     expect(pdf.toString('latin1')).not.toContain('DRAFT - This copy is not an executed agreement.');
+    expect(pdf.toString('latin1')).toContain('Status: Digitally signed by customer');
+    expect(pdf.toString('latin1')).toContain('Recorded consent: I accept this agreement.');
   });
 });
