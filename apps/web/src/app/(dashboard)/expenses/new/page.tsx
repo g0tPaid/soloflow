@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { AddExpenseForm } from '@/components/expenses/add-expense-form';
+import { scanInvoiceInBrowser } from '@/lib/purchase-invoice-ocr';
 import { Card, CardContent } from '@/components/ui/card';
 import type { CreateExpenseInput } from '@flowbooks/shared';
 
@@ -105,6 +106,7 @@ export default function NewExpensePage() {
           fxRates={organization.settings?.fxRates}
           fxEnabled={organization.settings?.fxEnabled !== false}
           onSubmit={handleCreate}
+          onScanPurchase={scanInvoiceInBrowser}
         />
       )}
     </div>
