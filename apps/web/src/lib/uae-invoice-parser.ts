@@ -70,9 +70,9 @@ export function parseUaeInvoice(input: string): PurchaseScan {
     if(candidate.length===1) vendorNames.push(candidate[0]);
   }
   const subtotal = labeledAmount(lines, /(?:\bsub\s*total\b|\btotal\s+(?:before|excluding|excl\.?)\s*(?:vat|tax)\b|الإجمالي\s*قبل\s*الضريبة)/i);
-  const vat = labeledAmount(lines, /(?:\b(?:total\s+)?(?:vat|tax)(?:\s+(?:amount|total))?(?:\s*\(?\s*\d+(?:\.\d+)?\s*%\s*\)?)?\b|(?:ضريبة القيمة المضافة|مبلغ الضريبة)(?:\s*\d+\s*%)?)/i, /\b(?:sub\s*total|before|excluding|inclusive|including|TRN|registration|invoice)\b/i);
+  const vat = labeledAmount(lines, /(?:\b(?:total\s+)?(?:vat|tax)(?:\s+(?:amount|total))?\b(?:\s*\(?\s*\d+(?:\.\d+)?\s*%\s*\)?)?|(?:ضريبة القيمة المضافة|مبلغ الضريبة)(?:\s*\d+\s*%)?)/i, /\b(?:sub\s*total|before|excluding|inclusive|including|TRN|registration|invoice)\b/i);
   const total = labeledAmount(lines, /(?:\b(?:grand\s+total|total\s+(?:amount|due|payable|including\s+vat|incl\.?\s+vat)|amount\s+payable)\b|^total\b|الإجمالي\s*(?:شامل\s*الضريبة|النهائي)|المبلغ\s*الإجمالي)/i, /\b(?:sub\s*total|before|excluding|excl|tax\s+amount|vat\s+amount)\b/i);
-  const currency = /\bAED\b|\bDHS\b|د\.?\s*إ\.?|درهم\s*إماراتي/i.test(text) ? 'AED' : null;
+  const currency = /\bAED\b|\bDHS\b|د\.?\s*إ\.?|درهم\s*إماراتي/i.test(text) && !/\b(?:USD|EUR|GBP|SAR|QAR|OMR|KWD|BHD|CNY)\b/i.test(text) ? 'AED' : null;
   const items: PurchaseScan['lines'] = [];
   // Only parse conventional Description / Qty / Unit price / Amount rows under a matching header.
   let inItems = false;
