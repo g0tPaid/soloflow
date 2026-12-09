@@ -27,6 +27,7 @@ function resultMessage(state?: string) {
     case 'accepted': return 'WhatsApp accepted the NDA notification. Check the recipient phone for delivery.';
     case 'unknown': return 'Delivery is uncertain. Check WhatsApp before sending again.';
     case 'template_pending': return 'The NDA WhatsApp template has been submitted to Meta and is awaiting approval. Try again after it is approved.';
+    case 'media_not_ready': return 'The approved NDA image is unavailable. Check the WhatsApp template header or configured image URL.';
     case 'template_not_ready': return 'The NDA WhatsApp template is not approved or does not match the required format.';
     case 'not_configured': return 'The WhatsApp gateway is not configured.';
     case 'rejected': return 'WhatsApp rejected the notification. Check the recipient number and template status.';
