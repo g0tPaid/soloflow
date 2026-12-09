@@ -194,7 +194,8 @@ export default function InvitationLettersPage() {
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(9);
         pdf.setTextColor(80, 88, 100);
-        pdf.text(module2LegalIdentity.email + '  |  ' + module2LegalIdentity.website, left, 281);
+        const contactLine = [module2LegalIdentity.email, module2LegalIdentity.website, '+86 180 5926 2730'].join('  |  ');
+        pdf.text(contactLine, left, 281);
         if (pages > 1) pdf.text(page + ' / ' + pages, left + width, 281, { align: 'right' });
       }
       pdf.save('china-business-invitation.pdf');
