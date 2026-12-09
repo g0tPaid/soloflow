@@ -207,8 +207,7 @@ function customerFlag(country: unknown) {
 
 function tierBadge(value: unknown) {
   const tier = isCustomerTier(value) ? value : 'SILVER';
-  const walletButton = '<button type="button" class="customer-pass-button" data-add-google-wallet><img src="https://developers.google.com/static/wallet/images/branding/temp-wallet-condensed.png" alt="Add to Google Wallet" height="48" referrerpolicy="no-referrer"></button><span class="customer-pass-status" role="status"></span>';
-  return '<div class="customer-tier-line"><span class="customer-tier tier-'+tier.toLowerCase()+'"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 20 6v7c0 4-4 7-8 8.5C8 20 4 17 4 13V6l8-3.5Z" fill="currentColor" opacity=".17" stroke="currentColor" stroke-width="1.6"/><path d="m12 6.5 1.6 3.2 3.5.5-2.5 2.5.6 3.5-3.2-1.7-3.2 1.7.6-3.5-2.5-2.5 3.5-.5Z" fill="currentColor"/></svg>'+CUSTOMER_TIER_LABELS[tier]+' Customer</span>'+walletButton+'</div>';
+  return '<div class="customer-tier-line"><span class="customer-tier tier-'+tier.toLowerCase()+'"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 20 6v7c0 4-4 7-8 8.5C8 20 4 17 4 13V6l8-3.5Z" fill="currentColor" opacity=".17" stroke="currentColor" stroke-width="1.6"/><path d="m12 6.5 1.6 3.2 3.5.5-2.5 2.5.6 3.5-3.2-1.7-3.2 1.7.6-3.5-2.5-2.5 3.5-.5Z" fill="currentColor"/></svg>'+CUSTOMER_TIER_LABELS[tier]+' Customer</span></div>';
 }
 
 type PortalWallet = { balance: string; currency: string; welcomeGift?: { amount: string; currency: string; description?: string; createdAt?: string } | null; history?: { type: string; amount: string; currency: string; description: string; createdAt: string }[] };
@@ -660,7 +659,7 @@ body::after{opacity:.43}body::before{background:radial-gradient(ellipse at 15% 0
 .partner-name{display:block;color:#c42335;line-height:1.25;font-weight:800;letter-spacing:-.035em}.partner-name-letters{display:inline;color:#c42335;background-image:linear-gradient(112deg,transparent 36%,#fff7 47%,transparent 59%),linear-gradient(180deg,#e34c57 3%,#c12539 42%,#9e182c 54%,#c8293e 96%);background-size:260% 100%,100% 100%;background-position:100% 0,0 0;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;-webkit-text-stroke:.15px #a51b2d;filter:drop-shadow(0 1px 0 #fff) drop-shadow(0 2px 2px #9f24311a);box-decoration-break:clone;-webkit-box-decoration-break:clone}.customer-flag{display:inline-block;vertical-align:baseline;margin-left:.27em;font-size:.78em;line-height:1;letter-spacing:0;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;filter:drop-shadow(0 1px 1px #0002);white-space:nowrap}
 @media(prefers-reduced-motion:no-preference){.partner-name-letters{animation:welcome-glint 8s 1s linear infinite}}@media(prefers-reduced-motion:reduce){.partner-name-letters{animation:none}}@media(prefers-reduced-transparency:reduce),(forced-colors:active){.partner-name-letters{color:#b42333;background:none;-webkit-text-fill-color:currentColor;-webkit-text-stroke:0;filter:none;animation:none}}
 .progress-heading{grid-template-columns:minmax(0,1fr) auto;gap:9px;padding-top:9px}.progress-steps{display:flex;align-items:center;gap:4px;min-width:0}.progress-steps>span{flex:1;min-width:0;height:7px;border-radius:999px;background:linear-gradient(180deg,#e7e7ea,#ceced3);box-shadow:inset 0 1px 2px #28242b15}.progress-steps>.completed{background:linear-gradient(180deg,#91e6ba,#2fbd78 50%,#168556);box-shadow:inset 0 1px 1px #ffffffae,0 1px 3px #16855633}.progress-steps>.in-progress{background:linear-gradient(180deg,#ec94b4,#b82960 50%,#8e1744);box-shadow:inset 0 1px 1px #ffffffa0,0 0 5px #b8296040}.progress-count{font-weight:550;color:#65616a;white-space:nowrap}@media(max-width:350px){.progress-steps{gap:3px}.progress-heading{gap:6px}}
-.customer-tier-line{margin:7px 0 4px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px}.customer-pass-button{display:inline-flex;flex:none;border:0;background:none;padding:0;margin:8px 0;cursor:pointer}.customer-pass-button img{height:48px;width:auto;display:block}:root:not(.google-wallet-enabled) .customer-pass-button{display:none}.customer-pass-button:disabled{opacity:.65;cursor:wait}.customer-pass-status:not(:empty){flex-basis:100%;font-size:12px}.customer-pass-status:empty{display:none}.customer-tier{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border:1px solid #ffffffed;border-radius:999px;font-size:12px;font-weight:750;line-height:1.25;letter-spacing:.01em;box-shadow:0 3px 8px #28212b16,inset 0 1px 1px #fff,inset 0 -1px 2px #ffffff90}.customer-tier svg{width:17px;height:17px;flex:none}.tier-bronze{color:#713a20;background:linear-gradient(165deg,#fff3e7,#dba783 52%,#f2d2bf)}.tier-silver{color:#444951;background:linear-gradient(165deg,#fff,#d1d5dc 52%,#f4f5f7)}.tier-gold{color:#78500e;background:linear-gradient(165deg,#fff8d7,#f1c86d 52%,#ffedb6)}.tier-platinum{color:#364b67;background:linear-gradient(165deg,#fff,#c5d5e9 50%,#eef5ff);box-shadow:0 3px 8px #3c567520,inset 0 1px 1px #fff,inset 0 -1px 2px #ffffff90}.customer-tier-line+.customer-id{margin-top:5px}
+.customer-tier-line{margin:7px 0 4px}.customer-tier{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border:1px solid #ffffffed;border-radius:999px;font-size:12px;font-weight:750;line-height:1.25;letter-spacing:.01em;box-shadow:0 3px 8px #28212b16,inset 0 1px 1px #fff,inset 0 -1px 2px #ffffff90}.customer-tier svg{width:17px;height:17px;flex:none}.tier-bronze{color:#713a20;background:linear-gradient(165deg,#fff3e7,#dba783 52%,#f2d2bf)}.tier-silver{color:#444951;background:linear-gradient(165deg,#fff,#d1d5dc 52%,#f4f5f7)}.tier-gold{color:#78500e;background:linear-gradient(165deg,#fff8d7,#f1c86d 52%,#ffedb6)}.tier-platinum{color:#364b67;background:linear-gradient(165deg,#fff,#c5d5e9 50%,#eef5ff);box-shadow:0 3px 8px #3c567520,inset 0 1px 1px #fff,inset 0 -1px 2px #ffffff90}.customer-tier-line+.customer-id{margin-top:5px}
 /* First-order onboarding uses the existing glass cards and 3D stage sprite. */
 .first-order{grid-column:1/-1}.first-order .first-order-badge{color:#781538;background:linear-gradient(165deg,#fff,#f1dce5 57%,#fff)}.first-order .hero-copy strong{color:#8e1744}.first-order .hero-copy p{font-size:12px;color:#695c63;line-height:1.4;margin-top:6px}.first-order .shipment-progress li.pending{color:#605c64}.first-order .shipment-progress .stage-art{opacity:.7;filter:saturate(.65)}.first-order .stage-label small{font-size:10px;line-height:1.3;margin-top:3px;font-weight:400}.first-order-contact{text-align:center;padding:12px;border:1px solid #fff;border-radius:14px;background:linear-gradient(145deg,#ffffff9c,#ffffff42)}.first-order-contact>strong{font-size:16px;color:#251b21}.first-order-contact p{font-size:13px;color:#695c63;margin:4px 0 0}.first-order-contact .track-shipment{margin-top:12px}.first-order-rfq{display:block;color:#781538;font-weight:600;font-size:12px;margin:10px auto 0;width:fit-content}.first-order-privacy{text-align:center;color:#695c63;font-size:11px;margin-top:10px}@media(max-width:600px){.first-order .hero-copy p{font-size:11px}.first-order .stage-label small{font-size:9px}.first-order-contact .track-shipment{width:100%;font-size:13px}.first-order-contact>strong{font-size:14px}}
 /* Defer off-screen card layout and painting without hiding or dropping orders. */
@@ -813,46 +812,7 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
 
 `;
 
-const refreshScript = `let googleWalletBusy = false;
-function requestGoogleWallet(action) {
-  const url = new URL(location.href);
-  url.search = '';
-  return fetch(url, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({action}),
-    cache: 'no-store',
-    credentials: 'same-origin',
-    redirect: 'error',
-  });
-}
-requestGoogleWallet('google-wallet-status').then(async response => {
-  if (response.ok && (await response.json()).enabled === true) {
-    document.documentElement.classList.add('google-wallet-enabled');
-  }
-}).catch(() => {});
-document.addEventListener('click', async event => {
-  const button = event.target.closest?.('button[data-add-google-wallet]');
-  if (!button || googleWalletBusy) return;
-  const feedback = button.parentElement.querySelector('.customer-pass-status');
-  googleWalletBusy = true;
-  button.disabled = true;
-  feedback.textContent = 'Preparing your membership card…';
-  try {
-    const response = await requestGoogleWallet('add-google-wallet');
-    if (!response.ok) throw new Error();
-    const result = await response.json();
-    const saveUrl = new URL(result.url);
-    if (saveUrl.origin !== 'https://pay.google.com' || !saveUrl.pathname.startsWith('/gp/v/save/')) throw new Error();
-    location.assign(saveUrl.href);
-  } catch {
-    feedback.textContent = 'Could not open Google Wallet. Try again.';
-  } finally {
-    googleWalletBusy = false;
-    button.disabled = false;
-  }
-});
-const walletOpen=new Map();document.addEventListener('click',e=>{const button=e.target.closest?.('button[data-stage-open]');if(!button)return;const card=button.closest('.wallet-order');const details=card?.querySelector('.wallet-order-details');if(details)details.open=true;const target=button.dataset.stageOpen?document.getElementById(button.dataset.stageOpen):details;if(target){target.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(button.dataset.stageOpen)target.focus({preventScroll:true})}});document.addEventListener('toggle',e=>{const el=e.target;if(el instanceof HTMLDetailsElement&&el.matches('.wallet-details'))walletOpen.set(el.dataset.order,el.open)},true);document.addEventListener('click',async e=>{const button=e.target.closest?.('.wallet-copy');if(!button)return;try{await navigator.clipboard.writeText(button.dataset.copy);button.textContent='Copied'}catch{button.textContent='Select tracking number above'}setTimeout(()=>{if(button.isConnected)button.textContent='Copy tracking no.'},2000)});let busy=false,etag='',qcBusy=false;document.addEventListener('click',async e=>{const button=e.target.closest?.('button[data-qc]');if(!button||qcBusy)return;const panel=button.closest('.qc-decision');if(!panel)return;const decision=button.dataset.qc;const reason=(panel.querySelector('textarea')?.value||'').trim();const feedback=panel.querySelector('.qc-feedback');if(decision==='ISSUE'&&!reason){feedback.textContent='Please describe the issue.';return}if(decision==='APPROVED'&&!window.confirm('Approve these QC photos and allow shipment?'))return;qcBusy=true;const buttons=panel.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);feedback.textContent='Submitting…';try{const url=new URL(location.href);url.search='';const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number:panel.dataset.number,revision:panel.dataset.revision,decision,reason}),cache:'no-store',credentials:'same-origin',redirect:'error'});if(!response.ok)throw Error('The decision could not be confirmed. Refresh and check your order.');location.reload()}catch(err){feedback.textContent=err.message||'Please refresh and check your order.';buttons.forEach(b=>b.disabled=false)}finally{qcBusy=false}});async function refreshOrders(){if(busy||qcBusy||googleWalletBusy||document.hidden||window.getSelection()?.toString()||document.querySelector('.qc-report[open]'))return;busy=true;try{const url=new URL(location.href);url.searchParams.set('enriched','1');const response=await fetch(url,{cache:'no-store',credentials:'same-origin',redirect:'error',headers:etag?{'If-None-Match':etag}:{}});if(response.status===304)return;if(!response.ok&&response.status!==404)return;const doc=new DOMParser().parseFromString(await response.text(),'text/html');const next=doc.querySelector('main');const current=document.querySelector('main');if(!next||!current||googleWalletBusy)return;if(next.innerHTML!==current.innerHTML){const y=window.scrollY;current.replaceChildren(...Array.from(next.childNodes));for(const el of current.querySelectorAll('.wallet-details')){if(walletOpen.has(el.dataset.order))el.open=walletOpen.get(el.dataset.order)}window.scrollTo(0,y)}delete current.dataset.deferred;etag=response.headers.get('etag')||''}catch{}finally{busy=false}}if(document.querySelector('main[data-deferred]'))setTimeout(refreshOrders,500);setInterval(refreshOrders,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOrders()});`;
+const refreshScript = `const walletOpen=new Map();document.addEventListener('click',e=>{const button=e.target.closest?.('button[data-stage-open]');if(!button)return;const card=button.closest('.wallet-order');const details=card?.querySelector('.wallet-order-details');if(details)details.open=true;const target=button.dataset.stageOpen?document.getElementById(button.dataset.stageOpen):details;if(target){target.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(button.dataset.stageOpen)target.focus({preventScroll:true})}});document.addEventListener('toggle',e=>{const el=e.target;if(el instanceof HTMLDetailsElement&&el.matches('.wallet-details'))walletOpen.set(el.dataset.order,el.open)},true);document.addEventListener('click',async e=>{const button=e.target.closest?.('.wallet-copy');if(!button)return;try{await navigator.clipboard.writeText(button.dataset.copy);button.textContent='Copied'}catch{button.textContent='Select tracking number above'}setTimeout(()=>{if(button.isConnected)button.textContent='Copy tracking no.'},2000)});let busy=false,etag='',qcBusy=false;document.addEventListener('click',async e=>{const button=e.target.closest?.('button[data-qc]');if(!button||qcBusy)return;const panel=button.closest('.qc-decision');if(!panel)return;const decision=button.dataset.qc;const reason=(panel.querySelector('textarea')?.value||'').trim();const feedback=panel.querySelector('.qc-feedback');if(decision==='ISSUE'&&!reason){feedback.textContent='Please describe the issue.';return}if(decision==='APPROVED'&&!window.confirm('Approve these QC photos and allow shipment?'))return;qcBusy=true;const buttons=panel.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);feedback.textContent='Submitting…';try{const url=new URL(location.href);url.search='';const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number:panel.dataset.number,revision:panel.dataset.revision,decision,reason}),cache:'no-store',credentials:'same-origin',redirect:'error'});if(!response.ok)throw Error('The decision could not be confirmed. Refresh and check your order.');location.reload()}catch(err){feedback.textContent=err.message||'Please refresh and check your order.';buttons.forEach(b=>b.disabled=false)}finally{qcBusy=false}});async function refreshOrders(){if(busy||qcBusy||document.hidden||window.getSelection()?.toString()||document.querySelector('.qc-report[open]'))return;busy=true;try{const url=new URL(location.href);url.searchParams.set('enriched','1');const response=await fetch(url,{cache:'no-store',credentials:'same-origin',redirect:'error',headers:etag?{'If-None-Match':etag}:{}});if(response.status===304)return;if(!response.ok&&response.status!==404)return;const doc=new DOMParser().parseFromString(await response.text(),'text/html');const next=doc.querySelector('main');const current=document.querySelector('main');if(!next||!current)return;if(next.innerHTML!==current.innerHTML){const y=window.scrollY;current.replaceChildren(...Array.from(next.childNodes));for(const el of current.querySelectorAll('.wallet-details')){if(walletOpen.has(el.dataset.order))el.open=walletOpen.get(el.dataset.order)}window.scrollTo(0,y)}delete current.dataset.deferred;etag=response.headers.get('etag')||''}catch{}finally{busy=false}}if(document.querySelector('main[data-deferred]'))setTimeout(refreshOrders,500);setInterval(refreshOrders,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOrders()});`;
 
 function documentBody(content: string, status = 200, options: { deferred?: boolean; ifNoneMatch?: string | null; branded?: boolean } = {}) {
   const nonce = randomBytes(16).toString('base64');
@@ -873,28 +833,7 @@ export async function POST(request: Request, {params}: {params: Promise<{token:s
   if(!origin || !['https://sourcing.center','https://www.sourcing.center','https://soloflow.practicalthings.store'].includes(origin) || !/^(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{22})$/.test(token) || request.headers.get('content-type')?.split(';')[0]!=='application/json') return new Response(null,{status:403,headers});
   try {
     const raw=await request.text();if(raw.length>6000)return new Response(null,{status:413,headers});
-    const { action, number, revision, decision, reason } = JSON.parse(raw);
-    if (action === 'add-google-wallet' || action === 'google-wallet-status') {
-      const checking = action === 'google-wallet-status';
-      const responseHeaders = { ...headers, 'Content-Type': 'application/json; charset=utf-8' };
-      const result = await fetch(getServerApiBaseUrl() + '/dropship-portal/wallet', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, operation: checking ? 'status' : 'issue' }),
-        cache: 'no-store',
-        redirect: 'error',
-        signal: AbortSignal.timeout(checking ? 2500 : 55_000),
-      });
-      if (!result.ok) return Response.json({ ok: false }, { status: 503, headers: responseHeaders });
-      if (checking) {
-        const { enabled } = await result.json();
-        return Response.json({ enabled: enabled === true }, { headers: responseHeaders });
-      }
-      const { url } = await result.json();
-      const saveUrl = new URL(url);
-      if (saveUrl.origin !== 'https://pay.google.com' || !saveUrl.pathname.startsWith('/gp/v/save/')) throw new Error('Invalid Google Wallet URL');
-      return Response.json({ url: saveUrl.href }, { headers: responseHeaders });
-    }
+    const {number,revision,decision,reason}=JSON.parse(raw);
     const result=await fetch(getServerApiBaseUrl()+'/dropship-portal/qc-decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,number,revision,decision,reason}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
     return Response.json({ok:result.ok},{status:result.ok?200:result.status===404?404:result.status===400?409:503,headers:{'Cache-Control':'private,no-store'}});
   }catch{return Response.json({ok:false},{status:503,headers:{'Cache-Control':'private,no-store'}})}
