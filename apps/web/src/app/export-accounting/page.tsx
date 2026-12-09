@@ -9,7 +9,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useSession } from 'next-auth/react';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { apiFetch } from '@/lib/api';
-import { module2QuoteSignature, module2CompanyHeader, module2LegalIdentity, module2BankSeller, module2ValidityDate } from '@flowbooks/shared';
+import { module2QuoteSignature, module2CompanyHeader, module2LegalIdentity, module2BankSeller, module2ValidityDate, sourcingCompanyUscc } from '@flowbooks/shared';
 
 type Row = { id: string; [key: string]: string | number | boolean };
 type IssuedDocument = {id:string;dealId:string;kind:DocumentKind;number:string;issuedAt:string;actorId:string;deal:Row;seller:Row};
@@ -47,7 +47,7 @@ const newDeal = (): Row => ({id:uid(),number:`M2-${crypto.randomUUID().slice(0,8
 const directoryFields: Record<Directory,string[]> = {customers:['name','chineseName','contact','phone','email','country','address','city','state','postalCode','taxId','registrationNo','website','billingAddress','shippingAddress','paymentTerms','preferredCurrency','notes'],suppliers:['name','chineseName','uscc','contact','phone','wechatId','email','country','address','city','province','postalCode','vatRate','taxpayerType','bankName','bankAccount','bankBranch','swift','paymentTerms','fapiaoType','notes'],products:['name','model','sku','description','unit','origin','costRmb','hsCode','vatRate','refundRate','documents','cargoDocumentsStatus','packageType','notes']};
 const sellerFields=['name','chineseName','uscc','address','contact','phone','email','website','bankName','bankAccount','bankBranch','swift','taxpayerType','customsRegistration','notes'];
 const blankDirectory=(k:Directory):Row=>({id:'',...Object.fromEntries(directoryFields[k].map(f=>[f,/costRmb|vatRate|refundRate/.test(f)?0:'']))});
-const sourcingProfile:Record<string,string>={...module2LegalIdentity,uscc:'91350200MAE8W9E67A',phone:'+8618059262730'};
+const sourcingProfile:Record<string,string>={...module2LegalIdentity,uscc:sourcingCompanyUscc,phone:'+8618059262730'};
 const blankSeller=(name:string):Row=>({id:'seller',...Object.fromEntries(sellerFields.map(f=>[f,f==='name'?name:''])),...(/seven\s*color|sourcing[.\s]*center|xiamen ajmal/i.test(name)?sourcingProfile:{})});
 const moreDealFields:Row={id:'',productDescription:'',customerCountry:'',customerContact:'',customerPhone:'',customerEmail:'',model:'',unit:'pcs',origin:'China',contractNo:'',freightCharge:0,insuranceCharge:0,otherCharge:0,transportMethod:'',packageType:'cartons',dimensions:'',notes:'',fapiaoNumber:'',fapiaoDate:'',fapiaoType:'',fapiaoIssuer:'',fapiaoTaxAmount:0,fapiaoGrossAmount:0,fapiaoVerifiedDate:'',refundFiledDate:'',documentLocation:'',taxTreatment:'Not reviewed',exportType:'Self-operated',customsBroker:'',bankReference:'',extraItems:'[]',consigneeName:'',consigneeAddress:'',consigneeContact:'',notifyParty:'',finalDestination:'',vesselFlight:'',shipmentDate:'',piNumber:'',ciNumber:'',plNumber:'',piDate:'',ciDate:'',plDate:'',validUntil:'',cargoDocumentsStatus:'',fapiaoExpected:false,piSent:false,invoiceSent:false,invoiceAccepted:false,shipmentConfirmed:false,customsConfirmed:false};
 const withDealFields=(r:Row):Row=>({...moreDealFields,...r});

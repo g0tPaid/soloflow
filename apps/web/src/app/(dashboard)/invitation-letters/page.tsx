@@ -1,12 +1,15 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import '@fontsource/noto-sans-sc/400.css';
+import { module2LegalIdentity, sourcingCompanyUscc } from '@flowbooks/shared';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { canManageProjects } from '@/lib/project-access';
 import { chineseMissions, overseasMissionsDirectory } from '@/lib/chinese-missions';
 
 const countries = [...new Set(chineseMissions.map(mission => mission.country))].sort();
 const inputClass = 'block w-full rounded-lg border bg-background px-3 py-2 text-sm';
+const companyName = 'Seven Color Trading Co Ltd';
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
 }).format(new Date(value + 'T00:00:00Z'));
@@ -32,6 +35,53 @@ async function loadImage(file: File) {
   } finally {
     bitmap.close();
   }
+}
+
+async function loadInvitationSeal(organizationId: string, uploaded: FormDataEntryValue | null) {
+  const response = await fetch('/api/pdf/invitation-seal', {
+    headers: { 'x-organization-id': organizationId },
+    cache: 'no-store',
+  });
+  if (response.status === 204) return uploaded instanceof File && uploaded.size ? loadImage(uploaded) : undefined;
+  if (!response.ok) throw new Error('Could not load the saved company seal and signature.');
+  return loadImage(new File([await response.blob()], 'invitation-seal.png', { type: 'image/png' }));
+}
+
+async function loadLetterhead() {
+  const chineseName = module2LegalIdentity.chineseName;
+  const [response] = await Promise.all([
+    fetch('/icons/invitation-letter-logo.jpg'),
+    document.fonts.load('40px "Noto Sans SC"', chineseName),
+  ]);
+  if (!response.ok) throw new Error('Could not load the Sourcing Center logo.');
+  const bitmap = await createImageBitmap(await response.blob());
+  const logo = document.createElement('canvas');
+  logo.width = logo.height = 600;
+  const image = logo.getContext('2d', { willReadFrequently: true });
+  try {
+    if (!image) throw new Error('Could not prepare the letterhead.');
+    // Crop the outer margin of the supplied square logo before removing its white matte.
+    const inset = bitmap.width * 0.12;
+    image.drawImage(bitmap, inset, inset, bitmap.width - 2 * inset, bitmap.height - 2 * inset, 0, 0, 600, 600);
+    const pixels = image.getImageData(0, 0, 600, 600);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      const lightestBackgroundComponent = Math.min(pixels.data[i], pixels.data[i + 1], pixels.data[i + 2]);
+      if (lightestBackgroundComponent >= 247) pixels.data[i + 3] = 0;
+    }
+    image.putImageData(pixels, 0, 0);
+  } finally {
+    bitmap.close();
+  }
+  // The PDF's built-in Helvetica cannot render Chinese. Render the name at print resolution.
+  const name = document.createElement('canvas');
+  name.width = chineseName.length * 40 + 8;
+  name.height = 56;
+  const label = name.getContext('2d');
+  if (!label) throw new Error('Could not prepare the Chinese company name.');
+  label.font = '40px "Noto Sans SC", sans-serif';
+  label.fillStyle = '#343b45';
+  label.fillText(chineseName, 3, 43);
+  return { logo: logo.toDataURL('image/png'), name: name.toDataURL('image/png'), nameWidth: name.width / 10 };
 }
 
 export default function InvitationLettersPage() {
@@ -67,19 +117,25 @@ export default function InvitationLettersPage() {
       const pdf = new jsPDF({ format: 'a4', unit: 'mm' });
       const seal = data.get('seal');
       const photo = data.get('photo');
-      const [sealImage, personImage] = await Promise.all([
-        seal instanceof File && seal.size ? loadImage(seal) : undefined,
+      const [sealImage, personImage, letterhead] = await Promise.all([
+        loadInvitationSeal(organization?.id ?? '', seal),
         photo instanceof File && photo.size ? loadImage(photo) : undefined,
+        loadLetterhead(),
       ]);
       const left = 23;
       const width = 164;
-      let y = 28;
+      let y = 57;
+      const nextPage = () => {
+        pdf.addPage();
+        y = 26;
+      };
       const put = (value: string, size = 11, bold = false) => {
         pdf.setFont('helvetica', bold ? 'bold' : 'normal');
         pdf.setFontSize(size);
+        pdf.setTextColor(32, 39, 49);
         const lines: string[] = pdf.splitTextToSize(value, width);
         for (const line of lines) {
-          if (y > 272) { pdf.addPage(); y = 25; }
+          if (y > 265) nextPage();
           pdf.text(line, left, y);
           y += size * 0.45;
         }
@@ -87,16 +143,23 @@ export default function InvitationLettersPage() {
       const place = (asset: Awaited<ReturnType<typeof loadImage>>, maxWidth: number, maxHeight: number) => {
         const factor = Math.min(maxWidth / asset.width, maxHeight / asset.height);
         const height = asset.height * factor;
-        if (y + height > 274) { pdf.addPage(); y = 25; }
+        if (y + height > 266) nextPage();
         pdf.addImage(asset.data, 'PNG', left, y, asset.width * factor, height);
         y += height + 5;
       };
-      put('Seven Color Trading Co Ltd', 13, true);
-      put('info@sevencolortrading.com | www.sevencolortrading.com', 9);
-      y += 4;
-      pdf.setDrawColor(150, 155, 162);
-      pdf.line(left, y, left + width, y);
-      y += 12;
+      const companyX = left + 36;
+      pdf.addImage(letterhead.logo, 'PNG', left, 13, 29, 29);
+      pdf.setTextColor(32, 39, 49);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(14);
+      pdf.text(companyName, companyX, 21);
+      pdf.addImage(letterhead.name, 'PNG', companyX, 24, letterhead.nameWidth, 5.6);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.text('Unified Social Credit Code: ' + sourcingCompanyUscc, companyX, 36);
+      pdf.setDrawColor(216, 27, 41);
+      pdf.setLineWidth(0.65);
+      pdf.line(left, 45, left + width, 45);
       put('Business Invitation Letter', 20, true);
       y += 4;
       put('Date: ' + dateLabel(get('issued')));
@@ -106,7 +169,7 @@ export default function InvitationLettersPage() {
       y += 7;
       put('Dear Sir or Madam,');
       y += 4;
-      put('Seven Color Trading Co Ltd invites ' + name + ' to visit our office in China from ' + dateLabel(start) + ' to ' + dateLabel(end) + ' for the business purpose described below.');
+      put(companyName + ' invites ' + name + ' to visit our office in China from ' + dateLabel(start) + ' to ' + dateLabel(end) + ' for the business purpose described below.');
       y += 5;
       put('Invited person: ' + name);
       put('Passport number: ' + passport);
@@ -117,10 +180,23 @@ export default function InvitationLettersPage() {
       y += 7;
       put('Please contact us if you require further information regarding this invitation.');
       y += 6;
+      if (sealImage && y > 205) nextPage();
       put('Yours faithfully,');
       put(get('signatory') || 'Authorized representative', 11, true);
-      put('Seven Color Trading Co Ltd');
-      if (sealImage) { y += 3; place(sealImage, 50, 32); }
+      put(companyName);
+      if (sealImage) { y += 3; place(sealImage, 65, 32); }
+      const pages = pdf.getNumberOfPages();
+      for (let page = 1; page <= pages; page++) {
+        pdf.setPage(page);
+        pdf.setDrawColor(216, 220, 226);
+        pdf.setLineWidth(0.25);
+        pdf.line(left, 275, left + width, 275);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(9);
+        pdf.setTextColor(80, 88, 100);
+        pdf.text(module2LegalIdentity.email + '  |  ' + module2LegalIdentity.website, left, 281);
+        if (pages > 1) pdf.text(page + ' / ' + pages, left + width, 281, { align: 'right' });
+      }
       pdf.save('china-business-invitation.pdf');
       setNotice('Invitation PDF generated.');
     } catch (failure) {
@@ -158,7 +234,7 @@ export default function InvitationLettersPage() {
       <label className="text-sm sm:col-span-2">Purpose of visit<textarea name="purpose" className={inputClass} required maxLength={600} rows={3} defaultValue="Office visit, business meetings, and discussions with our sourcing team."/></label>
       <label className="text-sm sm:col-span-2">Accommodation arrangements (optional)<input name="accommodation" className={inputClass} maxLength={250}/></label>
       <label className="text-sm sm:col-span-2">Authorized signatory (optional)<input name="signatory" className={inputClass} maxLength={120}/></label>
-      <label className="text-sm">Company seal or signature (optional)<input type="file" name="seal" accept="image/png,image/jpeg" className={inputClass}/></label>
+      <label className="text-sm">Company seal or signature (optional if a default is saved)<input type="file" name="seal" accept="image/png,image/jpeg" className={inputClass}/></label>
       <label className="text-sm">Customer photo (optional)<input type="file" name="photo" accept="image/png,image/jpeg" className={inputClass}/></label>
       <div className="space-y-2 sm:col-span-2">
         <button className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50" disabled={busy}>{busy ? 'Generating…' : 'Generate PDF'}</button>

@@ -392,6 +392,7 @@ export const module2LegalIdentity = {
   email: "info@sevencolortrading.com",
   website: "www.sevencolortrading.com",
 } as const;
+export const sourcingCompanyUscc = "91350200MAE8W9E67A";
 export function module2CompanyHeader<T extends Record<string, unknown>>(seller: T): T {
   const name = String(seller.name ?? "");
   const normalized = name.replace(/\s*[—–-]\s*SAMPLE$/i, "").replace(/[\s.,]/g, "").toLowerCase();
