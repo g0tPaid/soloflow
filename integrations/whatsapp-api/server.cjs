@@ -250,7 +250,7 @@ async function qcApproval(x,reply){
 
 const ndaTemplateName='soloflow_nda_signature_request_v1';
 const ndaTemplateBody='Your Non-Disclosure Agreement is ready for signature.\n\nHello {{1}},\n\nTo protect your product ideas, designs and confidential information, we have prepared your NDA. Please review and sign the agreement using the secure link below.\n\nSourcing Center\nSeven Color Trading Co Ltd';
-async function ndaTemplateSchema(auth,createIfMissing=true){
+async function ndaLegacyTemplateSchema(auth,createIfMissing=true){
   const q=new URLSearchParams({name:ndaTemplateName,fields:'name,language,status,category,parameter_format,components',limit:'20'});
   const response=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_WABA_ID+'/message_templates?'+q,{headers:auth,signal:AbortSignal.timeout(7000)});
   const result=await response.json();
@@ -287,6 +287,41 @@ async function ndaTemplateSchema(auth,createIfMissing=true){
   console.warn('NDA_TEMPLATE_CREATE_FAILED '+JSON.stringify({http:created.status,code:createdResult.error?.code,subcode:createdResult.error?.error_subcode}));
   return {state:'template_not_ready'};
 }
+const ndaImageTemplateName='soloflow_nda_signature_request_v2';
+async function ndaTemplateSchema(auth,createIfMissing=true){
+  const q=new URLSearchParams({name:ndaImageTemplateName,fields:'name,language,status,category,parameter_format,components',limit:'20'});
+  const response=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_WABA_ID+'/message_templates?'+q,{headers:auth,signal:AbortSignal.timeout(7000)});
+  const result=await response.json();
+  if(response.ok&&Array.isArray(result.data)){
+    const existing=result.data.find(t=>t.name===ndaImageTemplateName&&['en','en_US','en_GB'].includes(t.language));
+    if(existing?.status==='APPROVED'){
+      const body=existing.components?.find(c=>c.type==='BODY');
+      const header=existing.components?.find(c=>c.type==='HEADER');
+      const buttons=existing.components?.find(c=>c.type==='BUTTONS')?.buttons;
+      const normalized=typeof body?.text==='string'?body.text.replace(/\s+/g,' ').trim():'';
+      const expected=ndaTemplateBody.replace(/\s+/g,' ').trim();
+      const button=buttons?.length===1&&buttons[0].type==='URL'&&buttons[0].text==='Review & Sign NDA'&&buttons[0].url==='https://sourcing.center/c/{{1}}';
+      if(normalized===expected&&button&&header?.format==='IMAGE'&&existing.category==='UTILITY'&&(!existing.parameter_format||existing.parameter_format==='POSITIONAL')){
+        return {state:'ready',name:existing.name,language:existing.language,image:true,sampleUrl:header.example?.header_handle?.[0]};
+      }
+      return {state:'template_not_ready'};
+    }
+  }
+  // Keep the existing approved text-only notification available while the image template is reviewed.
+  return ndaLegacyTemplateSchema(auth,createIfMissing);
+}
+async function ndaImageMedia(schema,auth){
+  const configured=E.WHATSAPP_NDA_IMAGE_URL;
+  if(configured&&/^https:\/\//i.test(configured))return {link:configured};
+  const {bytes,type}=await membershipSampleBytes(schema);
+  const form=new FormData();
+  form.append('messaging_product','whatsapp');form.append('type',type);
+  form.append('file',new Blob([bytes],{type}),'nda-signature'+(type==='image/png'?'.png':'.jpg'));
+  const r=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/media',{method:'POST',headers:auth,body:form,signal:AbortSignal.timeout(12000)});
+  const j=await r.json();
+  if(!r.ok||typeof j.id!=='string'||!j.id)throw Error('NDA header media upload not confirmed');
+  return {id:j.id};
+}
 async function ndaSignatureRequest(x,reply){
   if(!E.WHATSAPP_WABA_ID||!E.WHATSAPP_PHONE_NUMBER_ID||!E.WHATSAPP_ACCESS_TOKEN)return reply(409,{state:'not_configured'});
   if(x.action!=='check'&&x.action!=='send')return reply(422,{state:'rejected'});
@@ -296,7 +331,10 @@ async function ndaSignatureRequest(x,reply){
   try{schema=await ndaTemplateSchema(auth,true);}catch{return reply(409,{state:'template_not_ready'});}
   if(schema.state!=='ready')return reply(409,{state:schema.state});
   if(x.action==='check')return reply(200,{state:'ready'});
+  let media;
+  if(schema.image){try{media=await ndaImageMedia(schema,auth);}catch{return reply(409,{state:'media_not_ready'});}}
   const components=[
+    ...(media?[{type:'header',parameters:[{type:'image',image:media}]}]:[]),
     {type:'body',parameters:[{type:'text',text:x.name.replace(/\s+/g,' ').trim()}]},
     {type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:x.path}]}
   ];
