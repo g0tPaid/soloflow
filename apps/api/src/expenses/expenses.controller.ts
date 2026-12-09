@@ -1,6 +1,5 @@
 import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, Headers } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
-import { scanPurchaseInvoice } from './purchase-invoice-ocr';
 import { ExpensesService } from './expenses.service';
 import { CreateExpenseDto, UpdateExpenseCostsDto, CreateOperatingExpenseDto } from './dto/expense.dto';
 import { TenantMemberGuard } from '../common/tenant-member.guard';
@@ -28,12 +27,6 @@ export class ExpensesController {
   @Post()
   create(@Headers(TENANT_HEADER) orgId: string, @Body() dto: CreateExpenseDto) {
     return this.expensesService.create(orgId, dto);
-  }
-
-  @Post('purchase-ocr')
-  @UseGuards(TenantMemberGuard)
-  scanPurchase(@Body() body: { mimeType?: unknown; content?: unknown }) {
-    return scanPurchaseInvoice(body);
   }
 
   @Get('operating')
