@@ -114,35 +114,43 @@ export function createCustomerNdaPdf(snapshot: CustomerNdaSnapshot, signatureDat
   beginPage();
   text('PARTY DETAILS AND SIGNATURES', 15, true);
   y -= 14;
+  const partyTop = y;
   text('PARTY A - SOURCING CENTER', 11, true);
   text(snapshot.company.legalName, 9.5);
   text('Representative: ' + snapshot.company.representative, 9);
   text(snapshot.company.title, 9);
-  if (snapshot.company.address) paragraph('Address: ' + snapshot.company.address, 8.5);
-  y -= 12;
+  text('Execution location: Xiamen, China', 9);
+  text('Company signature and seal affixed electronically', 8.5);
   commands.push('q 220 0 0 106 48 500 cm /Seal Do Q');
-  text('Company signature and stamp', 8.5, false, 48);
-  y -= 10;
+
+  y = partyTop;
   text('PARTY B - CUSTOMER', 11, true, 320);
   text('Name: ' + snapshot.customer.name, 9.5, false, 320);
   if (snapshot.customer.company) text('Company: ' + snapshot.customer.company, 9, false, 320);
   if (snapshot.customer.phone) text('Phone: ' + snapshot.customer.phone, 9, false, 320);
-  if (signatureData) {
-    commands.push('q 210 0 0 56 320 500 cm /CustomerSig Do Q');
+  if (signatureData && signedAt) {
     text('Customer electronic signature', 8.5, false, 320);
+    commands.push('q 210 0 0 56 320 500 cm /CustomerSig Do Q');
   } else {
-    text('Customer signature: pending', 9, false, 320);
+    text('Ready for customer digital signature', 8.5, false, 320);
   }
-  y = 360;
-  text('Signing record', 11, true);
+  y = 440;
+  text('Electronic signing record', 12, true);
   text('NDA reference: ' + snapshot.number, 9);
-  text('Signed at: ' + (signedAt ? signedAt.toISOString() : 'Not signed'), 9);
-  paragraph('Consent: ' + (consentText || 'Not yet provided'), 8.2);
-  text('Verification method: customer-specific private dashboard signing link', 8.2);
-  if (audit?.ip) paragraph('Network address recorded: ' + audit.ip, 8.2);
-  if (audit?.userAgent) paragraph('Browser recorded: ' + audit.userAgent, 8.2);
-  text('Audit record: the original consent and signing metadata are retained with this signed document.', 8.2);
-  if (!signedAt) text('DRAFT - This copy is not an executed agreement.', 9, true, 48, '0.70 0.12 0.16');
+  text('Company execution location: Xiamen, China', 9);
+  if (signedAt && signatureData) {
+    text('Status: Digitally signed by customer', 10, true, 48, '0.13 0.38 0.25');
+    text('Customer signed at: ' + signedAt.toISOString(), 9);
+    if (consentText) paragraph('Recorded consent: ' + consentText, 8.2);
+    text('Verification: customer-specific private dashboard signing link', 8.2);
+    if (audit?.ip) paragraph('Network address recorded: ' + audit.ip, 8.2);
+    if (audit?.userAgent) paragraph('Browser recorded: ' + audit.userAgent, 8.2);
+    paragraph('The original consent and signing metadata are retained with the completed agreement.', 8.2);
+  } else {
+    text('Status: Ready for review and digital signature', 10, true, 48, '0.13 0.38 0.25');
+    paragraph('The customer may review and sign securely using their private dashboard link. The signing date and consent will be recorded when the customer signs.', 8.2);
+    text('DRAFT - This copy is not an executed agreement.', 9, true, 48, '0.55 0.12 0.21');
+  }
   if (commands.length) {
     commands.push('0.82 0.84 0.88 RG 48 42 m 547 42 l S');
     commands.push('0.38 0.41 0.47 rg BT /F1 8 Tf 1 0 0 1 48 27 Tm (Sourcing Center - Confidential) Tj ET');
