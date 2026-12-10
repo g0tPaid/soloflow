@@ -239,6 +239,7 @@ model Organization {
   customerMeetings CustomerMeeting[]
   customerNdas CustomerNda[]
   portalQuoteRequests PortalQuoteRequest[]
+  customerUpdates CustomerUpdate[]
 
   @@map("organizations")
 }
@@ -379,6 +380,7 @@ model Customer {
   sourcingProjects SourcingProject[]
   ndas CustomerNda[]
   portalQuoteRequests PortalQuoteRequest[]
+  customerUpdates CustomerUpdate[]
   wallet CustomerWallet?
 
   @@index([organizationId])
@@ -1086,4 +1088,31 @@ model PortalQuoteRequest {
   @@index([organizationId, createdAt])
   @@index([customerId, createdAt])
   @@map("portal_quote_requests")
+}
+
+model CustomerUpdate {
+  id             String   @id @default(cuid())
+  organizationId String
+  customerId     String
+  title          String   @default("")
+  message        String
+  pinned         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  attachments    CustomerUpdateAttachment[]
+  @@index([organizationId, customerId, pinned, createdAt])
+  @@map("customer_updates")
+}
+
+model CustomerUpdateAttachment {
+  id        String @id @default(cuid())
+  updateId  String
+  name      String
+  mime      String
+  data      String
+  update    CustomerUpdate @relation(fields: [updateId], references: [id], onDelete: Cascade)
+  @@index([updateId])
+  @@map("customer_update_attachments")
 }
