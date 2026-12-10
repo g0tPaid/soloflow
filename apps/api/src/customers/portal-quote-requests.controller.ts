@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Header, Headers, HttpCode, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { TENANT_HEADER } from '@flowbooks/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -33,7 +33,6 @@ export function validatePortalQuoteRequest(body: Record<string,unknown>) {
 }
 
 @Controller('dropship-portal/quote-requests')
-@Header('Cache-Control','private, no-store')
 export class PublicPortalQuoteRequestsController {
   constructor(private readonly prisma:PrismaService,private readonly portals:DropshipPortalService){}
   @Post()
@@ -68,7 +67,6 @@ export class PublicPortalQuoteRequestsController {
 
 @Controller('quote-requests')
 @UseGuards(JwtAuthGuard,TenantMemberGuard,ProjectAdminGuard)
-@Header('Cache-Control','private, no-store')
 export class AdminPortalQuoteRequestsController {
   constructor(private readonly prisma:PrismaService){}
   @Get()
