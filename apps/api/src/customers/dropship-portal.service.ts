@@ -354,7 +354,7 @@ export class DropshipPortalService {
   async packagePhoto(token: unknown, photoId: unknown) {
     if (typeof photoId !== 'string' || !/^[a-z0-9]{20,40}$/.test(photoId)) throw new NotFoundException();
     const tokenHash = await this.resolveTokenHash(token);
-    const photo=await this.prisma.invoicePackagePhoto.findFirst({where:{id:photoId,invoice:{vendorId:null,status:'PAID',fulfillmentStatus:{in:['SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED']},customer:{isActive:true,dropshipPortal:{tokenHash}}}},select:{dataUrl:true}});
+    const photo=await this.prisma.invoicePackagePhoto.findFirst({where:{id:photoId,invoice:{vendorId:null,status:{notIn:['DRAFT','CANCELLED','VOID']},customer:{isActive:true,dropshipPortal:{tokenHash}}}},select:{dataUrl:true}});
     if(!photo)throw new NotFoundException();
     return photo;
   }
@@ -482,7 +482,7 @@ export class DropshipPortalService {
       hasMore: !complete && invoices.length > pageSize,
       shipments: (complete ? invoices : invoices.slice(0, pageSize)).map(({ fulfillmentEvents, shipmentContact, items, ...invoice }) => ({
         ...invoice,
-        packagePhoto: invoice.status==='PAID' && ['SHIPPED_INTERNATIONAL','CUSTOMER_RECEIVED','ORDER_COMPLETED'].some(stage=>stage===invoice.fulfillmentStatus)?invoice.packagePhoto:null,
+        packagePhoto: !['DRAFT','CANCELLED','VOID'].includes(invoice.status)?invoice.packagePhoto:null,
         endRecipientName: invoice.endRecipientName || (!customer.isDropshipper ? customer.name : null),
         awaiting: !shippedStages.some((stage) => stage === invoice.fulfillmentStatus) &&
           !(invoice.fulfillmentStatus === 'SHIPPED_TO_CHINA_CENTER' &&
