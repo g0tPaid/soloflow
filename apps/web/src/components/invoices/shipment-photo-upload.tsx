@@ -2,7 +2,7 @@
 
 import {useEffect,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {ImagePlus,LoaderCircle} from 'lucide-react';
+import {ImagePlus,LoaderCircle,Trash2} from 'lucide-react';
 import {apiFetch} from '@/lib/api';
 import {compressImageFile} from '@/lib/compress-image';
 import {Button} from '@/components/ui/button';
@@ -21,6 +21,7 @@ export function ShipmentPhotoUpload({invoiceId,organizationId,token,idPrefix,dis
   const [busy,setBusy]=useState(false);
   const [feedback,setFeedback]=useState('');
   const [failed,setFailed]=useState(false);
+  const [confirmRemove,setConfirmRemove]=useState(false);
   useEffect(()=>{
     setPreview('');
     if(!file)return;
@@ -44,14 +45,28 @@ export function ShipmentPhotoUpload({invoiceId,organizationId,token,idPrefix,dis
     }catch(e){setFailed(true);setFeedback(e instanceof Error?e.message:'Could not upload shipment photo.')}
     finally{setBusy(false)}
   }
+  async function remove(){
+    if(busy||disabled||!query.data?.photo)return;
+    setBusy(true);setFeedback('Removing shipment photo…');setFailed(false);
+    try{
+      const result=await apiFetch<ShipmentPhoto&{removed:boolean}>(endpoint,{...auth,method:'DELETE'});
+      if(!result.removed||result.photo!==null)throw Error('The server did not confirm removal.');
+      client.setQueryData(key,{photo:null,weight:result.weight});
+      setConfirmRemove(false);setFeedback('Shipment photo removed from the customer portal.');
+      await client.invalidateQueries({queryKey:['invoices',organizationId]});
+    }catch(e){setFailed(true);setFeedback(e instanceof Error?e.message:'Could not remove shipment photo.')}
+    finally{setBusy(false)}
+  }
   return <section className="space-y-2 rounded-lg border p-2.5" aria-label="Shipment photo">
     <div className="flex items-center justify-between gap-2"><Label htmlFor={idPrefix+'-shipment-photo'} className="flex items-center gap-1.5"><ImagePlus className="h-4 w-4"/>Shipment photo</Label>{query.data?.photo&&<span className="text-xs text-emerald-600 dark:text-emerald-400">Saved</span>}</div>
     {query.isLoading&&<p className="text-xs text-muted-foreground">Loading saved photo…</p>}
     {query.isError&&<p className="text-xs text-destructive">Could not load saved photo. <button type="button" className="underline" onClick={()=>void query.refetch()}>Retry</button></p>}
-    {query.data?.photo&&<div className="space-y-1"><img src={query.data.photo} alt="Saved shipment photo" className="max-h-40 max-w-full rounded border object-contain"/><p className="text-[10px] text-muted-foreground">Current customer-visible photo</p></div>}
+    {query.data?.photo&&<div className="space-y-1"><img src={query.data.photo} alt="Saved shipment photo" className="max-h-40 max-w-full rounded border object-contain"/><p className="text-[10px] text-muted-foreground">Current customer-visible photo</p>
+      {!confirmRemove?<Button type="button" size="sm" variant="outline" className="gap-1.5 border-destructive/40 text-destructive" disabled={busy||disabled} onClick={()=>setConfirmRemove(true)}><Trash2 className="h-3.5 w-3.5"/>Remove photo</Button>:<div className="space-y-2 rounded-md border border-destructive/40 p-2"><p className="text-xs">Remove this photo from the customer’s private link? Tracking and weight will remain unchanged.</p><div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="destructive" disabled={busy||disabled} onClick={()=>void remove()}>{busy?<><LoaderCircle className="mr-1 h-3 w-3 animate-spin"/>Removing…</>:'Confirm removal'}</Button><Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>setConfirmRemove(false)}>Cancel</Button></div></div>}
+      </div>}
     {file&&preview&&<div className="space-y-1"><img src={preview} alt="New shipment photo preview" className="max-h-40 max-w-full rounded border object-contain"/><p className="text-[10px] text-muted-foreground">New photo — not saved yet</p></div>}
     <Input id={idPrefix+'-shipment-photo'} type="file" accept="image/*" disabled={busy||disabled} onChange={e=>{setFile(e.target.files?.[0]??null);e.target.value='';setFeedback('');setFailed(false)}}/>
-    <div className="flex flex-wrap gap-2"><Button type="button" size="sm" disabled={!file||busy||disabled} onClick={()=>void save()}>{busy?<><LoaderCircle className="mr-1 h-3 w-3 animate-spin"/>Saving…</>:'Save shipment photo'}</Button>{file&&<Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>{setFile(null);setFeedback('')}}>Discard</Button>}</div>
+    <div className="flex flex-wrap gap-2"><Button type="button" size="sm" disabled={!file||busy||disabled||confirmRemove} onClick={()=>void save()}>{busy?<><LoaderCircle className="mr-1 h-3 w-3 animate-spin"/>Saving…</>:'Save shipment photo'}</Button>{file&&<Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>{setFile(null);setFeedback('')}}>Discard</Button>}</div>
     {feedback&&<p role={failed?'alert':'status'} className={'text-xs '+(failed?'text-destructive':'text-muted-foreground')}>{feedback}</p>}
     <p className="text-[10px] text-muted-foreground">Saving a photo does not change the shipment stage or tracking number.</p>
   </section>
