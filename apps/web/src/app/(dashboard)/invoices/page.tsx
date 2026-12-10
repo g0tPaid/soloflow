@@ -562,7 +562,7 @@ export default function InvoicesPage() {
                     warehousePhone={invoice.customer?.phone}
                     onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval, warehouseConsentPhone, skipWarehouseNotification, packageDetails) => {
                       const data = { fulfillmentStatus, ...packageDetails, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}), ...(warehouseConsentPhone ? { warehouseConsentPhone } : {}), ...(skipWarehouseNotification ? { skipWarehouseNotification } : {}) };
-                      if (fulfillmentStatus === 'QC_COMPLETED' || packageDetails) return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
+                      if (fulfillmentStatus === 'QC_COMPLETED' || qcPhotos || packageDetails) return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
                       fulfillmentMutation.mutate({ id: invoice.id, data });
                     }}
                     onTrackingSave={(tracking) =>
@@ -806,7 +806,7 @@ export default function InvoicesPage() {
                     warehousePhone={invoice.customer?.phone}
                     onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval, warehouseConsentPhone, skipWarehouseNotification, packageDetails) => {
                       const data = { fulfillmentStatus, ...packageDetails, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}), ...(warehouseConsentPhone ? { warehouseConsentPhone } : {}), ...(skipWarehouseNotification ? { skipWarehouseNotification } : {}) };
-                      if (fulfillmentStatus === 'QC_COMPLETED' || packageDetails) return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
+                      if (fulfillmentStatus === 'QC_COMPLETED' || qcPhotos || packageDetails) return fulfillmentMutation.mutateAsync({ id: invoice.id, data });
                       fulfillmentMutation.mutate({ id: invoice.id, data });
                     }}
                     onTrackingSave={(tracking) =>
