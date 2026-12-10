@@ -430,7 +430,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                 warehousePhone={invoice.customer?.phone}
                 onStatusChange={(fulfillmentStatus, qcPhotos, requireQcApproval, warehouseConsentPhone, skipWarehouseNotification, packageDetails) => {
                   const data = { fulfillmentStatus, ...packageDetails, ...(qcPhotos ? { qcPhotos } : {}), ...(requireQcApproval !== undefined ? { requireQcApproval } : {}), ...(warehouseConsentPhone ? { warehouseConsentPhone } : {}), ...(skipWarehouseNotification ? { skipWarehouseNotification } : {}) };
-                  if (fulfillmentStatus === 'QC_COMPLETED' || packageDetails) return fulfillmentMutation.mutateAsync(data);
+                  if (fulfillmentStatus === 'QC_COMPLETED' || qcPhotos || packageDetails) return fulfillmentMutation.mutateAsync(data);
                   fulfillmentMutation.mutate(data);
                 }}
                 qcNotification={invoice.qcApprovalState==='PENDING'?<WarehouseNotificationButton kind="qc" invoiceId={invoice.id} organizationId={organizationId} disabled={fulfillmentMutation.isPending} />:undefined}
