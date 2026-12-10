@@ -170,6 +170,12 @@ export class InvoicesController {
     return this.invoicesService.getShipmentPhoto(orgId,id);
   }
 
+  @Delete(':id/shipment-photo')
+  @Header('Cache-Control', 'private, no-store')
+  removeShipmentPhoto(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string) {
+    return this.invoicesService.removeShipmentPhoto(orgId,id);
+  }
+
   @Post(':id/shipment-photo')
   @Header('Cache-Control', 'private, no-store')
   saveShipmentPhoto(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Body() body: unknown) {
