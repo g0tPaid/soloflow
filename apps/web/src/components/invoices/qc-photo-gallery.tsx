@@ -12,7 +12,7 @@ import {Label} from '@/components/ui/label';
 type GalleryData={photos:{id:string;dataUrl:string}[];qcPhotoCount:number};
 function NewPreview({file}:{file:File}){
   const [url,setUrl]=useState('');
-  useEffect(()=>{const src=URL.createObjectURL(file);setUrl(src);return()=>URL.revokeObjectURL(src)},[file]);
+  useEffect(()=>{const reader=new FileReader();reader.onload=()=>{if(typeof reader.result==='string')setUrl(reader.result)};reader.readAsDataURL(file);return()=>{reader.onload=null;if(reader.readyState===FileReader.LOADING)reader.abort()}},[file]);
   return url?<img src={url} alt={file.name} className="aspect-square w-full rounded object-cover"/>:null;
 }
 
