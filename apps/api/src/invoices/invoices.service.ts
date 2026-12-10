@@ -702,6 +702,18 @@ export class InvoicesService {
     return { count, added: fresh.length };
   }
 
+  async removeShipmentPhoto(organizationId: string, id: string) {
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRawUnsafe('SELECT id FROM invoices WHERE id = $1 AND "organizationId" = $2 FOR UPDATE', id, organizationId);
+      const invoice = await tx.invoice.findFirst({where:{id,organizationId,vendorId:null,customerId:{not:null}},select:{id:true,status:true,shipmentWeightKg:true}});
+      if (!invoice) throw new NotFoundException('Invoice not found');
+      if (invoice.status===InvoiceStatus.CANCELLED || invoice.status===InvoiceStatus.VOID || invoice.status===InvoiceStatus.DRAFT) throw new BadRequestException('Choose an active customer invoice.');
+      await tx.invoicePackagePhoto.deleteMany({where:{invoiceId:id,invoice:{organizationId,vendorId:null,customerId:{not:null}}}});
+      await tx.invoice.update({where:{id},data:{updatedAt:new Date()}});
+      return {removed:true,photo:null,weight:invoice.shipmentWeightKg};
+    });
+  }
+
   async getShipmentPhoto(organizationId: string, id: string) {
     const invoice = await this.prisma.invoice.findFirst({where:{id,organizationId,vendorId:null,customerId:{not:null}},select:{packagePhoto:{select:{dataUrl:true}},shipmentWeightKg:true}});
     if (!invoice) throw new NotFoundException('Invoice not found');
