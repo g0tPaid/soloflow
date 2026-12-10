@@ -48,6 +48,7 @@ type Props = {
   error?: string;
   layout?: 'full' | 'compact';
   collapseByDefault?: boolean;
+  qcPhotoCount?: number;
   qcApprovalState?: 'PENDING' | 'APPROVED' | 'ISSUE' | null;
   qcApprovalReason?: string | null;
   qcApprovalDecidedAt?: string | null;
@@ -114,7 +115,7 @@ export function FulfillmentHistoryList({
   );
 }
 
-export function FulfillmentStatusBadge({ status, invoiceStatus, shippingMethod }: { status?: FulfillmentStatus | null; invoiceStatus?:string|null; shippingMethod?:string|null }) {
+export function FulfillmentStatusBadge({ status, invoiceStatus, shippingMethod, qcPhotoCount }: { status?: FulfillmentStatus | null; invoiceStatus?:string|null; shippingMethod?:string|null; qcPhotoCount?:number }) {
   const started = Boolean(status);
   return (
     <span
@@ -126,6 +127,7 @@ export function FulfillmentStatusBadge({ status, invoiceStatus, shippingMethod }
       )}
     >
       {shipmentProgressLabel(status,invoiceStatus,shippingMethod)}
+      {typeof qcPhotoCount==='number' && <span className="ml-1 tabular-nums" title="Saved QC photos">· {qcPhotoCount} QC photos</span>}
     </span>
   );
 }
@@ -150,7 +152,7 @@ export function FulfillmentControls({
   whatsappRecipient,
   warehousePhone,
   qcNotification,
-  qcApprovalState, qcApprovalReason, qcApprovalDecidedAt,
+  qcPhotoCount, qcApprovalState, qcApprovalReason, qcApprovalDecidedAt,
 }: Props) {
   const { data: session } = useSession();
   const [notification, setNotification] = useState<{ stage: string; state: string; href?: string; error?: string; phone: string } | null>(null);
@@ -172,6 +174,8 @@ export function FulfillmentControls({
   }
   const [expanded, setExpanded] = useState(!collapseByDefault);
   const [qcOpen, setQcOpen] = useState(false);
+  const savedQcCount=typeof qcPhotoCount==='number' ? qcPhotoCount : undefined;
+  const remainingQcSlots=Math.max(0,100-(savedQcCount??0));
   const [qcUploadOnly, setQcUploadOnly] = useState(false);
   const [packageOpen,setPackageOpen]=useState(false);
   const [packageFile,setPackageFile]=useState<File|null>(null);
@@ -297,7 +301,7 @@ export function FulfillmentControls({
         {lastUpdate && (!collapseByDefault||detailsVisible) ? <p className="mt-1 text-xs text-muted-foreground">Last shipment update: {formatFulfillmentHistoryTimestamp(lastUpdate.createdAt, timeZone)}</p> : null}
       </div>
 
-      <Button type="button" variant="outline" size="sm" disabled={disabled||saving||qcBusy} onClick={openQcUpload}>Upload QC photos</Button>
+      <Button type="button" variant="outline" size="sm" disabled={disabled||saving||qcBusy} onClick={openQcUpload}>Upload QC photos <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-[10px] tabular-nums">{savedQcCount===undefined?'—':savedQcCount+'/100'}</span></Button>
       {!qcApprovalState && status==='QC_COMPLETED' && invoiceStatus==='PAID' && <Button type="button" variant="outline" size="sm" disabled={disabled||saving} onClick={()=>{completeStage('QC_COMPLETED');setRequireApproval(true)}}>Request customer QC approval</Button>}
       {qcApprovalState && <div className="rounded-xl border p-3 space-y-1 text-xs"><strong>{qcApprovalState==='APPROVED'?'Customer QC approved':qcApprovalState==='ISSUE'?'QC issue reported — shipment on hold':'Awaiting customer QC approval — shipment on hold'}</strong>{qcApprovalReason&&<p className="whitespace-pre-wrap break-words">{qcApprovalReason}</p>}{qcApprovalDecidedAt&&<p className="text-muted-foreground">{formatFulfillmentHistoryTimestamp(qcApprovalDecidedAt,timeZone)}</p>}{status==='QC_COMPLETED'&&<Button type="button" size="sm" variant="outline" disabled={disabled||saving} onClick={()=>completeStage('QC_COMPLETED')}>Request new approval</Button>}</div>}
       {qcNotification}
@@ -314,10 +318,11 @@ export function FulfillmentControls({
         <div><p className="text-sm font-semibold">{qcUploadOnly?"Upload QC photos":"QC completed"}</p><p className="text-xs text-muted-foreground">Add photos at any stage. Previously uploaded photos are retained, up to 100 per invoice. New photos appear in the customer’s private link.</p></div>
         {!qcUploadOnly&&crossingArrival&&validPhone&&invoiceStatus==='PAID'&&<div className="space-y-2 rounded-lg border p-2 text-xs"><p>Warehouse arrival sends an automatic WhatsApp update for customers with recorded consent.</p><label className="flex gap-2"><input type="checkbox" checked={arrivalConsent} disabled={arrivalSkip} onChange={e=>setArrivalConsent(e.target.checked)}/> I verified {verifiedPhone} belongs to the customer and they agree to WhatsApp order updates.</label><label className="flex gap-2"><input type="checkbox" checked={arrivalSkip} onChange={e=>{setArrivalSkip(e.target.checked);setArrivalConsent(false)}}/> Complete without sending WhatsApp</label></div>}
         {!qcUploadOnly&&<label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={requireApproval} disabled={Boolean(qcApprovalState)||invoiceStatus!=='PAID'||qcBusy||saving} onChange={e=>setRequireApproval(e.target.checked)}/> Require customer approval before shipment</label>}
-        <Label htmlFor={idPrefix+'-qc-photos'}>New QC photos ({qcFiles.length}/100)</Label>
+        <p className="text-xs font-medium tabular-nums">{savedQcCount===undefined?'Saved photo count unavailable':savedQcCount+' of 100 photos already uploaded'}</p>
+        <Label htmlFor={idPrefix+'-qc-photos'}>New QC photos ({qcFiles.length}/{remainingQcSlots})</Label>
         <Input id={idPrefix+'-qc-photos'} type="file" accept="image/*" multiple disabled={qcBusy||saving} onChange={event=>{
           const chosen=Array.from(event.target.files??[]); event.target.value='';
-          if(qcFiles.length+chosen.length>100){setQcError('Choose no more than 100 photos.');return;}
+          if(qcFiles.length+chosen.length>remainingQcSlots){setQcError('Only '+remainingQcSlots+' photo slots remain on this invoice.');return;}
           setQcError('');setQcFiles(previous=>[...previous,...chosen]);
         }}/>
         {qcFiles.length>0&&<ul className="max-h-32 space-y-1 overflow-y-auto text-xs">{qcFiles.map((file,index)=><li key={index} className="flex items-center justify-between gap-2"><span className="truncate">{file.name}</span><Button type="button" variant="ghost" size="sm" disabled={qcBusy||saving} onClick={()=>setQcFiles(previous=>previous.filter((_,i)=>i!==index))}>Remove</Button></li>)}</ul>}

@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { FulfillmentControls } from '@/components/invoices/fulfillment-controls';
 import type { FulfillmentStatus } from '@flowbooks/shared';
 
-function renderControls(status: FulfillmentStatus | null, layout: 'full' | 'compact' = 'full') {
+function renderControls(status: FulfillmentStatus | null, layout: 'full' | 'compact' = 'full', qcPhotoCount=0) {
   const onStatusChange = vi.fn();
   const onTrackingSave = vi.fn();
   render(
@@ -11,6 +11,7 @@ function renderControls(status: FulfillmentStatus | null, layout: 'full' | 'comp
       idPrefix="inv1"
       status={status}
       invoiceStatus="PAID"
+      qcPhotoCount={qcPhotoCount}
       localTrackingNumber={status === 'CUSTOMER_RECEIVED' ? 'SF1' : null}
       internationalTrackingNumber={status === 'CUSTOMER_RECEIVED' ? 'INT9' : null}
       layout={layout}
@@ -22,9 +23,16 @@ function renderControls(status: FulfillmentStatus | null, layout: 'full' | 'comp
 }
 
 describe('FulfillmentControls', () => {
+  it('shows the persisted photo count and remaining capacity',()=>{
+    renderControls('QC_COMPLETED','full',35);
+    fireEvent.click(screen.getByRole('button',{name:/Upload QC photos.*35\/100/}));
+    expect(screen.getByText('35 of 100 photos already uploaded')).toBeInTheDocument();
+    expect(screen.getByText('New QC photos (0/65)')).toBeInTheDocument();
+  });
+
   it.each([null, 'LOCAL_ORDERING_COMPLETED', 'QC_COMPLETED', 'CUSTOMER_RECEIVED'] as const)('allows independent photo uploads at stage %s', (status) => {
     const { onStatusChange } = renderControls(status);
-    fireEvent.click(screen.getByRole('button', { name: 'Upload QC photos' }));
+    fireEvent.click(screen.getByRole('button', { name: /Upload QC photos/ }));
     expect(screen.getByRole('dialog', { name: 'Upload QC photos' })).toBeInTheDocument();
     expect(screen.getByText(/New QC photos \(0\/100\)/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Complete without photos' })).not.toBeInTheDocument();

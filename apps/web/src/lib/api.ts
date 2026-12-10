@@ -376,6 +376,8 @@ export interface InvoiceFulfillmentEvent {
 }
 
 export interface Invoice {
+  qcPhotoCount?: number;
+  _count?: { qcPhotos?: number };
   qcApprovalState?: 'PENDING' | 'APPROVED' | 'ISSUE' | null;
   qcApprovalReason?: string | null;
   qcApprovalDecidedAt?: string | null;

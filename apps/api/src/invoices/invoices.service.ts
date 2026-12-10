@@ -38,6 +38,7 @@ const invoiceDetailInclude = {
   customer: true,
   payments: { orderBy: { paidAt: 'asc' as const } },
   fulfillmentEvents: fulfillmentEventsInclude,
+  _count: { select: { qcPhotos: true } },
 };
 
 /** List columns only. clientRequestId is omitted so a missing production column cannot 500 the page. */
@@ -95,6 +96,7 @@ function invoiceReadInclude(ordered: boolean): Prisma.InvoiceInclude {
       items: true,
       payments: true,
       fulfillmentEvents: true,
+      _count: { select: { qcPhotos: true } },
     };
   }
   return {
@@ -102,6 +104,7 @@ function invoiceReadInclude(ordered: boolean): Prisma.InvoiceInclude {
     items: { orderBy: { sortOrder: 'asc' } },
     payments: { orderBy: { paidAt: 'asc' } },
     fulfillmentEvents: fulfillmentEventsInclude,
+    _count: { select: { qcPhotos: true } },
   };
 }
 
@@ -391,7 +394,7 @@ export class InvoicesService {
           ...(withEvents ? invoiceListSelectWithEvents : invoiceListSelect),
           // The customer detail screen needs shipment and line-item information.
           // The general invoice list gets only a bounded product preview.
-          _count: { select: { items: true } },
+          _count: { select: { items: true, qcPhotos: true } },
           ...(typeof where.customerId === 'string' ? {
             partnerOrderNumber: true,
             endRecipientName: true,
@@ -430,11 +433,12 @@ export class InvoicesService {
       () => query(false),
     ).then(rows => rows.map(row => {
       const { items, _count, ...invoice } = row;
-      if (typeof where.customerId === 'string') return { ...invoice, items };
+      if (typeof where.customerId === 'string') return { ...invoice, items, qcPhotoCount: _count.qcPhotos };
       return {
         ...invoice,
         productPreview: items ?? [],
         productCount: _count?.items ?? items?.length ?? 0,
+        qcPhotoCount: _count.qcPhotos,
       };
     }));
   }
