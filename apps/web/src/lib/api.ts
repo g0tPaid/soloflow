@@ -1216,8 +1216,17 @@ export const api = {
         organizationId,
       });
     },
-    update: (token: string, organizationId: string, id: string, data: UpdateInvoiceInput) =>
-      apiFetch<Invoice>(`/invoices/${id}`, {
+    update: async (token: string, organizationId: string, id: string, data: UpdateInvoiceInput) => {
+      if (data.qcPhotos?.length && Object.entries(data).every(([key,value]) => key === 'qcPhotos' || value === undefined)) {
+        const saved = await apiFetch<Invoice & {qcUploadSaved?: boolean; qcPhotosAdded?: number}>(`/invoices/${encodeURIComponent(id)}/qc-photos`, {
+          method: 'POST', body: JSON.stringify({photos:data.qcPhotos}), token, organizationId,
+        });
+        if (saved.qcUploadSaved !== true || typeof saved.qcPhotoCount !== 'number' || saved.qcPhotoCount < new Set(data.qcPhotos).size) {
+          throw new Error('The server did not confirm the QC photo upload. Your selected files have been kept; please retry.');
+        }
+        return saved;
+      }
+      return apiFetch<Invoice>(`/invoices/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({
           ...data,
@@ -1225,7 +1234,8 @@ export const api = {
         }),
         token,
         organizationId,
-      }),
+      });
+    },
     delete: (token: string, organizationId: string, id: string) =>
       apiFetch<{ deleted: boolean }>(`/invoices/${encodeURIComponent(id)}`, {
         method: 'DELETE',

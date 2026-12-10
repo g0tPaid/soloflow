@@ -164,6 +164,12 @@ export class InvoicesController {
     return this.invoicesService.recordPayment(orgId, id, dto, req.user.sub);
   }
 
+  @Post(':id/qc-photos')
+  @Header('Cache-Control', 'private, no-store')
+  uploadQcPhotos(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Body('photos') photos: unknown) {
+    return this.invoicesService.uploadQcPhotos(orgId, id, photos);
+  }
+
   @Patch(':id')
   update(
     @Headers(TENANT_HEADER) orgId: string,
