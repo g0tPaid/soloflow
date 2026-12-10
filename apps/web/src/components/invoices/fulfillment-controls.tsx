@@ -22,6 +22,7 @@ import { compressImageFile } from '@/lib/compress-image';
 import { useSession } from 'next-auth/react';
 import { apiFetch } from '@/lib/api';
 import { SavedQcPhotoGallery } from './qc-photo-gallery';
+import { ShipmentPhotoUpload } from './shipment-photo-upload';
 
 type TrackingSave = {
   localTrackingNumber?: string | null;
@@ -428,6 +429,8 @@ export function FulfillmentControls({
           {saving ? 'Saving…' : 'Save tracking'}
         </Button>
       )}
+
+      {qcInvoiceAccess && session?.accessToken && <ShipmentPhotoUpload {...qcInvoiceAccess} token={session.accessToken} idPrefix={idPrefix} disabled={disabled||saving||['DRAFT','CANCELLED','VOID'].includes(invoiceStatus??'')}/>}
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 
