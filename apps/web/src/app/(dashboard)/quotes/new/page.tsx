@@ -10,6 +10,7 @@ import { useOrganizationId } from '@/hooks/use-organization';
 import { loadCustomers, loadProducts } from '@/lib/offline/catalog';
 import { offlineQueryOptions } from '@/lib/offline/network';
 import { QuoteForm } from '@/components/quotes/quote-form';
+import type { PortalQuoteRequest } from '@/components/quotes/incoming-quote-requests';
 import { Card, CardContent } from '@/components/ui/card';
 import type { CreateQuoteInput } from '@flowbooks/shared';
 
@@ -24,6 +25,7 @@ type ProjectQuoteSource = {
 function NewQuotePageContent() {
   const searchParams = useSearchParams();
   const projectId = searchParams.get('projectId');
+  const rfqId = projectId ? null : searchParams.get('rfqId');
   const { data: session } = useSession();
   const { organizationId, businessCurrency, isReady } = useOrganizationId();
 
@@ -62,11 +64,17 @@ function NewQuotePageContent() {
     enabled: !!projectId && !!session?.accessToken && !!organizationId,
   });
 
+  const rfqQuery=useQuery({queryKey:['incoming-rfq-prefill',organizationId,rfqId],queryFn:()=>apiFetch<PortalQuoteRequest>('/quote-requests/'+encodeURIComponent(rfqId!),{token:session!.accessToken!,organizationId:organizationId!}),enabled:!!rfqId&&!!session?.accessToken&&!!organizationId});
+  const rfq=rfqQuery.data;
   const customers = customersData?.data ?? [];
   const products = productsData?.data ?? [];
   const project = projectQuery.data;
-  const isLoading = customersLoading || productsLoading || Boolean(projectId && projectQuery.isLoading);
+  const isLoading = customersLoading || productsLoading || Boolean(projectId && projectQuery.isLoading) || Boolean(rfqId&&rfqQuery.isLoading);
   const initialValues = useMemo<Partial<CreateQuoteInput> | undefined>(() => {
+    if(rfq){
+      const notes=['Customer quote request',rfq.quantity===null?'Quantity to be confirmed':'',...rfq.links].filter(Boolean).join('\n');
+      return {customerId:rfq.customerId,currency:rfq.customer.currency,notes,items:[{name:rfq.description.split('\n')[0].slice(0,120)||'Requested product',description:rfq.description||'Product details supplied in quote request',quantity:rfq.quantity??1,unitPrice:0,taxRate:0,imageUrl:rfq.photos?.[0]}]};
+    }
     if (!project) return undefined;
     return {
       customerId: project.customer.id,
@@ -81,18 +89,19 @@ function NewQuotePageContent() {
         imageUrl: product.productImageUrl || product.designUrl || undefined,
       })) : [{ name: '', description: '', quantity: 1, unitPrice: 0, taxRate: 0 }],
     };
-  }, [project]);
+  }, [project,rfq]);
 
   async function handleCreate(data: CreateQuoteInput) {
     return api.quotes.create(session!.accessToken!, organizationId!, data, {
-      ...(projectId ? { portalVisible: false } : {}),
+      ...(projectId || rfqId ? { portalVisible: false } : {}),
+      ...(rfqId ? { rfqId } : {}),
     });
   }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{projectId ? 'Issue sample quote' : 'New quote'}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{projectId ? 'Issue sample quote' : rfqId ? 'Prepare customer quote' : 'New quote'}</h1>
         <p className="text-muted-foreground">{project ? 'Prepared from project ' + project.name + '. Review the customer, products and prices before issuing.' : 'Fill in the details below'}</p>
       </div>
 
@@ -119,6 +128,10 @@ function NewQuotePageContent() {
           {projectQuery.error instanceof Error ? projectQuery.error.message : 'Could not load project details.'}
         </p>
       )}
+      {rfqId&&rfqQuery.isError&&<p role="alert" className="text-sm text-destructive">Could not load the quote request.</p>}
+      {rfq?.quoteId&&<p className="text-sm">A quote is already linked. <Link className="underline" href={'/quotes/'+encodeURIComponent(rfq.quoteId)}>Open quote</Link></p>}
+      {rfq&&rfq.status==='CLOSED'&&<p className="text-sm">This request is closed. Reopen it before preparing a quote.</p>}
+      {rfq&&!rfq.quoteId&&rfq.status!=='CLOSED'&&<p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Review the requested products and enter prices before sharing this quote. The draft remains hidden from the customer.</p>}
       {project && project.products.some(item => item.sellingPrice === null) && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           Some project products have no selling price yet. Enter the correct sample price for each line before creating the quote.
@@ -146,16 +159,16 @@ function NewQuotePageContent() {
         </Card>
       )}
 
-      {!isLoading && organizationId && (!projectId || project) && (
+      {!isLoading && organizationId && (!projectId || project) && (!rfqId || (rfq && !rfq.quoteId && rfq.status!=='CLOSED')) && (
         <QuoteForm
           mode="create"
           customers={customers}
           products={products}
-          defaultCurrency={project?.currency ?? businessCurrency}
+          defaultCurrency={project?.currency ?? rfq?.customer.currency ?? businessCurrency}
           suggestedNumber={nextNumberData?.number}
           initialValues={initialValues}
           redirectAfterCreate={projectId ? id => `/quotes/${id}?new=1&projectId=${encodeURIComponent(projectId)}` : undefined}
-          draftDocumentId={projectId ? 'project-quote-'+projectId : undefined}
+          draftDocumentId={projectId ? 'project-quote-'+projectId : rfqId ? 'rfq-quote-'+rfqId : undefined}
           draftIdentity={
             session?.user?.id && organizationId
               ? { userId: session.user.id, organizationId }
