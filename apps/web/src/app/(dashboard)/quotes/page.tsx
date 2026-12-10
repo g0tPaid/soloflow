@@ -14,6 +14,8 @@ import { fetchServerPdfFile } from '@/lib/fetch-server-pdf';
 import { downloadPdfToDevice } from '@/lib/save-pdf-to-device';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { IncomingQuoteRequests } from '@/components/quotes/incoming-quote-requests';
+import { canManageProjects } from '@/lib/project-access';
 import { QuoteStatusBadge } from '@/components/quotes/quote-status-badge';
 import { UnsavedDraftBanner } from '@/components/invoices/unsaved-draft-banner';
 import { ShareQuoteWhatsAppButton } from '@/components/quotes/share-quote-whatsapp-button';
@@ -81,7 +83,7 @@ export default function QuotesPage() {
   const mobileVersion = pathname.startsWith('/quotes-v5');
   const basePath = mobileVersion ? '/quotes-v5' : '/quotes';
   const { data: session } = useSession();
-  const { organizationId, isReady } = useOrganizationId();
+  const { organizationId, organization, isReady } = useOrganizationId();
   const queryClient = useQueryClient();
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [convertError, setConvertError] = useState('');
@@ -170,6 +172,8 @@ export default function QuotesPage() {
           </Button>
         )}
       </div>
+
+      {session?.accessToken && organizationId && canManageProjects(organization?.role) && <IncomingQuoteRequests key={organizationId} token={session.accessToken} organizationId={organizationId}/>}
 
       {session?.user?.id && organizationId ? (
         <UnsavedDraftBanner kind="quote" userId={session.user.id} organizationId={organizationId} />
