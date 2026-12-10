@@ -669,11 +669,44 @@ export class InvoicesService {
 
 
 
+  private validateQcPhotos(photos: string[]) {
+    if (!Array.isArray(photos) || photos.length < 1 || photos.length > 25 ||
+        photos.some(photo => typeof photo !== 'string' || photo.length > 550_000 ||
+          !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo) ||
+          !Buffer.from(photo.slice('data:image/jpeg;base64,'.length), 'base64').subarray(0, 3).equals(Buffer.from([255, 216, 255])))) {
+      throw new BadRequestException('Choose up to 25 valid QC images per upload.');
+    }
+  }
+
+  // Called with an invoice row lock; both upload paths share the same total limit.
+  private async appendQcPhotos(tx: Prisma.TransactionClient, id: string, photos: string[]) {
+    const existing = await tx.invoiceQcPhoto.aggregate({ where: { invoiceId: id }, _count: { _all: true }, _max: { position: true } });
+    if (existing._count._all + photos.length > 100) throw new BadRequestException('An invoice can have up to 100 QC photos. ' + (100 - existing._count._all) + ' slots remain.');
+    const start = (existing._max.position ?? -1) + 1;
+    return { create: photos.map((dataUrl, position) => ({ dataUrl, position: start + position })) };
+  }
+
   async update(organizationId: string, id: string, dto: UpdateInvoiceDto, userId?: string) {
 
     const existing = await this.findOne(organizationId, id);
 
-
+    // A media-only update must not change fulfillment, payment, or tracking fields.
+    if (dto.qcPhotos !== undefined && Object.entries(dto).every(([key, value]) => key === 'qcPhotos' || value === undefined)) {
+      this.validateQcPhotos(dto.qcPhotos);
+      return this.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${id} AND "organizationId" = ${organizationId} FOR UPDATE`;
+        const current = await tx.invoice.findFirst({ where: { id, organizationId }, select: { vendorId: true, customerId: true, status: true, fulfillmentStatus: true, qcApprovalState: true } });
+        if (!current || current.vendorId || !current.customerId || current.status === InvoiceStatus.CANCELLED || current.status === InvoiceStatus.VOID) throw new BadRequestException('QC upload requires an active customer invoice.');
+        const data: Prisma.InvoiceUpdateInput = { qcPhotos: await this.appendQcPhotos(tx, id, dto.qcPhotos!) };
+        if (current.qcApprovalState && fulfillmentRank(current.fulfillmentStatus) <= fulfillmentRank('QC_COMPLETED')) {
+          data.qcApprovalState = 'PENDING';
+          data.qcApprovalRevision = randomUUID();
+          data.qcApprovalReason = null;
+          data.qcApprovalDecidedAt = null;
+        }
+        return tx.invoice.update({ where: { id }, data, include: invoiceDetailInclude });
+      });
+    }
 
     const discount = dto.discount !== undefined ? dto.discount : Number(existing.discount);
 
@@ -841,16 +874,20 @@ export class InvoicesService {
     }
 
     if (dto.qcPhotos !== undefined) {
-      if (dto.fulfillmentStatus !== 'QC_COMPLETED' || !Array.isArray(dto.qcPhotos) ||
-          dto.qcPhotos.length < 1 || dto.qcPhotos.length > 25 ||
-          dto.qcPhotos.some(photo => typeof photo !== 'string' || photo.length > 550_000 ||
-            !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo) ||
-            !Buffer.from(photo.slice('data:image/jpeg;base64,'.length), 'base64').subarray(0, 3).equals(Buffer.from([255, 216, 255])))) {
-        throw new BadRequestException('Choose up to 25 valid QC images when completing QC.');
-      }
-      // Replace the set atomically; skipping preserves existing photos.
-      updateData.qcPhotos = { deleteMany: {}, create: dto.qcPhotos.map((dataUrl, position) => ({ dataUrl, position })) };
+      if (dto.fulfillmentStatus !== 'QC_COMPLETED') throw new BadRequestException('Upload photos separately or when completing QC.');
+      this.validateQcPhotos(dto.qcPhotos);
     }
+
+    const saveInvoice = () => {
+      if (dto.qcPhotos === undefined) return this.prisma.invoice.update({ where: { id }, data: updateData, include: invoiceDetailInclude });
+      return this.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${id} AND "organizationId" = ${organizationId} FOR UPDATE`;
+        const current = await tx.invoice.findFirst({ where: { id, organizationId }, select: { vendorId: true, customerId: true, status: true, fulfillmentStatus: true } });
+        if (!current || current.vendorId || !current.customerId || current.status === InvoiceStatus.CANCELLED || current.status === InvoiceStatus.VOID || fulfillmentRank(current.fulfillmentStatus) > fulfillmentRank('QC_COMPLETED')) throw new BadRequestException('Upload photos separately without changing the current order stage.');
+        updateData.qcPhotos = await this.appendQcPhotos(tx, id, dto.qcPhotos!);
+        return tx.invoice.update({ where: { id }, data: updateData, include: invoiceDetailInclude });
+      });
+    };
 
     if (dto.fulfillmentStatus !== undefined) {
       updateData.fulfillmentStatus = dto.fulfillmentStatus;
@@ -928,10 +965,7 @@ export class InvoicesService {
       catch { console.warn('Warehouse arrival saved; WhatsApp notification not confirmed. Use invoice notification status to review.'); }
     };
     if (markingPaid) {
-      await this.prisma.invoice.update({
-        where: { id },
-        data: updateData,
-      });
+      await saveInvoice();
       const remaining = invoiceBalanceDue({ total, amountPaid: alreadyPaid });
       if (remaining > 0.005) {
         const paidInvoice = await this.recordPayment(organizationId, id, { amount: remaining, method: 'CASH' });
@@ -950,11 +984,7 @@ export class InvoicesService {
       return updated;
     }
 
-    const updated = await this.prisma.invoice.update({
-      where: { id },
-      data: updateData,
-      include: invoiceDetailInclude,
-    });
+    const updated = await saveInvoice();
 
     if (updated.status !== existing.status) {
       await this.syncSaleStock(organizationId, existing.status, updated);
