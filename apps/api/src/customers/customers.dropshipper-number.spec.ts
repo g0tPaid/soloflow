@@ -36,3 +36,41 @@ describe('dropshipper customer IDs', () => {
     await expect(service.create('org', { name: 'Partner', isDropshipper: true, dropshipperNumber: '0008' })).rejects.toBeInstanceOf(ConflictException);
   });
 });
+
+
+describe('customer portal links on classification changes', () => {
+  function setup(isDropshipper: boolean) {
+    const portal = { tokenHash: 'existing-hash', linkNonce: 'existing-nonce' };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ isDropshipper, dropshipperNumber: '0008', customFields: {} }]),
+      customer: { update: jest.fn().mockResolvedValue({ id: 'customer' }) },
+      dropshipPortal: {
+        upsert: jest.fn().mockImplementation(({ update }) => Object.assign(portal, update)),
+        deleteMany: jest.fn(),
+      },
+    };
+    const prisma = {
+      customer: { findFirst: jest.fn().mockResolvedValue({ id: 'customer' }) },
+      $transaction: jest.fn().mockImplementation((callback) => callback(tx)),
+    };
+    return { service: new CustomersService(prisma as unknown as PrismaService), tx, portal };
+  }
+
+  it('preserves the existing token when promoting a customer', async () => {
+    const { service, tx, portal } = setup(false);
+    await service.update('org', 'customer', { isDropshipper: true, dropshipperNumber: '0008' });
+    expect(tx.dropshipPortal.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { customerId: 'customer' },
+      update: {},
+    }));
+    expect(portal).toEqual({ tokenHash: 'existing-hash', linkNonce: 'existing-nonce' });
+    expect(tx.dropshipPortal.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('does not revoke the token when returning to normal customer status', async () => {
+    const { service, tx } = setup(true);
+    await service.update('org', 'customer', { isDropshipper: false });
+    expect(tx.dropshipPortal.deleteMany).not.toHaveBeenCalled();
+    expect(tx.dropshipPortal.upsert).not.toHaveBeenCalled();
+  });
+});
