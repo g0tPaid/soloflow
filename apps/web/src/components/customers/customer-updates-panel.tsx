@@ -87,8 +87,8 @@ export function CustomerUpdatesPanel({customerId,organizationId,phone}:{customer
     <div className="space-y-2 border-t pt-3"><h3 className="text-xs font-semibold">Published updates</h3>
       {query.isLoading&&<p className="text-xs text-muted-foreground">Loading updates…</p>}
       {query.isError&&<p className="text-xs text-destructive">Could not load updates. <button className="underline" onClick={()=>void query.refetch()}>Retry</button></p>}
-      {query.data?.updates.length===0&&<p className="text-xs text-muted-foreground">No updates yet.</p>}
-      {query.data?.updates.map(u=><div key={u.id} className="space-y-1.5 rounded-lg border p-2.5">
+      {query.data?.updates?.length===0&&<p className="text-xs text-muted-foreground">No updates yet.</p>}
+      {query.data?.updates?.map(u=><div key={u.id} className="space-y-1.5 rounded-lg border p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-1"><span className="text-[10px] text-muted-foreground">{new Date(u.createdAt).toLocaleString()}{u.pinned?' · Pinned':''}</span>
           <div className="flex gap-1"><Button type="button" size="sm" variant="ghost" disabled={busy} title={u.pinned?'Unpin':'Pin'} aria-label={u.pinned?'Unpin update':'Pin update'} onClick={()=>void change(()=>apiFetch(endpoint+'/'+encodeURIComponent(u.id),{...auth,method:'PATCH',body:JSON.stringify({title:u.title,message:u.message,pinned:!u.pinned})}),u.pinned?'Update unpinned.':'Update pinned.')}><Pin className="h-3 w-3"/></Button>
           <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label="Edit update" onClick={()=>{setEdit(u);setTitle(u.title);setMessage(u.message);setPinned(u.pinned);setFiles([]);setPublished(false);setFeedback('')}}><Pencil className="h-3 w-3"/></Button>
