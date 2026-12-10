@@ -330,30 +330,38 @@ async function invoicePayment(token: string, number: string, provider: 'wise' | 
   return new Response(null, { status: 303, headers: { ...headers, Location: destination } });
 }
 function bankTransferButtons(shipment: Shipment) {
+  const currency = shipment.currency.trim().toUpperCase();
+  const bocUsd = currency === 'USD';
   const banks = [
     {
       id: 'mashreq', name: 'Mashreq Bank', logo: 'https://aloqabank.uz/upload/iblock/3a4/niwhlssiq4jfq1xfa6h44h1iens0fnll/mashreq_606.png',
       holder: process.env.PORTAL_MASHREQ_HOLDER, account: process.env.PORTAL_MASHREQ_ACCOUNT,
       iban: process.env.PORTAL_MASHREQ_IBAN, swift: process.env.PORTAL_MASHREQ_SWIFT,
-      branch: undefined,
+      branch: undefined, routing: undefined, currency: undefined,
     },
     {
       id: 'boc', name: 'Bank of China', logo: 'https://upload.wikimedia.org/wikipedia/commons/1/1e/Bank_of_China_symbol.svg',
-      holder: process.env.PORTAL_BOC_HOLDER, account: process.env.PORTAL_BOC_ACCOUNT,
-      iban: undefined, swift: process.env.PORTAL_BOC_SWIFT, branch: process.env.PORTAL_BOC_BRANCH,
+      holder: bocUsd ? process.env.PORTAL_BOC_USD_HOLDER : process.env.PORTAL_BOC_HOLDER,
+      account: bocUsd ? process.env.PORTAL_BOC_USD_ACCOUNT : process.env.PORTAL_BOC_ACCOUNT,
+      iban: undefined,
+      swift: bocUsd ? process.env.PORTAL_BOC_USD_SWIFT : process.env.PORTAL_BOC_SWIFT,
+      branch: bocUsd ? process.env.PORTAL_BOC_USD_BRANCH : process.env.PORTAL_BOC_BRANCH,
+      routing: bocUsd ? undefined : process.env.PORTAL_BOC_CNY_ROUTING,
+      currency: bocUsd ? 'USD' : 'CNY',
     },
   ];
   return banks.map(bank => {
-    if (!bank.holder?.trim() || !bank.account?.trim() || !bank.swift?.trim() ||
+    if ((bank.currency && bank.currency !== currency) || !bank.holder?.trim() || !bank.account?.trim() || !bank.swift?.trim() ||
         (bank.id === 'mashreq' && !bank.iban?.trim())) return '';
     const copyValue = bank.iban || bank.account;
     const copyLabel = bank.iban ? 'Copy IBAN' : 'Copy account number';
     return '<details class="wallet-details wallet-bank-transfer" data-order="' +
       escapeHtml('bank:' + bank.id + ':' + shipment.number) + '"><summary class="wallet-receipt-button">' +
       '<img src="' + bank.logo + '" alt="" width="24" height="24"><span>' + bank.name + ' Transfer</span></summary>' +
-      '<dl>' + detail('Account holder', bank.holder) + detail('Account number', bank.account) +
+      '<dl>' + (bank.currency ? detail('Account currency', bank.currency) : '') + detail('Account holder', bank.holder) + detail('Account number', bank.account) +
       (bank.iban ? detail('IBAN', bank.iban) : '') + detail('SWIFT/BIC', bank.swift) +
       (bank.branch ? detail('Branch', bank.branch) : '') +
+      (bank.routing ? detail('CNY bank code', bank.routing) : '') +
       '</dl><button type="button" class="wallet-copy" data-copy="' + escapeHtml(copyValue) +
       '" data-copy-label="' + copyLabel + '">' + copyLabel + '</button></details>';
   }).join('');
