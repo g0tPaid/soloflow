@@ -682,35 +682,54 @@ export class InvoicesService {
     }
   }
 
-  // Called with an invoice row lock; both upload paths share the same total limit.
-  private async appendQcPhotos(tx: Prisma.TransactionClient, id: string, photos: string[]) {
+
+  // Called under an invoice row lock. Persist the rows directly and verify the
+  // committed transaction's photo count; do not rely on a generic invoice PATCH.
+  private async persistQcPhotos(tx: Prisma.TransactionClient, id: string, photos: string[]) {
+    const unique = [...new Set(photos)];
+    const duplicates = await tx.invoiceQcPhoto.findMany({ where: { invoiceId: id, dataUrl: { in: unique } }, select: { dataUrl: true } });
+    const known = new Set(duplicates.map(row => row.dataUrl));
+    const fresh = unique.filter(photo => !known.has(photo));
     const existing = await tx.invoiceQcPhoto.aggregate({ where: { invoiceId: id }, _count: { _all: true }, _max: { position: true } });
-    if (existing._count._all + photos.length > 100) throw new BadRequestException('An invoice can have up to 100 QC photos. ' + (100 - existing._count._all) + ' slots remain.');
+    if (existing._count._all + fresh.length > 100) throw new BadRequestException('An invoice can have up to 100 QC photos. ' + Math.max(0, 100 - existing._count._all) + ' slots remain.');
     const start = (existing._max.position ?? -1) + 1;
-    return { create: photos.map((dataUrl, position) => ({ dataUrl, position: start + position })) };
+    if (fresh.length) {
+      const created = await tx.invoiceQcPhoto.createMany({ data: fresh.map((dataUrl, position) => ({ invoiceId: id, dataUrl, position: start + position })) });
+      if (created.count !== fresh.length) throw new BadRequestException('QC photos could not be saved. Please retry.');
+    }
+    const count = await tx.invoiceQcPhoto.count({ where: { invoiceId: id } });
+    if (count !== existing._count._all + fresh.length || count < unique.length) throw new BadRequestException('QC photo storage could not be confirmed. Please retry.');
+    return { count, added: fresh.length };
+  }
+
+  async uploadQcPhotos(organizationId: string, id: string, photos: unknown) {
+    if (!Array.isArray(photos)) throw new BadRequestException('Select QC photos to upload.');
+    this.validateQcPhotos(photos);
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRawUnsafe('SELECT id FROM invoices WHERE id = $1 AND "organizationId" = $2 FOR UPDATE', id, organizationId);
+      const current = await tx.invoice.findFirst({ where: { id, organizationId }, select: { vendorId: true, customerId: true, status: true, fulfillmentStatus: true, qcApprovalState: true } });
+      if (!current || current.vendorId || !current.customerId || current.status === InvoiceStatus.CANCELLED || current.status === InvoiceStatus.VOID) throw new BadRequestException('QC upload requires an active customer invoice.');
+      const saved = await this.persistQcPhotos(tx, id, photos);
+      const data: Prisma.InvoiceUpdateInput = { updatedAt: new Date() };
+      if (saved.added && current.qcApprovalState && fulfillmentRank(current.fulfillmentStatus) <= fulfillmentRank('QC_COMPLETED')) {
+        data.qcApprovalState = 'PENDING';
+        data.qcApprovalRevision = randomUUID();
+        data.qcApprovalReason = null;
+        data.qcApprovalDecidedAt = null;
+      }
+      const invoice = await tx.invoice.update({ where: { id }, data, include: invoiceDetailInclude });
+      if (invoice._count.qcPhotos !== saved.count) throw new BadRequestException('QC photo count could not be confirmed.');
+      return { ...invoice, qcPhotoCount: saved.count, qcUploadSaved: true, qcPhotosAdded: saved.added };
+    }, { timeout: 30000 });
   }
 
   async update(organizationId: string, id: string, dto: UpdateInvoiceDto, userId?: string) {
 
-    const existing = await this.findOne(organizationId, id);
-
-    // A media-only update must not change fulfillment, payment, or tracking fields.
+    // Legacy clients can use the same verified storage path.
     if (dto.qcPhotos !== undefined && Object.entries(dto).every(([key, value]) => key === 'qcPhotos' || value === undefined)) {
-      this.validateQcPhotos(dto.qcPhotos);
-      return this.prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${id} AND "organizationId" = ${organizationId} FOR UPDATE`;
-        const current = await tx.invoice.findFirst({ where: { id, organizationId }, select: { vendorId: true, customerId: true, status: true, fulfillmentStatus: true, qcApprovalState: true } });
-        if (!current || current.vendorId || !current.customerId || current.status === InvoiceStatus.CANCELLED || current.status === InvoiceStatus.VOID) throw new BadRequestException('QC upload requires an active customer invoice.');
-        const data: Prisma.InvoiceUpdateInput = { qcPhotos: await this.appendQcPhotos(tx, id, dto.qcPhotos!) };
-        if (current.qcApprovalState && fulfillmentRank(current.fulfillmentStatus) <= fulfillmentRank('QC_COMPLETED')) {
-          data.qcApprovalState = 'PENDING';
-          data.qcApprovalRevision = randomUUID();
-          data.qcApprovalReason = null;
-          data.qcApprovalDecidedAt = null;
-        }
-        return tx.invoice.update({ where: { id }, data, include: invoiceDetailInclude });
-      });
+      return this.uploadQcPhotos(organizationId, id, dto.qcPhotos);
     }
+    const existing = await this.findOne(organizationId, id);
 
     const discount = dto.discount !== undefined ? dto.discount : Number(existing.discount);
 
@@ -888,9 +907,11 @@ export class InvoicesService {
         await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${id} AND "organizationId" = ${organizationId} FOR UPDATE`;
         const current = await tx.invoice.findFirst({ where: { id, organizationId }, select: { vendorId: true, customerId: true, status: true, fulfillmentStatus: true } });
         if (!current || current.vendorId || !current.customerId || current.status === InvoiceStatus.CANCELLED || current.status === InvoiceStatus.VOID || fulfillmentRank(current.fulfillmentStatus) > fulfillmentRank('QC_COMPLETED')) throw new BadRequestException('Upload photos separately without changing the current order stage.');
-        updateData.qcPhotos = await this.appendQcPhotos(tx, id, dto.qcPhotos!);
-        return tx.invoice.update({ where: { id }, data: updateData, include: invoiceDetailInclude });
-      });
+        const saved = await this.persistQcPhotos(tx, id, dto.qcPhotos!);
+        const invoice = await tx.invoice.update({ where: { id }, data: updateData, include: invoiceDetailInclude });
+        if (invoice._count.qcPhotos !== saved.count) throw new BadRequestException('QC photo count could not be confirmed.');
+        return invoice;
+      }, { timeout: 30000 });
     };
 
     if (dto.fulfillmentStatus !== undefined) {
