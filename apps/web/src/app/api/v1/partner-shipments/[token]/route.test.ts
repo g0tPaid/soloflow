@@ -9,6 +9,31 @@ const params = { params: Promise.resolve({ token }) };
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('private partner shipment view', () => {
+  it('renders the customer-only update feed with escaped text, newest entry, and attachment links',async()=>{
+    const data={partner:'Buyer',hasMore:false,shipments:[],customerUpdatesAvailable:true,portalAnnouncement:'General news',portalAnnouncementSpeed:5};
+    const updates={updates:[
+      {id:'update-a',title:'Order progress',message:'Production started <script>alert(1)</script>',pinned:true,createdAt:'2026-12-10T10:00:00Z',attachments:[{id:'a'.repeat(25),name:'Report.pdf',mime:'application/pdf'}]},
+      {id:'update-b',title:'Earlier update',message:'Sample received',pinned:false,createdAt:'2026-12-09T10:00:00Z',attachments:[]}
+    ],hasMore:false};
+    const upstream=vi.fn().mockImplementation(async(url:string)=>Response.json(url.includes('/customer-updates')?updates:data));
+    vi.stubGlobal('fetch',upstream);
+    const html=await (await GET(new Request(path),params)).text();
+    expect(html).toContain('Updates from our team');
+    expect(html).toContain('Production started &lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('View all updates');
+    expect(html).toContain('href="?updateAttachment='+'a'.repeat(25)+'"');
+    expect(html.indexOf('class="private-updates"')).toBeGreaterThan(html.indexOf('class="sc-announcement"'));
+    expect(html.indexOf('class="private-updates"')).toBeLessThan(html.indexOf('aria-label="Order overview"'));
+    const request=upstream.mock.calls.find(([url])=>url.includes('/customer-updates'));
+    expect(JSON.parse((request as unknown as [string,RequestInit])[1].body as string)).toEqual({token,page:'1'});
+  });
+  it('does not expose an attachment rejected by the private customer API',async()=>{
+    vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>new Response(null,{status:404})));
+    const response=await GET(new Request(path+'?updateAttachment='+'b'.repeat(25)),params);
+    expect(response.status).toBe(404);
+  });
+
   it('shows escaped announcement below the customer card only when supplied', async () => {
     const payload = {partner:'Buyer',hasMore:false,shipments:[],portalAnnouncement:'New offers • <script>alert(1)</script>',portalAnnouncementSpeed:5};
     vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json(payload)));
