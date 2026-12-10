@@ -702,6 +702,38 @@ export class InvoicesService {
     return { count, added: fresh.length };
   }
 
+  async listQcPhotos(organizationId: string, id: string, page: unknown) {
+    const index = typeof page === 'string' && /^\d{1,3}$/.test(page) ? Math.max(1, Number(page)) : 1;
+    const invoice = await this.prisma.invoice.findFirst({ where: { id, organizationId, vendorId: null, customerId: { not: null } }, select: { id: true, _count: { select: { qcPhotos: true } } } });
+    if (!invoice) throw new NotFoundException('Invoice not found');
+    const photos = await this.prisma.invoiceQcPhoto.findMany({
+      where: { invoiceId: id, invoice: { organizationId, vendorId: null, customerId: { not: null } } },
+      orderBy: [{ position: 'asc' }, { id: 'asc' }], skip: (index - 1) * 12, take: 12,
+      select: { id: true, dataUrl: true },
+    });
+    return { photos, qcPhotoCount: invoice._count.qcPhotos };
+  }
+
+  async deleteQcPhoto(organizationId: string, id: string, photoId: string, userId: string) {
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRawUnsafe('SELECT id FROM invoices WHERE id = $1 AND "organizationId" = $2 FOR UPDATE', id, organizationId);
+      const current = await tx.invoice.findFirst({ where: { id, organizationId, vendorId: null, customerId: { not: null } }, select: { id: true, status: true, fulfillmentStatus: true, qcApprovalState: true } });
+      if (!current) throw new NotFoundException('Invoice not found');
+      const removed = await tx.invoiceQcPhoto.deleteMany({ where: { id: photoId, invoiceId: id, invoice: { organizationId } } });
+      if (!removed.count) throw new NotFoundException('QC photo not found');
+      const data: Prisma.InvoiceUpdateInput = { updatedAt: new Date() };
+      if (current.qcApprovalState && fulfillmentRank(current.fulfillmentStatus) <= fulfillmentRank('QC_COMPLETED')) {
+        data.qcApprovalState = 'PENDING';
+        data.qcApprovalRevision = randomUUID();
+        data.qcApprovalReason = null;
+        data.qcApprovalDecidedAt = null;
+      }
+      const updated = await tx.invoice.update({ where: { id }, data, select: { _count: { select: { qcPhotos: true } } } });
+      await tx.auditLog.create({ data: { organizationId, action: 'invoice.qc_photo_deleted', entityType: 'invoice', entityId: id, metadata: { photoId, userId, remainingPhotos: updated._count.qcPhotos } } });
+      return { deleted: true, qcPhotoCount: updated._count.qcPhotos };
+    }, { timeout: 30000 });
+  }
+
   async uploadQcPhotos(organizationId: string, id: string, photos: unknown) {
     if (!Array.isArray(photos)) throw new BadRequestException('Select QC photos to upload.');
     this.validateQcPhotos(photos);
