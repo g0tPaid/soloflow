@@ -3,7 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { CustomerView } from '@/components/customers/customer-view';
-import { api, type Customer, type Invoice } from '@/lib/api';
+import * as apiModule from '@/lib/api';
+import type { Customer, Invoice } from '@/lib/api';
 
 vi.mock('@/lib/compress-image', () => ({compressImageFile: vi.fn().mockResolvedValue('data:image/jpeg;base64,/9j/AA==')}));
 
@@ -42,17 +43,24 @@ const invoice = {
 } as Invoice;
 
 describe('CustomerView', () => {
-  it('forwards actual QC photos from the customer profile and updates the saved count only after confirmation', async () => {
-    const update=vi.spyOn(api.invoices,'update').mockResolvedValue({...invoice,qcPhotoCount:1,qcUploadSaved:true} as Invoice);
+  it('shows saved pictures and only applies removal and new photos when Save changes is pressed', async () => {
+    const photo={id:'c123456789012345678901234',dataUrl:'data:image/jpeg;base64,/9j/AA=='};
+    let saved=[photo];
+    const fetchMock=vi.spyOn(apiModule,'apiFetch').mockImplementation(async (endpoint,options)=>{
+      if(endpoint.includes('/qc-photos')&&options?.method==='PATCH'){saved=[];return {saved:true,qcPhotoCount:0} as never}
+      if(endpoint.includes('/qc-photos'))return {photos:saved,qcPhotoCount:saved.length} as never;
+      return {} as never;
+    });
     try {
-      renderCustomerView(<CustomerView customer={customer} portalOrganizationId="org_1" invoices={[{...invoice,qcPhotoCount:0}]} />);
-      fireEvent.click(screen.getByRole('button',{name:/Upload QC photos.*0\/100/}));
-      fireEvent.change(screen.getByLabelText(/New QC photos/),{target:{files:[new File(['photo'],'qc.jpg',{type:'image/jpeg'})]}});
-      fireEvent.click(screen.getByRole('button',{name:'Upload photos'}));
-      await waitFor(()=>expect(update).toHaveBeenCalledWith('test-token','org_1','inv_1',expect.objectContaining({qcPhotos:['data:image/jpeg;base64,/9j/AA==']})));
-      await waitFor(()=>expect(screen.getByRole('button',{name:/Upload QC photos.*1\/100/})).toBeInTheDocument());
-      expect(screen.getByText('1 photo confirmed saved or already present.')).toBeInTheDocument();
-    } finally { update.mockRestore(); }
+      renderCustomerView(<CustomerView customer={customer} portalOrganizationId="org_1" invoices={[{...invoice,qcPhotoCount:1}]} />);
+      fireEvent.click(screen.getByRole('button',{name:/Upload QC photos.*1\/100/}));
+      await screen.findByAltText('Saved QC photo 1');
+      fireEvent.click(screen.getByRole('button',{name:'Remove'}));
+      expect(fetchMock.mock.calls.filter(([,options])=>options?.method==='PATCH')).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
+      await waitFor(()=>expect(fetchMock).toHaveBeenCalledWith('/invoices/inv_1/qc-photos',expect.objectContaining({method:'PATCH',body:JSON.stringify({removeIds:[photo.id],photos:[]})})));
+      await screen.findByText('Changes saved. Customer gallery updates automatically.');
+    } finally {fetchMock.mockRestore()}
   });
 
   it('shows the dropshipping recipient, order and multiple priced products in the invoice list', () => {
