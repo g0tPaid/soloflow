@@ -4,9 +4,11 @@ on:
     branches: [master]
     paths:
       - 'apps/api/src/customers/projects.controller.ts'
+      - 'apps/api/src/customers/portal-quote-requests*'
       - 'apps/api/src/quotes/**'
       - 'apps/api/src/customers/customers.module.ts'
       - 'apps/web/src/lib/customer-projects*'
+      - 'apps/web/src/lib/portal-quote-request*'
       - 'apps/web/src/components/customer-projects.tsx'
       - 'apps/web/src/app/(dashboard)/projects/**'
       - 'apps/web/src/app/(dashboard)/quotes/**'
@@ -33,6 +35,6 @@ jobs:
       - run: pnpm --filter @flowbooks/database build
       - run: pnpm --filter @flowbooks/shared build
       - run: pnpm --filter @flowbooks/api lint
-      - run: pnpm --filter @flowbooks/api exec jest --runInBand projects.controller.spec.ts dropship-portal.service.spec.ts quotes.reconversion.spec.ts
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand projects.controller.spec.ts dropship-portal.service.spec.ts quotes.reconversion.spec.ts portal-quote-requests.controller.spec.ts
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
       - run: pnpm --filter @flowbooks/web exec vitest run customer-projects-html partner-shipments line-items-editor button

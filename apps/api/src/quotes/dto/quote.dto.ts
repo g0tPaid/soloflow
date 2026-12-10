@@ -46,6 +46,12 @@ export class CreateQuoteDto {
 
   @ApiProperty({ required: false })
   @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  rfqId?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
   @IsDateString()
   issueDate?: string;
 

@@ -238,6 +238,7 @@ model Organization {
   googleBusinessProfileConnections GoogleBusinessProfileConnection[]
   customerMeetings CustomerMeeting[]
   customerNdas CustomerNda[]
+  portalQuoteRequests PortalQuoteRequest[]
 
   @@map("organizations")
 }
@@ -377,6 +378,7 @@ model Customer {
   importedShipments DropshipImportedShipment?
   sourcingProjects SourcingProject[]
   ndas CustomerNda[]
+  portalQuoteRequests PortalQuoteRequest[]
   wallet CustomerWallet?
 
   @@index([organizationId])
@@ -1061,4 +1063,27 @@ model GoogleBusinessProfileConnection {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@id([organizationId, userId])
   @@map("google_business_profile_connections")
+}
+
+model PortalQuoteRequest {
+  id              String   @id @default(cuid())
+  organizationId  String
+  customerId      String
+  clientRequestId String
+  description     String   @default("")
+  links           String[] @default([])
+  quantity        Int?
+  photos          String[] @default([])
+  status          String   @default("RECEIVED")
+  quoteId         String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, clientRequestId])
+  @@index([organizationId, createdAt])
+  @@index([customerId, createdAt])
+  @@map("portal_quote_requests")
 }

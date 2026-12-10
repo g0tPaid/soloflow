@@ -1,3 +1,4 @@
+import { PublicPortalQuoteRequestsController, AdminPortalQuoteRequestsController } from './portal-quote-requests.controller';
 import { ProjectsController, PortalProjectsController } from './projects.controller';
 import { ProjectAdminGuard } from './project-admin.guard';
 import { DropshipPortalController } from './dropship-portal.controller';
@@ -10,7 +11,7 @@ import { CustomerNdaController, PublicNdaController } from './customer-nda.contr
 import { CustomerNdaService } from './customer-nda.service';
 
 @Module({
-  controllers: [DropshipPortalController, CustomersController, ProjectsController, PortalProjectsController, CustomerNdaController, PublicNdaController],
+  controllers: [PublicPortalQuoteRequestsController, AdminPortalQuoteRequestsController, DropshipPortalController, CustomersController, ProjectsController, PortalProjectsController, CustomerNdaController, PublicNdaController],
   providers: [DropshipPortalService, TenantMemberGuard, ProjectAdminGuard, CustomersService, CustomerNdaService],
 })
 export class CustomersModule {}

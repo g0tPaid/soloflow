@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, ParseIntPipe, Query, UseGuards, Headers } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, ParseIntPipe, Query, UseGuards, Headers, Req } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiHeader, ApiOperation } from '@nestjs/swagger';
 import { QuotesService } from './quotes.service';
 import { CreateQuoteDto, UpdateQuoteDto } from './dto/quote.dto';
@@ -48,8 +48,8 @@ export class QuotesController {
   }
 
   @Post()
-  create(@Headers(TENANT_HEADER) orgId: string, @Body() dto: CreateQuoteDto) {
-    return this.quotesService.create(orgId, dto);
+  create(@Headers(TENANT_HEADER) orgId: string, @Body() dto: CreateQuoteDto, @Req() req: {user:{sub:string}}) {
+    return this.quotesService.create(orgId, dto, req.user.sub);
   }
 
   @Patch(':id')

@@ -1305,7 +1305,7 @@ export const api = {
       apiFetch<{ quote: Quote; organization: Organization }>(`/quotes/${id}/pdf-versions/${version}`, { token, organizationId }),
     nextNumber: (token: string, organizationId: string) =>
       apiFetch<{ number: string }>('/quotes/next-number', { token, organizationId }),
-    create: (token: string, organizationId: string, data: CreateQuoteInput, options?: { portalVisible?: boolean }) => {
+    create: (token: string, organizationId: string, data: CreateQuoteInput, options?: { portalVisible?: boolean; rfqId?: string }) => {
       const discount = Number.isFinite(data.discount) ? data.discount! : 0;
       const shipping = Number.isFinite(data.shipping) ? data.shipping! : 0;
       const taxRate = Number.isFinite(data.taxRate) ? data.taxRate! : 0;
@@ -1316,6 +1316,7 @@ export const api = {
         body: JSON.stringify({
           customerId: data.customerId,
           portalVisible: options?.portalVisible,
+          rfqId: options?.rfqId,
           number: data.number?.trim() || undefined,
           issueDate: data.issueDate,
           validUntil,

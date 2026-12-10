@@ -120,7 +120,11 @@ export class QuotesService {
     return trimmed;
   }
 
-  async create(organizationId: string, dto: CreateQuoteDto) {
+  async create(organizationId: string, dto: CreateQuoteDto, userId?: string) {
+    if(dto.rfqId){
+      const member=userId?await this.prisma.organizationMember.findUnique({where:{organizationId_userId:{organizationId,userId}},select:{role:true}}):null;
+      if(member?.role!=='OWNER'&&member?.role!=='ADMIN')throw new BadRequestException('Only organization admins can prepare quote requests.');
+    }
     const settings = await this.prisma.organizationSettings.findUnique({
       where: { organizationId },
     });
@@ -152,6 +156,11 @@ export class QuotesService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        if(dto.rfqId){
+          await tx.$queryRawUnsafe('SELECT id FROM portal_quote_requests WHERE id = $1 AND "organizationId" = $2 FOR UPDATE',dto.rfqId,organizationId);
+          const request=await tx.portalQuoteRequest.findFirst({where:{id:dto.rfqId,organizationId,customerId:dto.customerId,quoteId:null,status:{not:'CLOSED'}},select:{id:true}});
+          if(!request)throw new BadRequestException('Quote request is unavailable or already linked.');
+        }
         const quote = await tx.quote.create({
           data: {
             organizationId,
@@ -161,7 +170,7 @@ export class QuotesService {
             validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
             currency: dto.currency || settings?.currency || 'INR',
             notes: dto.notes,
-            portalVisible: dto.portalVisible ?? true,
+            portalVisible: dto.rfqId ? false : dto.portalVisible ?? true,
             discount: dto.discount || 0,
             shipping,
             shippingMethod: dto.shippingMethod ?? null,
@@ -211,6 +220,7 @@ export class QuotesService {
         await tx.quotePdfVersion.create({
           data: { quoteId: quote.id, version: 1, savedAt: quote.createdAt, snapshot: quotePdfSnapshot(quote, organization) },
         });
+        if(dto.rfqId)await tx.portalQuoteRequest.update({where:{id:dto.rfqId},data:{quoteId:quote.id,status:'QUOTE_PREPARED'}});
         return quote;
       });
     } catch (error) {
