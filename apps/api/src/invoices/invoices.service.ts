@@ -702,6 +702,28 @@ export class InvoicesService {
     return { count, added: fresh.length };
   }
 
+  async getShipmentPhoto(organizationId: string, id: string) {
+    const invoice = await this.prisma.invoice.findFirst({where:{id,organizationId,vendorId:null,customerId:{not:null}},select:{packagePhoto:{select:{dataUrl:true}},shipmentWeightKg:true}});
+    if (!invoice) throw new NotFoundException('Invoice not found');
+    return {photo:invoice.packagePhoto?.dataUrl??null,weight:invoice.shipmentWeightKg};
+  }
+
+  async saveShipmentPhoto(organizationId: string, id: string, body: unknown) {
+    if (!body || typeof body !== 'object') throw new BadRequestException('Choose a shipment photo.');
+    const {photo}=body as {photo?:unknown};
+    if (typeof photo !== 'string' || photo.length>550000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo) || !Buffer.from(photo.slice('data:image/jpeg;base64,'.length),'base64').subarray(0,3).equals(Buffer.from([255,216,255]))) throw new BadRequestException('Choose a valid shipment photo.');
+    return this.prisma.$transaction(async tx=>{
+      await tx.$queryRawUnsafe('SELECT id FROM invoices WHERE id = $1 AND "organizationId" = $2 FOR UPDATE',id,organizationId);
+      const invoice=await tx.invoice.findFirst({where:{id,organizationId,vendorId:null,customerId:{not:null}},select:{id:true,status:true}});
+      if(!invoice)throw new NotFoundException('Invoice not found');
+      if(invoice.status===InvoiceStatus.CANCELLED||invoice.status===InvoiceStatus.VOID||invoice.status===InvoiceStatus.DRAFT)throw new BadRequestException('Choose an active customer invoice.');
+      // A shipment photo is evidence only, not a payment or fulfillment action.
+      const saved=await tx.invoice.update({where:{id},data:{updatedAt:new Date(),packagePhoto:{upsert:{create:{dataUrl:photo},update:{dataUrl:photo}}}},select:{packagePhoto:{select:{dataUrl:true}},shipmentWeightKg:true}});
+      if(saved.packagePhoto?.dataUrl!==photo)throw new BadRequestException('Shipment photo could not be saved.');
+      return {saved:true,photo:saved.packagePhoto.dataUrl,weight:saved.shipmentWeightKg};
+    });
+  }
+
   async listQcPhotos(organizationId: string, id: string, page: unknown) {
     const index = typeof page === 'string' && /^\d{1,3}$/.test(page) ? Math.max(1, Number(page)) : 1;
     const invoice = await this.prisma.invoice.findFirst({ where: { id, organizationId, vendorId: null, customerId: { not: null } }, select: { id: true, _count: { select: { qcPhotos: true } } } });

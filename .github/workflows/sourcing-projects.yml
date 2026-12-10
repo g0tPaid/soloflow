@@ -9,6 +9,7 @@ on:
       - 'apps/api/src/invoices/**'
       - 'apps/web/src/components/invoices/fulfillment-controls*'
       - 'apps/web/src/components/invoices/qc-photo-gallery*'
+      - 'apps/web/src/components/invoices/shipment-photo-upload*'
       - 'apps/web/src/components/customers/customer-view*'
       - 'apps/api/src/customers/customers.module.ts'
       - 'apps/web/src/lib/customer-projects*'
@@ -39,6 +40,6 @@ jobs:
       - run: pnpm --filter @flowbooks/database build
       - run: pnpm --filter @flowbooks/shared build
       - run: pnpm --filter @flowbooks/api lint
-      - run: pnpm --filter @flowbooks/api exec jest --runInBand projects.controller.spec.ts dropship-portal.service.spec.ts quotes.reconversion.spec.ts portal-quote-requests.controller.spec.ts qc-photo-upload.spec.ts
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand projects.controller.spec.ts dropship-portal.service.spec.ts quotes.reconversion.spec.ts portal-quote-requests.controller.spec.ts qc-photo-upload.spec.ts shipment-photo.spec.ts
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
       - run: pnpm --filter @flowbooks/web exec vitest run customer-projects-html partner-shipments line-items-editor button fulfillment-controls customer-view

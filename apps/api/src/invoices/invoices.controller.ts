@@ -164,6 +164,18 @@ export class InvoicesController {
     return this.invoicesService.recordPayment(orgId, id, dto, req.user.sub);
   }
 
+  @Get(':id/shipment-photo')
+  @Header('Cache-Control', 'private, no-store')
+  getShipmentPhoto(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string) {
+    return this.invoicesService.getShipmentPhoto(orgId,id);
+  }
+
+  @Post(':id/shipment-photo')
+  @Header('Cache-Control', 'private, no-store')
+  saveShipmentPhoto(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Body() body: unknown) {
+    return this.invoicesService.saveShipmentPhoto(orgId,id,body);
+  }
+
   @Get(':id/qc-photos')
   @Header('Cache-Control', 'private, no-store')
   listQcPhotos(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Query('page') page?: string) {
