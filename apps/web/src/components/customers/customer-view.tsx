@@ -1,3 +1,4 @@
+import { CustomerUpdatesPanel } from '@/components/customers/customer-updates-panel';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -251,6 +252,7 @@ export function CustomerView({
         </div>
       </div>
 
+      {portalOrganizationId ? <CustomerUpdatesPanel key={customer.id} customerId={customer.id} organizationId={portalOrganizationId} phone={customer.phone} /> : null}
       {portalOrganizationId ? <CustomerNdaPanel customerId={customer.id} organizationId={portalOrganizationId} /> : null}
       {portalOrganizationId ? (
         <CustomerBalanceWallet customerId={customer.id} organizationId={portalOrganizationId} />
