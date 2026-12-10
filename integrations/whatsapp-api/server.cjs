@@ -380,6 +380,13 @@ if(E.SOLOFLOW_ONBOARDING_URL && E.SOLOFLOW_WELCOME_KEY){
     const upstream=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-SoloFlow-Onboarding-Signature':forwardSignature},body,redirect:'error',signal:AbortSignal.timeout(10000)});
     if(!upstream.ok)return reply(503,{error:'Onboarding temporarily unavailable'});
     const result=await upstream.json();
+    for(const message of Array.isArray(result.paymentReplies)?result.paymentReplies:[]){
+      if(typeof message.id!=='string'||!message.id||typeof message.to!=='string'||
+        !/^[1-9]\d{6,14}$/.test(message.to)||typeof message.text!=='string'||message.text.length>1000)continue;
+      if(claim(seenMessages,'mashreq:'+message.id,24*3600*1000)){
+        await sendServiceMessage(message.to,plain(message.text));
+      }
+    }
     const welcomed=new Set();
     for(const customer of Array.isArray(result.replies)?result.replies:[]){
       if(typeof customer.to!=='string'||!/^\d{7,15}$/.test(customer.to)||
