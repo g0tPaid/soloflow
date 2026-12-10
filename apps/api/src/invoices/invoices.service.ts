@@ -702,6 +702,45 @@ export class InvoicesService {
     return { count, added: fresh.length };
   }
 
+  async listQcPhotos(organizationId: string, id: string, page: unknown) {
+    const index = typeof page === 'string' && /^\d{1,3}$/.test(page) ? Math.max(1, Number(page)) : 1;
+    const invoice = await this.prisma.invoice.findFirst({ where: { id, organizationId, vendorId: null, customerId: { not: null } }, select: { id: true, _count: { select: { qcPhotos: true } } } });
+    if (!invoice) throw new NotFoundException('Invoice not found');
+    const photos = await this.prisma.invoiceQcPhoto.findMany({
+      where: { invoiceId: id, invoice: { organizationId, vendorId: null, customerId: { not: null } } },
+      orderBy: [{ position: 'asc' }, { id: 'asc' }], skip: (index - 1) * 12, take: 12,
+      select: { id: true, dataUrl: true },
+    });
+    return { photos, qcPhotoCount: invoice._count.qcPhotos };
+  }
+
+  async editQcPhotos(organizationId: string, id: string, body: unknown, userId: string) {
+    if (!body || typeof body !== 'object') throw new BadRequestException('Invalid QC photo changes.');
+    const { removeIds, photos } = body as {removeIds?: unknown; photos?: unknown};
+    if (!Array.isArray(removeIds) || removeIds.length > 100 || removeIds.some(x => typeof x !== 'string' || !/^[a-z0-9]{20,40}$/.test(x)) || !Array.isArray(photos) || (!removeIds.length && !photos.length)) throw new BadRequestException('Invalid QC photo changes.');
+    if (photos.length) this.validateQcPhotos(photos);
+    const ids = [...new Set<string>(removeIds)];
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRawUnsafe('SELECT id FROM invoices WHERE id = $1 AND "organizationId" = $2 FOR UPDATE', id, organizationId);
+      const current = await tx.invoice.findFirst({ where: { id, organizationId, vendorId: null, customerId: { not: null } }, select: { id: true, status: true, fulfillmentStatus: true, qcApprovalState: true } });
+      if (!current) throw new NotFoundException('Invoice not found');
+      if (current.status === InvoiceStatus.CANCELLED || current.status === InvoiceStatus.VOID) throw new BadRequestException('QC changes require an active invoice.');
+      const removed = ids.length ? await tx.invoiceQcPhoto.deleteMany({ where: { id: { in: ids }, invoiceId: id, invoice: { organizationId } } }) : {count:0};
+      const saved = photos.length ? await this.persistQcPhotos(tx, id, photos) : {count:await tx.invoiceQcPhoto.count({where:{invoiceId:id}}),added:0};
+      const data: Prisma.InvoiceUpdateInput = { updatedAt: new Date() };
+      if ((removed.count || saved.added) && current.qcApprovalState && fulfillmentRank(current.fulfillmentStatus) <= fulfillmentRank('QC_COMPLETED')) {
+        data.qcApprovalState = 'PENDING';
+        data.qcApprovalRevision = randomUUID();
+        data.qcApprovalReason = null;
+        data.qcApprovalDecidedAt = null;
+      }
+      const updated = await tx.invoice.update({ where: { id }, data, select: { _count: { select: { qcPhotos: true } } } });
+      if (updated._count.qcPhotos !== saved.count) throw new BadRequestException('QC photo count could not be confirmed.');
+      if (removed.count) await tx.auditLog.create({ data: { organizationId, action: 'invoice.qc_photos_removed', entityType: 'invoice', entityId: id, metadata: { photoIds: ids, removedCount: removed.count, userId, remainingPhotos: saved.count } } });
+      return { saved: true, qcPhotoCount: saved.count, added: saved.added, removed: removed.count };
+    }, { timeout: 30000 });
+  }
+
   async uploadQcPhotos(organizationId: string, id: string, photos: unknown) {
     if (!Array.isArray(photos)) throw new BadRequestException('Select QC photos to upload.');
     this.validateQcPhotos(photos);

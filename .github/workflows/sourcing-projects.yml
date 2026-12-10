@@ -8,6 +8,7 @@ on:
       - 'apps/api/src/quotes/**'
       - 'apps/api/src/invoices/**'
       - 'apps/web/src/components/invoices/fulfillment-controls*'
+      - 'apps/web/src/components/invoices/qc-photo-gallery*'
       - 'apps/web/src/components/customers/customer-view*'
       - 'apps/api/src/customers/customers.module.ts'
       - 'apps/web/src/lib/customer-projects*'

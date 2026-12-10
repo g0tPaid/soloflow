@@ -535,7 +535,7 @@ export default function InvoicesPage() {
                           <details className="min-w-[240px] rounded-lg border p-2">
                             <summary className="cursor-pointer text-xs font-semibold text-primary">Update shipment status</summary>
                             <div className="mt-3">
-                  <FulfillmentControls
+                  <FulfillmentControls qcInvoiceAccess={organizationId ? {invoiceId:invoice.id,organizationId} : undefined}
                     idPrefix={`table-${invoice.id}`}
                     layout="compact"
                     disabled={fulfillmentMutation.isPending}
@@ -782,7 +782,7 @@ export default function InvoicesPage() {
                   </div>
                   <InvoiceProductPreview invoice={invoice} href={invoiceOpenHref(invoice.id)} />
                   {!unsynced && (
-                  <FulfillmentControls
+                  <FulfillmentControls qcInvoiceAccess={organizationId ? {invoiceId:invoice.id,organizationId} : undefined}
                     idPrefix={invoice.id}
                     layout="compact"
                     collapseByDefault={version===5}

@@ -406,7 +406,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
         <>
           <Card>
             <CardContent className="py-5">
-              <FulfillmentControls
+              <FulfillmentControls qcInvoiceAccess={organizationId ? {invoiceId:invoice.id,organizationId} : undefined}
                 whatsappRecipient={invoice.customerId && !invoice.vendorId ? {customerId: invoice.customerId, organizationId, name: invoice.customer?.name, phone: invoice.customer?.phone, invoiceNumber: invoice.number} : undefined}
                 idPrefix={invoice.id}
                 status={invoice.fulfillmentStatus}
