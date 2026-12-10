@@ -457,6 +457,7 @@ export class DropshipPortalService {
     return {
       ...(light ? { imagesDeferred: invoices.some(invoice => invoice.items.length > 0) || quotes.length > 0 || stock.length > 0 } : {}),
       partner: customer.name,
+      customerUpdatesAvailable: true,
       ...(portalAnnouncement ? { portalAnnouncement, portalAnnouncementSpeed } : {}),
       portalPaymentsEnabled: customer.organizationId === 'cmrem7stc0002o30ltqmas7oh',
       customerTier,
