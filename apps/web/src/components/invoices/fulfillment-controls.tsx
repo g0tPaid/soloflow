@@ -229,17 +229,16 @@ export function FulfillmentControls({
           if (photo.length > 550_000) throw new Error('A photo is too large after compression. Choose a smaller image.');
           photos.push(photo);
         }
-        // Keep requests below the existing API body limit. Successful batches remain saved.
-        let offset = 0;
-        while (offset < photos.length && (qcUploadOnly || photos.length - offset > 25)) {
-          const batch = photos.slice(offset, offset + 25);
+        // Independently verify each small batch before clearing the selected files.
+        for (let offset = 0; offset < photos.length; offset += 5) {
+          const batch = photos.slice(offset, offset + 5);
           await onStatusChange(undefined, batch);
-          offset += batch.length;
           setQcFiles(previous => previous.slice(batch.length));
         }
         if (!qcUploadOnly) {
-          const finalPhotos = photos.slice(offset);
-          if(crossingArrival&&validPhone) await onStatusChange('QC_COMPLETED',finalPhotos,requireApproval||undefined,arrivalConsent?verifiedPhone:undefined,arrivalSkip||undefined); else if(requireApproval) await onStatusChange('QC_COMPLETED', finalPhotos, true); else await onStatusChange('QC_COMPLETED', finalPhotos);
+          if(crossingArrival&&validPhone) await onStatusChange('QC_COMPLETED',undefined,requireApproval||undefined,arrivalConsent?verifiedPhone:undefined,arrivalSkip||undefined);
+          else if(requireApproval) await onStatusChange('QC_COMPLETED',undefined,true);
+          else await onStatusChange('QC_COMPLETED');
         }
       } else { if(crossingArrival&&validPhone) await onStatusChange('QC_COMPLETED',undefined,requireApproval||undefined,arrivalConsent?verifiedPhone:undefined,arrivalSkip||undefined); else if(requireApproval) await onStatusChange('QC_COMPLETED', undefined, true); else await onStatusChange('QC_COMPLETED'); }
       setQcOpen(false); setQcFiles([]);
