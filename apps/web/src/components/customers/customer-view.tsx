@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type FulfillmentStatus, CUSTOMER_TIER_LABELS, customerTierFromFields } from '@flowbooks/shared';
+import { type UpdateInvoiceInput, CUSTOMER_TIER_LABELS, customerTierFromFields } from '@flowbooks/shared';
 import { api, apiFetch } from '@/lib/api';
 import { DropshipShipmentImport } from '@/components/customers/dropship-shipment-import';
 import { DropshipStock } from '@/components/customers/dropship-stock';
@@ -111,7 +111,7 @@ function ShipmentStatusControls({ invoice, organizationId, customer }: { invoice
   const { data: session } = useSession();
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (data: { fulfillmentStatus?: FulfillmentStatus | null; localTrackingNumber?: string | null; internationalTrackingNumber?: string | null }) => {
+    mutationFn: (data: UpdateInvoiceInput) => {
       if (!session?.accessToken) throw new Error('Please sign in again.');
       return api.invoices.update(session.accessToken, organizationId, invoice.id, data);
     },
@@ -124,7 +124,7 @@ function ShipmentStatusControls({ invoice, organizationId, customer }: { invoice
   return (
     <div className="space-y-2 border-t px-3 py-3">
       <p className="text-xs font-semibold text-muted-foreground">Shipment status · {invoice.number}</p>
-      <FulfillmentControls whatsappRecipient={{customerId: customer.id, organizationId, name: customer.name, phone: customer.phone, invoiceNumber: invoice.number}} idPrefix={`customer-${invoice.id}`} layout="compact" status={invoice.fulfillmentStatus} invoiceStatus={invoice.status} shippingMethod={invoice.shippingMethod} localTrackingNumber={invoice.localTrackingNumber} internationalTrackingNumber={invoice.internationalTrackingNumber} history={invoice.fulfillmentEvents} timeZone="Asia/Shanghai" saving={mutation.isPending} disabled={!session?.accessToken} onStatusChange={fulfillmentStatus=>mutation.mutate({fulfillmentStatus})} onTrackingSave={tracking=>mutation.mutate(tracking)}/>
+      <FulfillmentControls whatsappRecipient={{customerId: customer.id, organizationId, name: customer.name, phone: customer.phone, invoiceNumber: invoice.number}} idPrefix={`customer-${invoice.id}`} layout="compact" status={invoice.fulfillmentStatus} qcPhotoCount={mutation.data?.qcPhotoCount ?? mutation.data?._count?.qcPhotos ?? invoice.qcPhotoCount ?? invoice._count?.qcPhotos} qcApprovalState={invoice.qcApprovalState} qcApprovalReason={invoice.qcApprovalReason} qcApprovalDecidedAt={invoice.qcApprovalDecidedAt} warehousePhone={customer.phone} invoiceStatus={invoice.status} shippingMethod={invoice.shippingMethod} localTrackingNumber={invoice.localTrackingNumber} internationalTrackingNumber={invoice.internationalTrackingNumber} history={invoice.fulfillmentEvents} timeZone="Asia/Shanghai" saving={mutation.isPending} disabled={!session?.accessToken} onStatusChange={(fulfillmentStatus,qcPhotos,requireQcApproval,warehouseConsentPhone,skipWarehouseNotification,packageDetails)=>{const data={fulfillmentStatus,...packageDetails,...(qcPhotos?{qcPhotos}:{}),...(requireQcApproval!==undefined?{requireQcApproval}:{}),...(warehouseConsentPhone?{warehouseConsentPhone}:{}),...(skipWarehouseNotification?{skipWarehouseNotification}:{})};if(qcPhotos||packageDetails||fulfillmentStatus==='QC_COMPLETED')return mutation.mutateAsync(data);mutation.mutate(data)}} onTrackingSave={tracking=>mutation.mutate(tracking)}/>
       <p role="status" className="text-xs text-muted-foreground">{mutation.isPending ? 'Saving…' : mutation.isSuccess ? 'Saved · customer link updates automatically.' : 'Choose In progress or Completed for each shipment stage.'}</p>
       {mutation.isError ? <p role="alert" className="text-xs text-destructive">{mutation.error.message}</p> : null}
     </div>
