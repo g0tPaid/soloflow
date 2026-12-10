@@ -170,10 +170,10 @@ export class InvoicesController {
     return this.invoicesService.listQcPhotos(orgId, id, page);
   }
 
-  @Delete(':id/qc-photos/:photoId')
+  @Patch(':id/qc-photos')
   @Header('Cache-Control', 'private, no-store')
-  deleteQcPhoto(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Param('photoId') photoId: string, @Req() req: {user:{sub:string}}) {
-    return this.invoicesService.deleteQcPhoto(orgId, id, photoId, req.user.sub);
+  editQcPhotos(@Headers(TENANT_HEADER) orgId: string, @Param('id') id: string, @Body() body: unknown, @Req() req: {user:{sub:string}}) {
+    return this.invoicesService.editQcPhotos(orgId, id, body, req.user.sub);
   }
 
   @Post(':id/qc-photos')
