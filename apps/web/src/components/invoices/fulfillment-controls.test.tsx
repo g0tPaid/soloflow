@@ -22,6 +22,15 @@ function renderControls(status: FulfillmentStatus | null, layout: 'full' | 'comp
 }
 
 describe('FulfillmentControls', () => {
+  it.each([null, 'LOCAL_ORDERING_COMPLETED', 'QC_COMPLETED', 'CUSTOMER_RECEIVED'] as const)('allows independent photo uploads at stage %s', (status) => {
+    const { onStatusChange } = renderControls(status);
+    fireEvent.click(screen.getByRole('button', { name: 'Upload QC photos' }));
+    expect(screen.getByRole('dialog', { name: 'Upload QC photos' })).toBeInTheDocument();
+    expect(screen.getByText(/New QC photos \(0\/100\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Complete without photos' })).not.toBeInTheDocument();
+    expect(onStatusChange).not.toHaveBeenCalled();
+  });
+
   it('marks payment complete and moves to local ordering, then marks a stage completed', () => {
     const { onStatusChange } = renderControls(null);
     expect(screen.getByText('1. Payment completed')).toBeInTheDocument();
