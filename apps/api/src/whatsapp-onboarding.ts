@@ -89,6 +89,55 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
   }
   return reply;
 }
+export async function mashreqPaymentReplies(prisma: PrismaService, event: any, now = Date.now()) {
+  const organizationId = 'cmrem7stc0002o30ltqmas7oh';
+  const replies: Array<{ id: string; to: string; text: string }> = [];
+  if (event?.object !== 'whatsapp_business_account' || !Array.isArray(event.entry)) return replies;
+  const holder = process.env.PORTAL_MASHREQ_HOLDER?.trim();
+  const account = process.env.PORTAL_MASHREQ_ACCOUNT?.trim();
+  const iban = process.env.PORTAL_MASHREQ_IBAN?.trim();
+  const swift = process.env.PORTAL_MASHREQ_SWIFT?.trim();
+  if (!holder || !account || !iban || !swift) return replies;
+  const phoneMatches = (saved: string | null, sender: string) => {
+    const digits = saved?.replace(/\D/g, '');
+    return digits === sender || digits === '00' + sender;
+  };
+  for (const entry of event.entry) {
+    if (entry?.id !== '2104063216771250' || !Array.isArray(entry.changes)) continue;
+    for (const change of entry.changes) {
+      const value = change?.value;
+      if (change?.field !== 'messages' || value?.metadata?.phone_number_id !== '664437216763700' ||
+          !Array.isArray(value.messages)) continue;
+      for (const message of value.messages) {
+        const age = now / 1000 - Number(message?.timestamp);
+        if (message?.type !== 'text' || typeof message.text?.body !== 'string' ||
+            typeof message.id !== 'string' || !message.id || message.id.length > 250 ||
+            typeof message.from !== 'string' || !/^[1-9]\d{6,14}$/.test(message.from) ||
+            !Number.isFinite(age) || age < -300 || age > 23 * 3600) continue;
+        const request = /^Please send me the Mashreq bank details for invoice ([^\r\n]{1,250})$/i.exec(message.text.body.trim());
+        if (!request) continue;
+        const invoice = await prisma.invoice.findUnique({
+          where: { organizationId_number: { organizationId, number: request[1].trim() } },
+          select: { number: true, status: true, total: true, amountPaid: true,
+            customer: { select: { organizationId: true, phone: true, alternatePhone: true } } },
+        });
+        const customer = invoice?.customer;
+        const verified = invoice && customer?.organizationId === organizationId &&
+          (phoneMatches(customer.phone, message.from) || phoneMatches(customer.alternatePhone, message.from)) &&
+          ['SENT', 'VIEWED', 'PARTIAL', 'OVERDUE'].includes(invoice.status) &&
+          invoice.total.greaterThan(invoice.amountPaid);
+        const text = verified && invoice
+          ? ['Mashreq Bank transfer details for invoice ' + invoice.number, 'Account holder: ' + holder,
+            'Account number: ' + account, 'IBAN: ' + iban, 'SWIFT/BIC: ' + swift,
+            'Please include your invoice number as the transfer reference.'].join('\n')
+          : 'We couldn’t verify this Mashreq payment request. Please contact our team here for help.';
+        replies.push({ id: message.id, to: message.from, text });
+      }
+    }
+  }
+  return replies;
+}
+
 export function registerWhatsAppOnboarding(app: INestApplication) {
   const prisma = app.get(PrismaService);
   app.use('/api/v1/whatsapp/qc', raw({type:'application/json',limit:'1mb',inflate:false}),async(req:Request,res:Response)=>{
@@ -110,11 +159,13 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
     const expected = 'sha256=' + createHmac('sha256', key).update('soloflow-onboarding-v1:').update(req.body).digest('hex');
     const a = Buffer.from(signature), b = Buffer.from(expected);
     if (a.length !== b.length || !timingSafeEqual(a, b)) { res.sendStatus(403); return; }
-    if (process.env.WHATSAPP_AUTO_ONBOARDING !== 'true') { console.log('WhatsApp onboarding skipped: deployment flag disabled'); res.json({ replies: [] }); return; }
     try {
-      const contacts = inboundContacts(JSON.parse(req.body.toString('utf8')));
+      const event = JSON.parse(req.body.toString('utf8'));
+      const paymentReplies = await mashreqPaymentReplies(prisma, event);
+      if (process.env.WHATSAPP_AUTO_ONBOARDING !== 'true') { res.json({ replies: [], paymentReplies }); return; }
+      const contacts = inboundContacts(event);
       console.log('WhatsApp onboarding eligible contacts: ' + contacts.length);
-      if (!contacts.length) { res.json({ replies: [] }); return; }
+      if (!contacts.length) { res.json({ replies: [], paymentReplies }); return; }
       // A deployment administrator can bind this dedicated, signed WhatsApp
       // integration to exactly one company. Never accept an ID from a webhook.
       // Without an explicit binding retain the restrictive platform-owner discovery.
@@ -131,7 +182,7 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
       });
       if (enabled.length !== 1) {
         console.warn('WhatsApp onboarding paused: ' + (enabled.length > 1 ? 'multiple eligible organizations' : 'no eligible organization'));
-        res.json({ replies: [] }); return;
+        res.json({ replies: [], paymentReplies }); return;
       }
       const organizationId = enabled[0].organizationId;
       const replies = [];
@@ -140,7 +191,7 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
         if (result) replies.push(result);
       }
       console.log('WhatsApp onboarding welcome replies prepared: ' + replies.length);
-      res.json({ replies });
+      res.json({ replies, paymentReplies });
     } catch {
       console.warn('WhatsApp auto-onboarding processing failed');
       res.sendStatus(503);
