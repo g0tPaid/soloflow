@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { CustomerView } from '@/components/customers/customer-view';
-import type { Customer, Invoice } from '@/lib/api';
+import { api, type Customer, type Invoice } from '@/lib/api';
+
+vi.mock('@/lib/compress-image', () => ({compressImageFile: vi.fn().mockResolvedValue('data:image/jpeg;base64,/9j/AA==')}));
 
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { accessToken: 'test-token' } }) }));
 
@@ -40,6 +42,19 @@ const invoice = {
 } as Invoice;
 
 describe('CustomerView', () => {
+  it('forwards actual QC photos from the customer profile and updates the saved count only after confirmation', async () => {
+    const update=vi.spyOn(api.invoices,'update').mockResolvedValue({...invoice,qcPhotoCount:1,qcUploadSaved:true} as Invoice);
+    try {
+      renderCustomerView(<CustomerView customer={customer} portalOrganizationId="org_1" invoices={[{...invoice,qcPhotoCount:0}]} />);
+      fireEvent.click(screen.getByRole('button',{name:/Upload QC photos.*0\/100/}));
+      fireEvent.change(screen.getByLabelText(/New QC photos/),{target:{files:[new File(['photo'],'qc.jpg',{type:'image/jpeg'})]}});
+      fireEvent.click(screen.getByRole('button',{name:'Upload photos'}));
+      await waitFor(()=>expect(update).toHaveBeenCalledWith('test-token','org_1','inv_1',expect.objectContaining({qcPhotos:['data:image/jpeg;base64,/9j/AA==']})));
+      await waitFor(()=>expect(screen.getByRole('button',{name:/Upload QC photos.*1\/100/})).toBeInTheDocument());
+      expect(screen.getByText('1 photo confirmed saved or already present.')).toBeInTheDocument();
+    } finally { update.mockRestore(); }
+  });
+
   it('shows the dropshipping recipient, order and multiple priced products in the invoice list', () => {
     const order = {
       ...invoice,
