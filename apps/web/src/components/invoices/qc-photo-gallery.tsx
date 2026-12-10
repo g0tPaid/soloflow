@@ -30,6 +30,7 @@ export function SavedQcPhotoGallery({invoiceId,organizationId,token,onCountChang
   const auth={token,organizationId};
   const gallery=useQuery({queryKey:[...key,page],queryFn:()=>apiFetch<GalleryData>(endpoint+'?page='+page,auth),refetchOnMount:'always'});
   const count=gallery.data?.qcPhotoCount;
+  useEffect(()=>{if(typeof count==='number')onCountChange(count)},[count,onCountChange]);
   const remaining=Math.max(0,100-(count??100)+removed.length);
   const dirty=removed.length>0||files.length>0;
   const totalPages=Math.max(1,Math.ceil((count??0)/12));
