@@ -252,7 +252,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
           {invoice && (
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <InvoiceStatusBadge status={invoice.status} />
-              <FulfillmentStatusBadge status={invoice.fulfillmentStatus} invoiceStatus={invoice.status} shippingMethod={invoice.shippingMethod} />
+              <FulfillmentStatusBadge status={invoice.fulfillmentStatus} qcPhotoCount={invoice.qcPhotoCount ?? invoice._count?.qcPhotos} invoiceStatus={invoice.status} shippingMethod={invoice.shippingMethod} />
             </div>
           )}
         </div>
@@ -410,6 +410,7 @@ export function InvoiceDetailPageContent({ params }: { params: Promise<{ id: str
                 whatsappRecipient={invoice.customerId && !invoice.vendorId ? {customerId: invoice.customerId, organizationId, name: invoice.customer?.name, phone: invoice.customer?.phone, invoiceNumber: invoice.number} : undefined}
                 idPrefix={invoice.id}
                 status={invoice.fulfillmentStatus}
+                qcPhotoCount={invoice.qcPhotoCount ?? invoice._count?.qcPhotos}
                 invoiceStatus={invoice.status}
                 shippingMethod={invoice.shippingMethod}
                 localTrackingNumber={invoice.localTrackingNumber}
