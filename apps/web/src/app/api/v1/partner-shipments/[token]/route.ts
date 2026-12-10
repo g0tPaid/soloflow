@@ -1072,10 +1072,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     } catch { return new Response(null, { status: 503, headers: photoHeaders }); }
   }
   try {
-    type PortalData = { partner: string; portalAnnouncement?: string; portalAnnouncementSpeed?: number; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; customerWallet?: PortalWallet | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
+    type PortalData = { partner: string; customerUpdatesAvailable?: boolean; portalAnnouncement?: string; portalAnnouncementSpeed?: number; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; customerWallet?: PortalWallet | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
     const updatePageRaw=search.get('updatesPage')||'1';
     const updatePage=/^\d{1,5}$/.test(updatePageRaw)?Math.max(1,Number(updatePageRaw)):1;
-    const updatesPromise:Promise<CustomerUpdatesPage|null>=fetch(getServerApiBaseUrl()+'/dropship-portal/customer-updates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,page:String(updatePage)}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500)}).then(async r=>r.ok?await r.json() as CustomerUpdatesPage:null).catch(()=>null);
     const projectsPromise: Promise<CustomerProject[]> = process.env.SOURCING_PROJECTS_ENABLED === 'true'
       ? fetch(getServerApiBaseUrl() + '/dropship-portal/projects', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500)})
         .then(async r=>r.ok?await r.json() as CustomerProject[]:[]).catch(()=>[])
@@ -1106,6 +1105,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     if (upstream.status === 404) return documentBody(unavailable, 404);
     if (!upstream.ok) throw new Error('Shipment service unavailable');
     const data: PortalData = await upstream.json();
+    const updatesPromise:Promise<CustomerUpdatesPage|null>=data.customerUpdatesAvailable===true?fetch(getServerApiBaseUrl()+'/dropship-portal/customer-updates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,page:String(updatePage)}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500)}).then(async r=>r.ok?await r.json() as CustomerUpdatesPage:null).catch(()=>null):Promise.resolve(null);
     // During rolling releases, the previous API version still paginates.
     for (let page = 2; data.hasMore && page <= 9999; page++) {
       const response = await getOrders(page, lightFallback);
