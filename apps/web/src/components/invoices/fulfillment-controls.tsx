@@ -52,7 +52,7 @@ type Props = {
   qcApprovalReason?: string | null;
   qcApprovalDecidedAt?: string | null;
   warehousePhone?: string | null;
-  onStatusChange: (status: FulfillmentStatus | null, qcPhotos?: string[], requireQcApproval?: boolean, warehouseConsentPhone?: string, skipWarehouseNotification?: boolean, packageDetails?: {packagePhoto:string;shipmentWeightKg:number}) => void | Promise<unknown>;
+  onStatusChange: (status: FulfillmentStatus | null | undefined, qcPhotos?: string[], requireQcApproval?: boolean, warehouseConsentPhone?: string, skipWarehouseNotification?: boolean, packageDetails?: {packagePhoto:string;shipmentWeightKg:number}) => void | Promise<unknown>;
   onTrackingSave: (tracking: TrackingSave) => void;
   whatsappRecipient?: { customerId: string; organizationId: string; name?: string | null; phone?: string | null; invoiceNumber: string };
   warehouseNotification?: React.ReactNode;
@@ -172,6 +172,7 @@ export function FulfillmentControls({
   }
   const [expanded, setExpanded] = useState(!collapseByDefault);
   const [qcOpen, setQcOpen] = useState(false);
+  const [qcUploadOnly, setQcUploadOnly] = useState(false);
   const [packageOpen,setPackageOpen]=useState(false);
   const [packageFile,setPackageFile]=useState<File|null>(null);
   const [packageWeight,setPackageWeight]=useState('');
@@ -194,7 +195,7 @@ export function FulfillmentControls({
     }
     if (value !== 'QC_COMPLETED') { void onStatusChange(value); return; }
     setArrivalConsent(false);setArrivalSkip(false);
-    setQcFiles([]); setQcError(''); setRequireApproval(Boolean(qcApprovalState)); setQcOpen(true);
+    setQcUploadOnly(false); setQcFiles([]); setQcError(''); setRequireApproval(Boolean(qcApprovalState)); setQcOpen(true);
   }
   function openPackageDetails(){
     setPackageFile(null);setPackageWeight('');setPackageError('');setPackageOpen(true);
@@ -211,6 +212,9 @@ export function FulfillmentControls({
     }catch(e){setPackageError(e instanceof Error?e.message:'Could not save package.');}
     finally{setPackageBusy(false);}
   }
+  function openQcUpload() {
+    setQcUploadOnly(true); setQcFiles([]); setQcError(''); setQcOpen(true);
+  }
   async function saveQc(withPhotos: boolean) {
     setQcBusy(true); setQcError('');
     try {
@@ -221,7 +225,18 @@ export function FulfillmentControls({
           if (photo.length > 550_000) throw new Error('A photo is too large after compression. Choose a smaller image.');
           photos.push(photo);
         }
-        if(crossingArrival&&validPhone) await onStatusChange('QC_COMPLETED',photos,requireApproval||undefined,arrivalConsent?verifiedPhone:undefined,arrivalSkip||undefined); else if(requireApproval) await onStatusChange('QC_COMPLETED', photos, true); else await onStatusChange('QC_COMPLETED', photos);
+        // Keep requests below the existing API body limit. Successful batches remain saved.
+        let offset = 0;
+        while (offset < photos.length && (qcUploadOnly || photos.length - offset > 25)) {
+          const batch = photos.slice(offset, offset + 25);
+          await onStatusChange(undefined, batch);
+          offset += batch.length;
+          setQcFiles(previous => previous.slice(batch.length));
+        }
+        if (!qcUploadOnly) {
+          const finalPhotos = photos.slice(offset);
+          if(crossingArrival&&validPhone) await onStatusChange('QC_COMPLETED',finalPhotos,requireApproval||undefined,arrivalConsent?verifiedPhone:undefined,arrivalSkip||undefined); else if(requireApproval) await onStatusChange('QC_COMPLETED', finalPhotos, true); else await onStatusChange('QC_COMPLETED', finalPhotos);
+        }
       } else { if(crossingArrival&&validPhone) await onStatusChange('QC_COMPLETED',undefined,requireApproval||undefined,arrivalConsent?verifiedPhone:undefined,arrivalSkip||undefined); else if(requireApproval) await onStatusChange('QC_COMPLETED', undefined, true); else await onStatusChange('QC_COMPLETED'); }
       setQcOpen(false); setQcFiles([]);
     } catch (e) { setQcError(e instanceof Error ? e.message : 'Could not save QC. Try again.'); }
@@ -282,6 +297,7 @@ export function FulfillmentControls({
         {lastUpdate && (!collapseByDefault||detailsVisible) ? <p className="mt-1 text-xs text-muted-foreground">Last shipment update: {formatFulfillmentHistoryTimestamp(lastUpdate.createdAt, timeZone)}</p> : null}
       </div>
 
+      <Button type="button" variant="outline" size="sm" disabled={disabled||saving||qcBusy} onClick={openQcUpload}>Upload QC photos</Button>
       {!qcApprovalState && status==='QC_COMPLETED' && invoiceStatus==='PAID' && <Button type="button" variant="outline" size="sm" disabled={disabled||saving} onClick={()=>{completeStage('QC_COMPLETED');setRequireApproval(true)}}>Request customer QC approval</Button>}
       {qcApprovalState && <div className="rounded-xl border p-3 space-y-1 text-xs"><strong>{qcApprovalState==='APPROVED'?'Customer QC approved':qcApprovalState==='ISSUE'?'QC issue reported — shipment on hold':'Awaiting customer QC approval — shipment on hold'}</strong>{qcApprovalReason&&<p className="whitespace-pre-wrap break-words">{qcApprovalReason}</p>}{qcApprovalDecidedAt&&<p className="text-muted-foreground">{formatFulfillmentHistoryTimestamp(qcApprovalDecidedAt,timeZone)}</p>}{status==='QC_COMPLETED'&&<Button type="button" size="sm" variant="outline" disabled={disabled||saving} onClick={()=>completeStage('QC_COMPLETED')}>Request new approval</Button>}</div>}
       {qcNotification}
@@ -294,21 +310,21 @@ export function FulfillmentControls({
         {packageError&&<p role="alert" className="text-xs text-destructive">{packageError}</p>}
         <div className="flex flex-wrap gap-2"><Button type="button" size="sm" disabled={packageBusy||saving||!packageFile||!packageWeight} onClick={()=>void savePackage()}>{packageBusy?'Saving…':status==='SHIPPED_INTERNATIONAL'?'Save package details':'Upload & mark shipped'}</Button>{status!=='SHIPPED_INTERNATIONAL'&&<Button type="button" size="sm" variant="outline" disabled={disabled||packageBusy||saving} onClick={()=>completeStage('SHIPPED_INTERNATIONAL')}>Done without upload</Button>}<Button type="button" variant="outline" size="sm" disabled={packageBusy||saving} onClick={()=>setPackageOpen(false)}>Cancel</Button></div>
       </section>}
-      {qcOpen && <section role="dialog" aria-label="Complete QC" className="space-y-3 rounded-xl border border-primary/30 bg-background p-3 shadow-md">
-        <div><p className="text-sm font-semibold">QC completed</p><p className="text-xs text-muted-foreground">Upload up to 25 QC photos for this invoice, or complete QC without photos. Uploading replaces previous QC photos for this invoice.</p></div>
-        {crossingArrival&&validPhone&&invoiceStatus==='PAID'&&<div className="space-y-2 rounded-lg border p-2 text-xs"><p>Warehouse arrival sends an automatic WhatsApp update for customers with recorded consent.</p><label className="flex gap-2"><input type="checkbox" checked={arrivalConsent} disabled={arrivalSkip} onChange={e=>setArrivalConsent(e.target.checked)}/> I verified {verifiedPhone} belongs to the customer and they agree to WhatsApp order updates.</label><label className="flex gap-2"><input type="checkbox" checked={arrivalSkip} onChange={e=>{setArrivalSkip(e.target.checked);setArrivalConsent(false)}}/> Complete without sending WhatsApp</label></div>}
-        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={requireApproval} disabled={Boolean(qcApprovalState)||invoiceStatus!=='PAID'||qcBusy||saving} onChange={e=>setRequireApproval(e.target.checked)}/> Require customer approval before shipment</label>
-        <Label htmlFor={idPrefix+'-qc-photos'}>QC photos ({qcFiles.length}/25)</Label>
+      {qcOpen && <section role="dialog" aria-label={qcUploadOnly?"Upload QC photos":"Complete QC"} className="space-y-3 rounded-xl border border-primary/30 bg-background p-3 shadow-md">
+        <div><p className="text-sm font-semibold">{qcUploadOnly?"Upload QC photos":"QC completed"}</p><p className="text-xs text-muted-foreground">Add photos at any stage. Previously uploaded photos are retained, up to 100 per invoice. New photos appear in the customer’s private link.</p></div>
+        {!qcUploadOnly&&crossingArrival&&validPhone&&invoiceStatus==='PAID'&&<div className="space-y-2 rounded-lg border p-2 text-xs"><p>Warehouse arrival sends an automatic WhatsApp update for customers with recorded consent.</p><label className="flex gap-2"><input type="checkbox" checked={arrivalConsent} disabled={arrivalSkip} onChange={e=>setArrivalConsent(e.target.checked)}/> I verified {verifiedPhone} belongs to the customer and they agree to WhatsApp order updates.</label><label className="flex gap-2"><input type="checkbox" checked={arrivalSkip} onChange={e=>{setArrivalSkip(e.target.checked);setArrivalConsent(false)}}/> Complete without sending WhatsApp</label></div>}
+        {!qcUploadOnly&&<label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={requireApproval} disabled={Boolean(qcApprovalState)||invoiceStatus!=='PAID'||qcBusy||saving} onChange={e=>setRequireApproval(e.target.checked)}/> Require customer approval before shipment</label>}
+        <Label htmlFor={idPrefix+'-qc-photos'}>New QC photos ({qcFiles.length}/100)</Label>
         <Input id={idPrefix+'-qc-photos'} type="file" accept="image/*" multiple disabled={qcBusy||saving} onChange={event=>{
           const chosen=Array.from(event.target.files??[]); event.target.value='';
-          if(qcFiles.length+chosen.length>25){setQcError('Choose no more than 25 photos.');return;}
+          if(qcFiles.length+chosen.length>100){setQcError('Choose no more than 100 photos.');return;}
           setQcError('');setQcFiles(previous=>[...previous,...chosen]);
         }}/>
         {qcFiles.length>0&&<ul className="max-h-32 space-y-1 overflow-y-auto text-xs">{qcFiles.map((file,index)=><li key={index} className="flex items-center justify-between gap-2"><span className="truncate">{file.name}</span><Button type="button" variant="ghost" size="sm" disabled={qcBusy||saving} onClick={()=>setQcFiles(previous=>previous.filter((_,i)=>i!==index))}>Remove</Button></li>)}</ul>}
         {qcError&&<p role="alert" className="text-xs text-destructive">{qcError}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" disabled={!qcFiles.length||qcBusy||saving} onClick={()=>void saveQc(true)}>{qcBusy?'Saving…':'Upload & complete QC'}</Button>
-          <Button type="button" size="sm" variant="outline" disabled={qcBusy||saving} onClick={()=>void saveQc(false)}>{requireApproval?'Request with existing photos':'Complete without photos'}</Button>
+          <Button type="button" size="sm" disabled={!qcFiles.length||qcBusy||saving} onClick={()=>void saveQc(true)}>{qcBusy?'Saving…':qcUploadOnly?'Upload photos':'Upload & complete QC'}</Button>
+          {!qcUploadOnly&&<Button type="button" size="sm" variant="outline" disabled={qcBusy||saving} onClick={()=>void saveQc(false)}>{requireApproval?'Request with existing photos':'Complete without photos'}</Button>}
           <Button type="button" size="sm" variant="ghost" disabled={qcBusy||saving} onClick={()=>setQcOpen(false)}>Cancel</Button>
         </div>
       </section>}
