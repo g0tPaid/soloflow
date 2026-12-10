@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { compressImageFile } from '@/lib/compress-image';
 import { useSession } from 'next-auth/react';
 import { apiFetch } from '@/lib/api';
+import { SavedQcPhotoGallery } from './qc-photo-gallery';
 
 type TrackingSave = {
   localTrackingNumber?: string | null;
@@ -49,6 +50,7 @@ type Props = {
   layout?: 'full' | 'compact';
   collapseByDefault?: boolean;
   qcPhotoCount?: number;
+  qcInvoiceAccess?: {invoiceId:string;organizationId:string};
   qcApprovalState?: 'PENDING' | 'APPROVED' | 'ISSUE' | null;
   qcApprovalReason?: string | null;
   qcApprovalDecidedAt?: string | null;
@@ -152,7 +154,7 @@ export function FulfillmentControls({
   whatsappRecipient,
   warehousePhone,
   qcNotification,
-  qcPhotoCount, qcApprovalState, qcApprovalReason, qcApprovalDecidedAt,
+  qcInvoiceAccess, qcPhotoCount, qcApprovalState, qcApprovalReason, qcApprovalDecidedAt,
 }: Props) {
   const { data: session } = useSession();
   const [notification, setNotification] = useState<{ stage: string; state: string; href?: string; error?: string; phone: string } | null>(null);
@@ -328,7 +330,8 @@ export function FulfillmentControls({
         <div className="flex flex-wrap gap-2"><Button type="button" size="sm" disabled={packageBusy||saving||!packageFile||!packageWeight} onClick={()=>void savePackage()}>{packageBusy?'Saving…':status==='SHIPPED_INTERNATIONAL'?'Save package details':'Upload & mark shipped'}</Button>{status!=='SHIPPED_INTERNATIONAL'&&<Button type="button" size="sm" variant="outline" disabled={disabled||packageBusy||saving} onClick={()=>completeStage('SHIPPED_INTERNATIONAL')}>Done without upload</Button>}<Button type="button" variant="outline" size="sm" disabled={packageBusy||saving} onClick={()=>setPackageOpen(false)}>Cancel</Button></div>
       </section>}
       {qcSavedFeedback && <p role="status" className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{qcSavedFeedback}</p>}
-      {qcOpen && <section role="dialog" aria-label={qcUploadOnly?"Upload QC photos":"Complete QC"} className="space-y-3 rounded-xl border border-primary/30 bg-background p-3 shadow-md">
+      {qcOpen && qcUploadOnly && qcInvoiceAccess && session?.accessToken && <SavedQcPhotoGallery {...qcInvoiceAccess} token={session.accessToken} onCountChange={setConfirmedQcCount} onClose={()=>setQcOpen(false)}/>}
+      {qcOpen && (!qcUploadOnly || !qcInvoiceAccess || !session?.accessToken) && <section role="dialog" aria-label={qcUploadOnly?"Upload QC photos":"Complete QC"} className="space-y-3 rounded-xl border border-primary/30 bg-background p-3 shadow-md">
         <div><p className="text-sm font-semibold">{qcUploadOnly?"Upload QC photos":"QC completed"}</p><p className="text-xs text-muted-foreground">Add photos at any stage. Previously uploaded photos are retained, up to 100 per invoice. New photos appear in the customer’s private link.</p></div>
         {!qcUploadOnly&&crossingArrival&&validPhone&&invoiceStatus==='PAID'&&<div className="space-y-2 rounded-lg border p-2 text-xs"><p>Warehouse arrival sends an automatic WhatsApp update for customers with recorded consent.</p><label className="flex gap-2"><input type="checkbox" checked={arrivalConsent} disabled={arrivalSkip} onChange={e=>setArrivalConsent(e.target.checked)}/> I verified {verifiedPhone} belongs to the customer and they agree to WhatsApp order updates.</label><label className="flex gap-2"><input type="checkbox" checked={arrivalSkip} onChange={e=>{setArrivalSkip(e.target.checked);setArrivalConsent(false)}}/> Complete without sending WhatsApp</label></div>}
         {!qcUploadOnly&&<label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={requireApproval} disabled={Boolean(qcApprovalState)||invoiceStatus!=='PAID'||qcBusy||saving} onChange={e=>setRequireApproval(e.target.checked)}/> Require customer approval before shipment</label>}
