@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '@flowbooks/database';
 import { PrismaService } from '../prisma/prisma.service';
 import { DropshipPortalService } from './dropship-portal.service';
@@ -187,6 +187,47 @@ export class CustomerNdaService {
     return this.serialize({ ...record, events: [] });
   }
 
+  // Only the verified WhatsApp gateway may report delivery receipts.
+  async recordWhatsappStatuses(authorization: string | undefined, input: unknown) {
+    const secret = process.env.WHATSAPP_WELCOME_API_KEY;
+    const expected = Buffer.from('Bearer ' + (secret ?? ''));
+    const supplied = Buffer.from(authorization ?? '');
+    if (!secret || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      throw new ForbiddenException();
+    }
+    if (!Array.isArray(input) || input.length > 100) throw new BadRequestException('Invalid delivery receipts.');
+    for (const receipt of input) {
+      if (!receipt || typeof receipt !== 'object' || typeof receipt.id !== 'string' ||
+          !/^wamid\.[A-Za-z0-9_+\/=.-]{1,500}$/.test(receipt.id) ||
+          !['sent', 'delivered', 'read', 'failed'].includes(receipt.status)) continue;
+      const messageId: string = receipt.id;
+      const status: string = receipt.status;
+      const action = 'WHATSAPP_' + status.toUpperCase();
+      const sent = await this.prisma.customerNdaEvent.findFirst({
+        where: { action: { in: ['SENT', 'RESENT'] }, metadata: { path: ['messageId'], equals: messageId } },
+        select: { ndaId: true, organizationId: true },
+      });
+      // Opaque callback data allows receipts arriving before the send response to be recorded.
+      const callback = typeof receipt.callback === 'string' ? /^nda:([a-z0-9]{20,40}):([a-f0-9]{32})$/.exec(receipt.callback) : null;
+      const nda = sent ?? (callback ? await this.prisma.customerNda.findUnique({
+        where: { id: callback[1] }, select: { id: true, organizationId: true },
+      }).then(row => row ? { ndaId: row.id, organizationId: row.organizationId } : null) : null);
+      if (!nda || (callback && callback[1] !== nda.ndaId)) continue;
+      const seconds = Number(receipt.timestamp);
+      const timestamp = Number.isFinite(seconds) && seconds > 0 && seconds < 4102444800
+        ? new Date(seconds * 1000).toISOString() : null;
+      const errorCode = Number.isSafeInteger(receipt.errorCode) ? receipt.errorCode : null;
+      const reason = typeof receipt.reason === 'string' ? receipt.reason.replace(/[\r\n\t]/g, ' ').slice(0, 160) : null;
+      const id = 'wa_' + createHash('sha256').update(messageId + ':' + status).digest('hex');
+      const metadata: EventMeta = { messageId, status, timestamp, errorCode, reason, attempt: callback?.[2] ?? null };
+      await this.prisma.customerNdaEvent.upsert({
+        where: { id }, update: {},
+        create: { id, organizationId: nda.organizationId, ndaId: nda.ndaId, actorType: 'WHATSAPP', action, metadata: metadata as Prisma.InputJsonObject },
+      });
+    }
+    return { ok: true };
+  }
+
   private async gateway(payload: Record<string, unknown>) {
     const url = process.env.WHATSAPP_WELCOME_API_URL;
     const key = process.env.WHATSAPP_WELCOME_API_KEY;
@@ -239,7 +280,9 @@ export class CustomerNdaService {
     });
     if (!claimed.count) throw new ConflictException('The NDA changed before the notification could be sent. Refresh and try again.');
     const path = code + '/nda/' + rawToken;
+    const attempt = randomBytes(16).toString('hex');
     const result = await this.gateway({
+      callback: 'nda:' + ndaId + ':' + attempt,
       type: 'nda_signature_request',
       action: 'send',
       to: phone.slice(1),
@@ -264,6 +307,7 @@ export class CustomerNdaService {
       }
       await this.event(organizationId, ndaId, result.state === 'accepted' ? (resend ? 'RESENT' : 'SENT') : 'SEND_UNCONFIRMED', 'ADMIN', userId, {
         messageId: result.state === 'accepted' ? result.messageId ?? null : null,
+        attempt,
         recipientSuffix: phone.slice(-4),
         expiresAt: expiresAt.toISOString(),
         consentConfirmed: true,
