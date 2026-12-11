@@ -8,7 +8,6 @@ import { PrismaClient } from '@flowbooks/database';
  * invoice create 500s.
  */
 export const REQUIRED_SCHEMA_STATEMENTS = [
-  `ALTER TABLE "dropship_portals" ADD COLUMN IF NOT EXISTS "customerUpdatesSeenAt" TIMESTAMP(3)`,
   `CREATE TABLE IF NOT EXISTS "customer_updates" ("id" TEXT PRIMARY KEY, "organizationId" TEXT NOT NULL REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE, "customerId" TEXT NOT NULL REFERENCES "customers"("id") ON DELETE CASCADE ON UPDATE CASCADE, "title" TEXT NOT NULL DEFAULT '', "message" TEXT NOT NULL, "pinned" BOOLEAN NOT NULL DEFAULT FALSE, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS "customer_updates_org_customer_pinned_created_idx" ON "customer_updates"("organizationId","customerId","pinned","createdAt")`,
   `CREATE TABLE IF NOT EXISTS "customer_update_attachments" ("id" TEXT PRIMARY KEY, "updateId" TEXT NOT NULL REFERENCES "customer_updates"("id") ON DELETE CASCADE ON UPDATE CASCADE, "name" TEXT NOT NULL, "mime" TEXT NOT NULL, "data" TEXT NOT NULL)`,
@@ -122,6 +121,7 @@ export const REQUIRED_SCHEMA_STATEMENTS = [
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `ALTER TABLE "dropship_portals" ADD COLUMN IF NOT EXISTS "linkNonce" TEXT`,
+  `ALTER TABLE "dropship_portals" ADD COLUMN IF NOT EXISTS "customerUpdatesSeenAt" TIMESTAMP(3)`,
   `ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "shipmentWeightKg" DECIMAL(10,3)`,
   `CREATE TABLE IF NOT EXISTS "dropship_stock" (
     "customerId" TEXT NOT NULL REFERENCES "customers"("id") ON DELETE CASCADE ON UPDATE CASCADE,
