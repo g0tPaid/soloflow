@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileCheck2, FileText, MessageCircle, RefreshCw, XCircle, Clock3, CheckCircle2 } from 'lucide-react';
 import { api, type CustomerNdaRecord } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { NdaWhatsappStatus } from './nda-whatsapp-status';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 const statusLabel: Record<CustomerNdaRecord['status'], string> = {
@@ -46,6 +47,7 @@ export function CustomerNdaPanel({ customerId, organizationId }: { customerId: s
     queryKey: ['customer-ndas', organizationId, customerId],
     queryFn: () => api.customerNdas.listForCustomer(token!, organizationId, customerId),
     enabled: !!token && !!organizationId,
+    refetchInterval: 15000,
   });
 
   const refresh = async () => {
@@ -129,6 +131,7 @@ export function CustomerNdaPanel({ customerId, organizationId }: { customerId: s
               <p>Expires: {dateLabel(active.expiresAt)}</p>
             </div>
 
+            <NdaWhatsappStatus record={active} />
             {(active.status === 'DRAFT' || active.status === 'PENDING') ? (
               <div className="space-y-3 border-t pt-3">
                 <label className="flex items-start gap-2 text-sm">
@@ -161,6 +164,7 @@ export function CustomerNdaPanel({ customerId, organizationId }: { customerId: s
               <p className="font-medium">{record.number}</p>
               <p className="text-xs text-muted-foreground">{statusLabel[record.status]} · {record.status === 'SIGNED' ? dateLabel(record.signedAt) : dateLabel(record.cancelledAt)}</p>
               {record.signerName ? <p className="text-xs text-muted-foreground">Signed by {record.signerName}</p> : null}
+              <div className="mt-2"><NdaWhatsappStatus record={record} /></div>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline" className="gap-1" disabled={busy} onClick={() => void download(record)}>
