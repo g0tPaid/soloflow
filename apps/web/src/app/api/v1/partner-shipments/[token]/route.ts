@@ -18,7 +18,7 @@ export const dynamic = 'force-dynamic';
 const headers = {
   'Cache-Control': 'private, no-store',
   'Content-Type': 'text/html; charset=utf-8',
-  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
   'X-Robots-Tag': 'noindex, nofollow, noarchive',
@@ -914,17 +914,18 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
 @media(max-width:660px){.wallet-stage-segments{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.wallet-glass-stage{min-height:64px}.wallet-segment-label{font-size:10px}}
 
 
-.private-updates{margin:10px 0 14px;border:1px solid #e6dce4;border-radius:17px;background:linear-gradient(145deg,#fffffff5,#f8f3f8dc);color:#17171b;box-shadow:inset 0 1px 0 #fff,0 4px 14px #3822320d;-webkit-backdrop-filter:blur(16px) saturate(140%);backdrop-filter:blur(16px) saturate(140%)}
+@font-face{font-family:"Instrument Sans";src:url("/fonts/instrument-sans.ttf") format("truetype");font-style:normal;font-weight:400 700;font-display:swap}
+.private-updates{font-family:"Instrument Sans",system-ui,sans-serif;margin:10px 0 14px;border:1px solid #e6dce4;border-radius:17px;background:linear-gradient(145deg,#fffffff5,#f8f3f8dc);color:#17171b;box-shadow:inset 0 1px 0 #fff,0 4px 14px #3822320d;-webkit-backdrop-filter:blur(16px) saturate(140%);backdrop-filter:blur(16px) saturate(140%)}
 .private-updates-panel>summary{display:flex;align-items:center;gap:10px;min-height:58px;padding:9px 12px;margin:0;border:0;box-sizing:border-box;cursor:pointer}
 .private-updates-panel>summary:focus-visible{outline:2px solid #a31136;outline-offset:-3px;border-radius:16px}
 .private-updates-logo{display:block;flex:none;border-radius:6px;object-fit:contain}
 .private-updates-summary-copy{flex:1;min-width:0;border-left:1px solid #e5e5e9;padding-left:10px}
-.private-updates-heading{display:block;font-size:13px;font-weight:750;line-height:1.3;overflow-wrap:anywhere}
-.private-updates-preview{display:block;margin-top:3px;font-size:12px;line-height:1.3;color:#565963;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.private-updates-heading{display:block;font-size:13px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.private-updates-preview{display:block;margin-top:3px;font-size:12px;font-weight:400;line-height:1.3;color:#565963;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .private-updates-panel[open]>summary .private-updates-preview{display:none}
 .private-updates-panel>summary .wallet-chevron{flex:none;margin:0 2px 0 0}
 .private-updates-content{border-top:1px solid #e5e5e9;padding:0 12px 4px}
-.private-update-unread{flex:none;color:#b00f39;font-size:11px;font-weight:800;white-space:nowrap}
+.private-update-unread{flex:none;padding:3px 7px;border-radius:999px;background:#fae2eb;color:#a81136;font-size:11px;font-weight:700;line-height:1.2;white-space:nowrap}
 .private-update-unread:not([hidden])::after{content:" new"}
 .private-update-unread[hidden]{display:none}
 .private-update-item{padding:8px 0;overflow-wrap:anywhere}.private-update-item+.private-update-item{border-top:1px solid #eee8ec}
@@ -971,7 +972,7 @@ document.addEventListener('click', async event => {
   }
 });
 const walletOpen=new Map();document.addEventListener('click',e=>{const button=e.target.closest?.('button[data-stage-open]');if(!button)return;const card=button.closest('.wallet-order');const details=card?.querySelector('.wallet-order-details');const target=button.dataset.stageOpen?document.getElementById(button.dataset.stageOpen):details;if(details&&(!target||target===details||details.contains(target)))details.open=true;if(target){target.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(button.dataset.stageOpen)target.focus({preventScroll:true})}});document.addEventListener('toggle',e=>{const el=e.target;if(el instanceof HTMLDetailsElement&&el.matches('.wallet-details'))walletOpen.set(el.dataset.order,el.open)},true);document.addEventListener('click',async e=>{const button=e.target.closest?.('.wallet-copy');if(!button)return;try{await navigator.clipboard.writeText(button.dataset.copy);button.textContent='Copied'}catch{button.textContent=button.dataset.copyLabel?'Select the number above':'Select tracking number above'}setTimeout(()=>{if(button.isConnected)button.textContent=button.dataset.copyLabel||'Copy tracking no.'},2000)});let busy=false,etag='',qcBusy=false;document.addEventListener('click',async e=>{const button=e.target.closest?.('button[data-qc]');if(!button||qcBusy)return;const panel=button.closest('.qc-decision');if(!panel)return;const decision=button.dataset.qc;const reason=(panel.querySelector('textarea')?.value||'').trim();const feedback=panel.querySelector('.qc-feedback');if(decision==='ISSUE'&&!reason){feedback.textContent='Please describe the issue.';return}if(decision==='APPROVED'&&!window.confirm('Approve these QC photos and allow shipment?'))return;qcBusy=true;const buttons=panel.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);feedback.textContent='Submitting…';try{const url=new URL(location.href);url.search='';const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number:panel.dataset.number,revision:panel.dataset.revision,decision,reason}),cache:'no-store',credentials:'same-origin',redirect:'error'});if(!response.ok)throw Error('The decision could not be confirmed. Refresh and check your order.');location.reload()}catch(err){feedback.textContent=err.message||'Please refresh and check your order.';buttons.forEach(b=>b.disabled=false)}finally{qcBusy=false}});async function refreshOrders(){if(busy||qcBusy||googleWalletBusy||document.querySelector('.portal-rfq-dialog[open]')||document.hidden||window.getSelection()?.toString()||document.querySelector('.qc-report[open]'))return;busy=true;try{const url=new URL(location.href);url.searchParams.set('enriched','1');const response=await fetch(url,{cache:'no-store',credentials:'same-origin',redirect:'error',headers:etag?{'If-None-Match':etag}:{}});if(response.status===304)return;if(!response.ok&&response.status!==404)return;const doc=new DOMParser().parseFromString(await response.text(),'text/html');const next=doc.querySelector('main');const current=document.querySelector('main');if(!next||!current||googleWalletBusy||document.querySelector('.portal-rfq-dialog[open]'))return;if(next.innerHTML!==current.innerHTML){const y=window.scrollY;current.replaceChildren(...Array.from(next.childNodes));for(const el of current.querySelectorAll('.wallet-details')){if(walletOpen.has(el.dataset.order))el.open=walletOpen.get(el.dataset.order)}window.scrollTo(0,y)}delete current.dataset.deferred;etag=response.headers.get('etag')||''}catch{}finally{busy=false;void syncPrivateUpdates()}}if(document.querySelector('main[data-deferred]'))setTimeout(refreshOrders,500);setInterval(refreshOrders,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOrders()});` + quoteRequestScript + `
-let privateUpdatesReadThrough='',privateUpdatesMarkBusy=false;
+let privateUpdatesReadThrough='',privateUpdatesAnimatedThrough='',privateUpdatesMarkBusy=false;
 async function syncPrivateUpdates(){
   const panel=document.querySelector('.private-updates-panel');
   if(!panel)return;
@@ -979,7 +980,23 @@ async function syncPrivateUpdates(){
   const through=panel.dataset.readThrough||'';
   if(!badge||!through)return;
   if(privateUpdatesReadThrough>=through){badge.hidden=true;badge.dataset.count='0';badge.textContent='0';badge.setAttribute('aria-label','0 unread updates');return;}
-  if(!panel.open||document.hidden||privateUpdatesMarkBusy||Number(badge.dataset.count)<=0)return;
+  if(document.hidden||Number(badge.dataset.count)<=0)return;
+  if(!panel.open){
+    if(through>privateUpdatesAnimatedThrough){
+      privateUpdatesAnimatedThrough=through;
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        panel.querySelector('.private-updates-logo')?.animate?.([
+          {transform:'scale(1)',filter:'drop-shadow(0 0 0 transparent)'},
+          {transform:'scale(1.12)',filter:'drop-shadow(0 0 5px #e3214666)'},
+          {transform:'scale(1)',filter:'drop-shadow(0 0 0 transparent)'}
+        ],{duration:470,easing:'ease-in-out'});
+        badge.animate?.([{opacity:0,transform:'scale(.8)'},{opacity:1,transform:'scale(1)'}],
+          {duration:300,easing:'ease-out'});
+      }
+    }
+    return;
+  }
+  if(privateUpdatesMarkBusy)return;
   privateUpdatesMarkBusy=true;
   try{
     const url=new URL(location.href);url.search='';url.hash='';
