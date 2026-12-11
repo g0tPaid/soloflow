@@ -632,9 +632,22 @@ function renderPrivateUpdates(data:CustomerUpdatesPage|null,page:number,view:str
   const unread=Number.isSafeInteger(data.unreadCount)&&Number(data.unreadCount)>0?Number(data.unreadCount):0;
   const through=typeof data.readThrough==='string'&&Number.isFinite(Date.parse(data.readThrough))?new Date(data.readThrough).toISOString():'';
   const badge=through?'<span class="private-update-unread" data-count="'+unread+'" role="status" aria-live="polite" aria-label="'+unread+' unread updates"'+(unread?'':' hidden')+'>'+(unread>99?'99+':String(unread))+'</span>':'';
-  const first=page===1&&data.updates.length?entry(data.updates[0]):'';
-  const rest=page===1?data.updates.slice(1):data.updates;
-  return '<section class="private-updates" id="private-updates" aria-label="Updates from Sourcing.center Customer Relations"><details class="wallet-details private-updates-panel" data-order="customer-private-updates-panel"'+(through?' data-read-through="'+through+'"':'')+(page>1?' open':'')+'><summary><span aria-hidden="true">◉</span><span class="private-updates-heading">Updates from Sourcing.center Customer Relations</span>'+badge+'<i class="wallet-chevron" aria-hidden="true"></i></summary><div class="private-updates-content">'+first+(rest.length||paging?'<details class="wallet-details private-update-details" data-order="customer-private-updates"'+(page>1?' open':'')+'><summary>View all updates <i class="wallet-chevron"></i></summary>'+rest.map(entry).join('')+(paging?'<div class="private-update-pages">'+paging+'</div>':'')+'</details>':'')+'<div class="private-update-byline">Sourcing Center Team</div></div></details></section>';
+  const latest = data.updates.reduce<CustomerUpdatesPage['updates'][number] | undefined>(
+    (newest, update) => !newest || update.createdAt > newest.createdAt ? update : newest,
+    undefined,
+  );
+  const preview = latest && page === 1
+    ? '<span class="private-updates-preview">'+escapeHtml(latest.message.trim() || latest.title)+'</span>'
+    : '';
+  return '<section class="private-updates" id="private-updates" aria-label="Updates from Sourcing.center Customer Relations">'+
+    '<details class="wallet-details private-updates-panel" data-order="customer-private-updates-panel"'+
+    (through?' data-read-through="'+through+'"':'')+(page>1?' open':'')+'>'+
+    '<summary><img class="private-updates-logo" src="/icons/icon-192.png" width="32" height="32" alt="">'+
+    '<span class="private-updates-summary-copy"><span class="private-updates-heading">Updates from Sourcing.center Customer Relations</span>'+
+    preview+'</span>'+badge+'<i class="wallet-chevron" aria-hidden="true"></i></summary>'+
+    '<div class="private-updates-content">'+data.updates.map(entry).join('')+
+    (paging?'<nav class="private-update-pages" aria-label="Update history">'+paging+'</nav>':'')+
+    '</div></details></section>';
 }
 
 const styles = `
@@ -900,10 +913,21 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
 @media(max-width:660px){.wallet-stage-segments{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.wallet-glass-stage{min-height:64px}.wallet-segment-label{font-size:10px}}
 
 
-.private-updates{margin:10px 0 14px;padding:7px 14px;border:1px solid #eadce2;border-radius:17px;background:#fff;box-shadow:0 3px 10px #38223208;color:#29242a}
-.private-updates-panel>summary{font-size:13px;line-height:1.3;margin:0;padding:0;border:0;min-height:32px;font-weight:750;color:#8e1744;display:flex;align-items:center;gap:7px;cursor:pointer}.private-updates-heading{flex:1;min-width:0;overflow-wrap:anywhere}.private-updates-panel>summary .wallet-chevron{flex:none;margin-left:auto}.private-updates-panel[open]>summary{margin-bottom:8px}.private-updates-content{border-top:1px solid #eee8ec;padding-top:3px}.private-update-unread{display:inline-flex;flex:none;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#e32146;color:#fff;font-size:11px;font-weight:800;line-height:1;box-sizing:border-box}.private-update-unread[hidden]{display:none}
+.private-updates{margin:10px 0 14px;border:1px solid #dedfe4;border-radius:14px;background:#fff;color:#17171b}
+.private-updates-panel>summary{display:flex;align-items:center;gap:10px;min-height:58px;padding:9px 12px;margin:0;border:0;box-sizing:border-box;cursor:pointer}
+.private-updates-panel>summary:focus-visible{outline:2px solid #a31136;outline-offset:-3px;border-radius:13px}
+.private-updates-logo{display:block;flex:none;border-radius:8px;object-fit:contain}
+.private-updates-summary-copy{flex:1;min-width:0;border-left:1px solid #e5e5e9;padding-left:10px}
+.private-updates-heading{display:block;font-size:13px;font-weight:750;line-height:1.3;overflow-wrap:anywhere}
+.private-updates-preview{display:block;margin-top:3px;font-size:12px;line-height:1.3;color:#565963;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.private-updates-panel[open]>summary .private-updates-preview{display:none}
+.private-updates-panel>summary .wallet-chevron{flex:none;margin:0 2px 0 0}
+.private-updates-content{border-top:1px solid #e5e5e9;padding:0 12px 4px}
+.private-update-unread{flex:none;color:#b00f39;font-size:11px;font-weight:800;white-space:nowrap}
+.private-update-unread:not([hidden])::after{content:" new"}
+.private-update-unread[hidden]{display:none}
 .private-update-item{padding:8px 0;overflow-wrap:anywhere}.private-update-item+.private-update-item{border-top:1px solid #eee8ec}
-.private-update-meta{font-size:10px;color:#79717a;margin-bottom:5px}.private-update-item h3{font-size:13px;margin:0 0 5px;font-weight:700}.private-update-item p{font-size:13px;line-height:1.5;margin:0;white-space:pre-wrap}.private-update-attachments{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}.private-update-photo{display:block;width:74px;height:74px;border-radius:8px;overflow:hidden;background:#f3f1f4}.private-update-photo img{width:100%;height:100%;object-fit:cover}.private-update-file,.private-update-pages a{font-size:11px;color:#8e1744;padding:7px 9px;border:1px solid #e8d9e0;border-radius:8px;text-decoration:none}.private-update-pages{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.private-update-details>summary{min-height:32px;padding:7px 0;color:#8e1744}.private-update-details>summary .wallet-chevron{margin-left:auto}.private-update-byline{font-size:10px;color:#79717a;border-top:1px solid #eee8ec;margin-top:6px;padding-top:7px}
+.private-update-meta{font-size:10px;color:#79717a;margin-bottom:5px}.private-update-item h3{font-size:13px;margin:0 0 5px;font-weight:700}.private-update-item p{font-size:13px;line-height:1.5;margin:0;white-space:pre-wrap}.private-update-attachments{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}.private-update-photo{display:block;width:74px;height:74px;border-radius:8px;overflow:hidden;background:#f3f1f4}.private-update-photo img{width:100%;height:100%;object-fit:cover}.private-update-file,.private-update-pages a{font-size:11px;color:#8e1744;padding:7px 9px;border:1px solid #e8d9e0;border-radius:8px;text-decoration:none}.private-update-pages{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 ` + quoteRequestStyles;
 
 const refreshScript = `let googleWalletBusy = false;

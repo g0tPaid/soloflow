@@ -26,7 +26,7 @@ describe('private partner shipment view', () => {
     expect(older).toContain('<details class="wallet-details private-updates-panel" data-order="customer-private-updates-panel" open>');
     expect(html).toContain('Production started &lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).not.toContain('<script>alert(1)</script>');
-    expect(html).toContain('View all updates');
+    expect(html).toContain('class="private-updates-preview"');
     expect(html).toContain('href="?updateAttachment='+'a'.repeat(25)+'"');
     expect(html.indexOf('class="private-updates"')).toBeGreaterThan(html.indexOf('class="sc-announcement"'));
     expect(html.indexOf('class="private-updates"')).toBeLessThan(html.indexOf('aria-label="Order overview"'));
