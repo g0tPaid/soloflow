@@ -1,4 +1,4 @@
-import { countryForWhatsApp, inboundContacts, onboardContact } from './whatsapp-onboarding';
+import { countryForWhatsApp, inboundContacts, onboardContact, mashreqPaymentReplies } from './whatsapp-onboarding';
 import type { PrismaService } from './prisma/prisma.service';
 
 describe('WhatsApp inbound onboarding', () => {
@@ -61,4 +61,30 @@ describe('WhatsApp inbound onboarding', () => {
     expect(await onboardContact(prisma, 'org', { number, name: 'Buyer' })).toBeNull();
     expect(tx.customer.create).not.toHaveBeenCalled();
   });
+  it('only returns configured Bank of China instructions for a verified unpaid invoice in the matching currency', async () => {
+    const vars = { PORTAL_BOC_HOLDER: 'Test company', PORTAL_BOC_ACCOUNT: 'test-account', PORTAL_BOC_SWIFT: 'TESTSWIFT', PORTAL_BOC_USD_HOLDER: '', PORTAL_BOC_USD_ACCOUNT: '', PORTAL_BOC_USD_SWIFT: '' };
+    const previous = Object.fromEntries(Object.keys(vars).map(key => [key, process.env[key]]));
+    Object.assign(process.env, vars);
+    try {
+      const invoice = { number: 'INV-TEST', status: 'SENT', currency: 'CNY',
+        total: { greaterThan: () => true }, amountPaid: 0,
+        customer: { organizationId: 'cmrem7stc0002o30ltqmas7oh', phone: '+' + number, alternatePhone: null } };
+      const findUnique = jest.fn().mockResolvedValue(invoice);
+      const prisma = { invoice: { findUnique } } as unknown as PrismaService;
+      const request = event({ text: { body: 'Please send me the Bank of China details for invoice INV-TEST' } });
+      expect((await mashreqPaymentReplies(prisma, request, now))[0].text).toContain('Account number: test-account');
+      findUnique.mockResolvedValue({ ...invoice, currency: 'USD' });
+      expect((await mashreqPaymentReplies(prisma, request, now))[0].text).not.toContain('test-account');
+      findUnique.mockResolvedValue({ ...invoice, customer: { ...invoice.customer, phone: '+8613800000000' } });
+      expect((await mashreqPaymentReplies(prisma, request, now))[0].text).not.toContain('test-account');
+      findUnique.mockResolvedValue({ ...invoice, status: 'PAID' });
+      expect((await mashreqPaymentReplies(prisma, request, now))[0].text).not.toContain('test-account');
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
 });

@@ -97,7 +97,6 @@ export async function mashreqPaymentReplies(prisma: PrismaService, event: any, n
   const account = process.env.PORTAL_MASHREQ_ACCOUNT?.trim();
   const iban = process.env.PORTAL_MASHREQ_IBAN?.trim();
   const swift = process.env.PORTAL_MASHREQ_SWIFT?.trim();
-  if (!holder || !account || !iban || !swift) return replies;
   const phoneMatches = (saved: string | null, sender: string) => {
     const digits = saved?.replace(/\D/g, '');
     return digits === sender || digits === '00' + sender;
@@ -114,11 +113,13 @@ export async function mashreqPaymentReplies(prisma: PrismaService, event: any, n
             typeof message.id !== 'string' || !message.id || message.id.length > 250 ||
             typeof message.from !== 'string' || !/^[1-9]\d{6,14}$/.test(message.from) ||
             !Number.isFinite(age) || age < -300 || age > 23 * 3600) continue;
-        const request = /^Please send me the Mashreq bank details for invoice ([^\r\n]{1,250})$/i.exec(message.text.body.trim());
+        const request = /^Please send me the (Mashreq bank|Bank of China) details for invoice ([^\r\n]{1,250})$/i.exec(message.text.body.trim());
         if (!request) continue;
+        const boc = request[1].toLowerCase() === 'bank of china';
+        if (!boc && (!holder || !account || !iban || !swift)) continue;
         const invoice = await prisma.invoice.findUnique({
-          where: { organizationId_number: { organizationId, number: request[1].trim() } },
-          select: { number: true, status: true, total: true, amountPaid: true,
+          where: { organizationId_number: { organizationId, number: request[2].trim() } },
+          select: { number: true, status: true, total: true, amountPaid: true, currency: true,
             customer: { select: { organizationId: true, phone: true, alternatePhone: true } } },
         });
         const customer = invoice?.customer;
@@ -126,11 +127,34 @@ export async function mashreqPaymentReplies(prisma: PrismaService, event: any, n
           (phoneMatches(customer.phone, message.from) || phoneMatches(customer.alternatePhone, message.from)) &&
           ['SENT', 'VIEWED', 'PARTIAL', 'OVERDUE'].includes(invoice.status) &&
           invoice.total.greaterThan(invoice.amountPaid);
-        const text = verified && invoice
-          ? ['Mashreq Bank transfer details for invoice ' + invoice.number, 'Account holder: ' + holder,
-            'Account number: ' + account, 'IBAN: ' + iban, 'SWIFT/BIC: ' + swift,
-            'Please include your invoice number as the transfer reference.'].join('\n')
-          : 'We couldn’t verify this Mashreq payment request. Please contact our team here for help.';
+        let text: string;
+        if (!boc) {
+          text = verified && invoice
+            ? ['Mashreq Bank transfer details for invoice ' + invoice.number, 'Account holder: ' + holder,
+              'Account number: ' + account, 'IBAN: ' + iban, 'SWIFT/BIC: ' + swift,
+              'Please include your invoice number as the transfer reference.'].join('\n')
+            : 'We couldn’t verify this Mashreq payment request. Please contact our team here for help.';
+        } else {
+          text = 'We couldn’t verify this Bank of China payment request or bank details are unavailable for this currency. Please contact our team here for help.';
+          if (verified && invoice) {
+            const currency = invoice.currency.trim().toUpperCase();
+            const prefix = currency === 'USD' ? 'PORTAL_BOC_USD_' : currency === 'CNY' ? 'PORTAL_BOC_' : null;
+            if (prefix) {
+              const bankHolder = process.env[prefix + 'HOLDER']?.trim();
+              const bankAccount = process.env[prefix + 'ACCOUNT']?.trim();
+              const bankSwift = process.env[prefix + 'SWIFT']?.trim();
+              const branch = process.env[prefix + 'BRANCH']?.trim();
+              const routing = currency === 'CNY' ? process.env.PORTAL_BOC_CNY_ROUTING?.trim() : undefined;
+              if (bankHolder && bankAccount && bankSwift) {
+                text = ['Bank of China transfer details for invoice ' + invoice.number,
+                  'Account currency: ' + currency, 'Account holder: ' + bankHolder,
+                  'Account number: ' + bankAccount, 'SWIFT/BIC: ' + bankSwift,
+                  ...(branch ? ['Branch: ' + branch] : []), ...(routing ? ['CNY bank code: ' + routing] : []),
+                  'Please include your invoice number as the transfer reference.'].join('\n');
+              }
+            }
+          }
+        }
         replies.push({ id: message.id, to: message.from, text });
       }
     }
