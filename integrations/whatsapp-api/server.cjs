@@ -341,7 +341,7 @@ async function ndaSignatureRequest(x,reply){
   try{
     const sent=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{
       method:'POST',headers:{...auth,'Content-Type':'application/json'},
-      body:JSON.stringify({messaging_product:'whatsapp',to:x.to,type:'template',template:{name:schema.name,language:{code:schema.language},components}}),
+      body:JSON.stringify({messaging_product:'whatsapp',to:x.to,type:'template',template:{name:schema.name,language:{code:schema.language},components},...(typeof x.callback==='string'&&/^nda:[a-z0-9]{20,40}:[a-f0-9]{32}$/.test(x.callback)?{biz_opaque_callback_data:x.callback}:{})}),
       signal:AbortSignal.timeout(12000)
     });
     const result=await sent.json();
@@ -355,9 +355,28 @@ void sendProjectMinutes(E,{action:'check'},(_status,result)=>console.log('PROJEC
 
 const eq=(a,b)=>{const x=Buffer.from(a||''),y=Buffer.from(b||'');return x.length===y.length&&crypto.timingSafeEqual(x,y)};http.createServer(async(req,res)=>{const u=new URL(req.url,'http://localhost');const reply=(n,t)=>{res.writeHead(n,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(t))};try{if(u.pathname==='/health')return reply(200,{ok:true});if(u.pathname==='/webhook'&&req.method==='GET'){if(E.WHATSAPP_VERIFY_TOKEN&&u.searchParams.get('hub.mode')==='subscribe'&&eq(u.searchParams.get('hub.verify_token'),E.WHATSAPP_VERIFY_TOKEN)){res.writeHead(200,{'Content-Type':'text/plain'});return res.end(u.searchParams.get('hub.challenge')||'')}return reply(403,{error:'Forbidden'})}if(req.method!=='POST')return reply(404,{error:'Not found'});if(!['/webhook','/send'].includes(u.pathname))return reply(404,{error:'Not found'});const generalAuth=Boolean(E.INTERNAL_API_KEY&&eq(req.headers.authorization,'Bearer '+E.INTERNAL_API_KEY));const welcomeAuth=Boolean(E.SOLOFLOW_WELCOME_KEY&&eq(req.headers.authorization,'Bearer '+E.SOLOFLOW_WELCOME_KEY));if(u.pathname==='/send'&&!generalAuth&&!welcomeAuth)return reply(403,{error:'Forbidden'});let chunks=[],size=0;for await(const c of req){size+=c.length;if(size>1048576)return reply(413,{error:'Too large'});chunks.push(c)}const body=Buffer.concat(chunks);if(u.pathname==='/webhook'){if(!E.META_APP_SECRET)return reply(503,{error:'Not configured'});const sig='sha256='+crypto.createHmac('sha256',E.META_APP_SECRET).update(body).digest('hex');if(!eq(req.headers['x-hub-signature-256'],sig))return reply(403,{error:'Forbidden'});const event=JSON.parse(body);if(event.object!=='whatsapp_business_account')return reply(400,{error:'Invalid event'});console.log('Verified WhatsApp webhook received');
 if(E.SOLOFLOW_ONBOARDING_URL && E.SOLOFLOW_WELCOME_KEY){
-  // The original Meta signature was verified above. Only forward inbound messages
-  // for the configured WABA and phone, never delivery receipts or unrelated events.
+  // The original Meta signature was verified above. Forward only receipts for our WABA and phone.
   const entries=Array.isArray(event.entry)?event.entry:[];
+  const statuses=[];
+  for(const entry of entries){
+    if(entry?.id!==E.WHATSAPP_WABA_ID||!Array.isArray(entry.changes))continue;
+    for(const change of entry.changes){
+      if(change?.field!=='messages'||change.value?.metadata?.phone_number_id!==E.WHATSAPP_PHONE_NUMBER_ID||!Array.isArray(change.value?.statuses))continue;
+      for(const status of change.value.statuses){
+        if(typeof status?.id!=='string'||!['sent','delivered','read','failed'].includes(status.status))continue;
+        statuses.push({id:status.id,status:status.status,timestamp:status.timestamp,callback:status.biz_opaque_callback_data,errorCode:status.errors?.[0]?.code,reason:status.errors?.[0]?.title});
+      }
+    }
+  }
+  if(statuses.length){
+    const endpoint=new URL(E.SOLOFLOW_ONBOARDING_URL);
+    if(endpoint.protocol!=='https:'||endpoint.hostname!=='api-production-acd5.up.railway.app'||endpoint.pathname!=='/api/v1/whatsapp/onboarding'||endpoint.search||endpoint.hash||endpoint.username||endpoint.password)return reply(503,{error:'Invalid receipt endpoint'});
+    for(let i=0;i<statuses.length;i+=100){
+      const result=await fetch(new URL('/api/v1/public-ndas/whatsapp-status',endpoint),{method:'POST',headers:{Authorization:'Bearer '+E.SOLOFLOW_WELCOME_KEY,'Content-Type':'application/json'},body:JSON.stringify({statuses:statuses.slice(i,i+100)}),redirect:'error',signal:AbortSignal.timeout(10000)});
+      if(!result.ok)return reply(503,{error:'Delivery receipt processing temporarily unavailable'});
+    }
+  }
+  // Existing inbound-message forwarding stays separate.
   const relevant=entries.some(entry=>entry?.id===E.WHATSAPP_WABA_ID &&
     Array.isArray(entry.changes) && entry.changes.some(change=>change?.field==='messages' &&
       change.value?.metadata?.phone_number_id===E.WHATSAPP_PHONE_NUMBER_ID && Array.isArray(change.value?.messages) &&
