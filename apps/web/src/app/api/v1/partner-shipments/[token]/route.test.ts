@@ -55,7 +55,7 @@ describe('private partner shipment view', () => {
     expect((await POST(req('https://evil.example'),params)).status).toBe(403);
     expect(upstream).not.toHaveBeenCalled();
     expect((await POST(req('https://sourcing.center'),params)).status).toBe(200);
-    expect(JSON.parse(upstream.mock.calls[0][1].body)).toEqual({token,operation:'mark-read',through});
+    expect(JSON.parse((upstream.mock.calls[0] as unknown as [string,RequestInit])[1].body as string)).toEqual({token,operation:'mark-read',through});
   });
   it('does not expose an attachment rejected by the private customer API',async()=>{
     vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>new Response(null,{status:404})));
