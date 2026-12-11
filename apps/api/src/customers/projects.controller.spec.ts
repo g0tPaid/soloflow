@@ -75,7 +75,7 @@ describe('project stage completion', () => {
   it('validates and saves meeting minutes without overwriting project stages', async () => {
     const meetingMinutes = { date:'2026-12-08', time:'14:30', timeZone:'Asia/Shanghai', participants:'Buyer and sourcing team', discussion:'Agreed on sample materials.' };
     await controller.update('org-1', request as never, 'project-1', { details:{ meetingMinutes } });
-    expect(prisma.sourcingProject.updateMany.mock.calls[0][0].data.details).toEqual({ completedStages:[], meetingMinutes });
+    expect(prisma.sourcingProject.updateMany.mock.calls[0][0].data.details).toEqual({ completedStages:[], meetingMinutes: {...meetingMinutes, visibleInPortal:false} });
     await expect(controller.update('org-1', request as never, 'project-1', {
       details:{ meetingMinutes:{ ...meetingMinutes, time:'25:00' } },
     })).rejects.toBeInstanceOf(BadRequestException);

@@ -625,6 +625,24 @@ function shipmentPhotos(paths: string[]) {
   }).join('') + '</div>';
 }
 
+type CustomerUpdatesPage = { updates: {id:string;title:string;message:string;pinned:boolean;createdAt:string;attachments:{id:string;name:string;mime:string}[]}[];hasMore:boolean };
+function renderPrivateUpdates(data:CustomerUpdatesPage|null,page:number,view:string,filter:string){
+  if(!data||!Array.isArray(data.updates)||(!data.updates.length&&page===1))return '';
+  const entry=(u:CustomerUpdatesPage['updates'][number])=>{
+    const date=new Date(u.createdAt);const timestamp=Number.isFinite(date.getTime())?date.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Shanghai'})+' · '+date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai'})+' GMT+8':'';
+    const attachments=(u.attachments??[]).filter(f=>/^[a-z0-9]{20,40}$/.test(f.id)).map(f=>{
+      const href='?updateAttachment='+encodeURIComponent(f.id);
+      return f.mime==='image/jpeg'||f.mime==='image/png'?'<a class="private-update-photo" href="'+href+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="'+href+'" alt="'+escapeHtml(f.name)+'"></a>':'<a class="private-update-file" href="'+href+'" download>Download '+escapeHtml(f.name)+'</a>';
+    }).join('');
+    return '<article class="private-update-item"><div class="private-update-meta">'+escapeHtml(timestamp)+(u.pinned?' · Pinned':'')+'</div>'+(u.title?'<h3>'+escapeHtml(u.title)+'</h3>':'')+'<p>'+escapeHtml(u.message)+'</p>'+(attachments?'<div class="private-update-attachments">'+attachments+'</div>':'')+'</article>';
+  };
+  const link=(p:number)=>'?view='+encodeURIComponent(view)+(filter?'&amp;orders='+encodeURIComponent(filter):'')+'&amp;updatesPage='+p+'#private-updates';
+  const paging=(page>1?'<a href="'+link(page-1)+'">Previous updates</a>':'')+(data.hasMore?'<a href="'+link(page+1)+'">Older updates</a>':'');
+  const first=page===1&&data.updates.length?entry(data.updates[0]):'';
+  const rest=page===1?data.updates.slice(1):data.updates;
+  return '<section class="private-updates" id="private-updates" aria-label="Updates from our team"><h2><span aria-hidden="true">◉</span> Updates from our team</h2>'+first+(rest.length||paging?'<details class="wallet-details private-update-details" data-order="customer-private-updates"'+(page>1?' open':'')+'><summary>View all updates <i class="wallet-chevron"></i></summary>'+rest.map(entry).join('')+(paging?'<div class="private-update-pages">'+paging+'</div>':'')+'</details>':'')+'<div class="private-update-byline">Sourcing Center Team</div></section>';
+}
+
 const styles = `
 .vip-welcome .dropship-partner-line{order:1;width:100%;display:flex;justify-content:center;margin:3px 0 1px}.dropship-partner-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid #c6d9f5;border-radius:999px;background:linear-gradient(135deg,#f1f7ff,#dceaff);color:#28568b;font-size:11px;line-height:1.2;font-weight:750;letter-spacing:.15px;box-shadow:0 2px 8px #244d7910}.dropship-partner-badge svg{width:15px;height:15px;flex:none}
 
@@ -887,6 +905,11 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
 @media(max-width:600px){.wallet-visible-qc .shipment-photos a{flex-basis:76px}}.wallet-package-image{display:block;width:min(100%,280px);margin-top:8px}.wallet-package-image img{width:100%;max-height:240px;object-fit:contain;border-radius:12px;background:#fff}
 @media(max-width:660px){.wallet-stage-segments{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.wallet-glass-stage{min-height:64px}.wallet-segment-label{font-size:10px}}
 
+
+.private-updates{margin:10px 0 14px;padding:12px 14px;border:1px solid #eadce2;border-radius:17px;background:#fff;box-shadow:0 3px 10px #38223208;color:#29242a}
+.private-updates h2{font-size:14px;margin:0 0 10px;font-weight:750;color:#8e1744;display:flex;align-items:center;gap:7px}.private-updates h2 span{font-size:13px}
+.private-update-item{padding:8px 0;overflow-wrap:anywhere}.private-update-item+.private-update-item{border-top:1px solid #eee8ec}
+.private-update-meta{font-size:10px;color:#79717a;margin-bottom:5px}.private-update-item h3{font-size:13px;margin:0 0 5px;font-weight:700}.private-update-item p{font-size:13px;line-height:1.5;margin:0;white-space:pre-wrap}.private-update-attachments{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}.private-update-photo{display:block;width:74px;height:74px;border-radius:8px;overflow:hidden;background:#f3f1f4}.private-update-photo img{width:100%;height:100%;object-fit:cover}.private-update-file,.private-update-pages a{font-size:11px;color:#8e1744;padding:7px 9px;border:1px solid #e8d9e0;border-radius:8px;text-decoration:none}.private-update-pages{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.private-update-details>summary{min-height:32px;padding:7px 0;color:#8e1744}.private-update-details>summary .wallet-chevron{margin-left:auto}.private-update-byline{font-size:10px;color:#79717a;border-top:1px solid #eee8ec;margin-top:6px;padding-top:7px}
 ` + quoteRequestStyles;
 
 const refreshScript = `let googleWalletBusy = false;
@@ -1018,6 +1041,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     try { return await invoiceDownload(token, invoiceNumber); }
     catch { return new Response(null, { status: 503, headers }); }
   }
+  const updateAttachmentId=search.get('updateAttachment');
+  if(updateAttachmentId!==null){
+    const fileHeaders={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; sandbox"};
+    if(!/^[a-z0-9]{20,40}$/.test(updateAttachmentId))return new Response(null,{status:404,headers:fileHeaders});
+    try{
+      const result=await fetch(getServerApiBaseUrl()+'/dropship-portal/customer-updates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,operation:'attachment',id:updateAttachmentId}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+      if(!result.ok)return new Response(null,{status:result.status===404?404:503,headers:fileHeaders});
+      const {name,mime,data}=await result.json();
+      if(typeof name!=='string'||typeof data!=='string'||data.length>7000000||!['image/jpeg','image/png','application/pdf','video/mp4'].includes(mime)||!/^[A-Za-z0-9+/]+={0,2}$/.test(data))return new Response(null,{status:404,headers:fileHeaders});
+      const fileName=name.replace(/[^A-Za-z0-9._-]/g,'_').slice(0,120)||'attachment';
+      const inline=mime==='image/jpeg'||mime==='image/png';
+      return new Response(new Uint8Array(Buffer.from(data,'base64')),{headers:{...fileHeaders,'Content-Type':mime,'Content-Disposition':(inline?'inline':'attachment')+'; filename="'+fileName+'"'}});
+    }catch{return new Response(null,{status:503,headers:fileHeaders})}
+  }
   const packagePhotoId = search.get('packagePhoto');
   const photoId = packagePhotoId ?? search.get('qcPhoto');
   if (photoId !== null) {
@@ -1035,7 +1072,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     } catch { return new Response(null, { status: 503, headers: photoHeaders }); }
   }
   try {
-    type PortalData = { partner: string; portalAnnouncement?: string; portalAnnouncementSpeed?: number; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; customerWallet?: PortalWallet | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
+    type PortalData = { partner: string; customerUpdatesAvailable?: boolean; portalAnnouncement?: string; portalAnnouncementSpeed?: number; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; customerWallet?: PortalWallet | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
+    const updatePageRaw=search.get('updatesPage')||'1';
+    const updatePage=/^\d{1,5}$/.test(updatePageRaw)?Math.max(1,Number(updatePageRaw)):1;
     const projectsPromise: Promise<CustomerProject[]> = process.env.SOURCING_PROJECTS_ENABLED === 'true'
       ? fetch(getServerApiBaseUrl() + '/dropship-portal/projects', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500)})
         .then(async r=>r.ok?await r.json() as CustomerProject[]:[]).catch(()=>[])
@@ -1066,6 +1105,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     if (upstream.status === 404) return documentBody(unavailable, 404);
     if (!upstream.ok) throw new Error('Shipment service unavailable');
     const data: PortalData = await upstream.json();
+    const updatesPromise:Promise<CustomerUpdatesPage|null>=data.customerUpdatesAvailable===true?fetch(getServerApiBaseUrl()+'/dropship-portal/customer-updates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,page:String(updatePage)}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500)}).then(async r=>r.ok?await r.json() as CustomerUpdatesPage:null).catch(()=>null):Promise.resolve(null);
     // During rolling releases, the previous API version still paginates.
     for (let page = 2; data.hasMore && page <= 9999; page++) {
       const response = await getOrders(page, lightFallback);
@@ -1119,6 +1159,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     const quotations = paymentOnly ? '' : quoteSection((data.quotes ?? []).filter(q=>q.status!=='CONVERTED'), imagesDeferred);
     const archivedQuotations = paymentOnly ? '' : quoteSection((data.quotes ?? []).filter(q=>q.status==='CONVERTED'), imagesDeferred, true);
     const projectCards = paymentOnly ? '' : renderCustomerProjects(await projectsPromise);
+    const privateUpdates=renderPrivateUpdates(await updatesPromise,updatePage,view,filter);
     const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
       .filter(entry => paymentOnly ? invoiceBalance(entry.shipment)?.paid === (filter === 'paid') : !activeOnly || walletState(entry.shipment).active)
       .map((entry, index) => shipmentCard(entry.shipment, entry.photos, imagesDeferred, index, Boolean(data.sourceCustomer), data.portalPaymentsEnabled === true)).join('');
@@ -1128,7 +1169,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       (customerId ? '<p class="customer-id">Customer ID <strong>' + escapeHtml(customerId) + '</strong></p>' : '') +
       (data.sourceCustomer ? '<div class="dropship-partner-line"><span class="dropship-partner-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4M12 11v10M7.5 5l9 4"/></svg>Dropshipping Partner</span></div>' : '') +
       vipArrival() + tierBadge(data.customerTier) + '</div></div>' + customerWalletCard(data.customerWallet) +
-      announcementBanner(data.portalAnnouncement, data.portalAnnouncementSpeed) + orderTabs + overview + paymentSummary(data.shipments, filter, view) + quotations +
+      announcementBanner(data.portalAnnouncement, data.portalAnnouncementSpeed) + privateUpdates + orderTabs + overview + paymentSummary(data.shipments, filter, view) + quotations +
       '<p class="partner wallet-update">' + totalOrders + ' orders · Updates automatically every 30 seconds</p>' +
       (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + (filter ? '&amp;orders=' + filter : '') + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
       (live === null ? '<p class="partner">Live staff tracking is temporarily unavailable. Showing saved order history.</p>' : '') +

@@ -8,6 +8,10 @@ import { PrismaClient } from '@flowbooks/database';
  * invoice create 500s.
  */
 export const REQUIRED_SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS "customer_updates" ("id" TEXT PRIMARY KEY, "organizationId" TEXT NOT NULL REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE, "customerId" TEXT NOT NULL REFERENCES "customers"("id") ON DELETE CASCADE ON UPDATE CASCADE, "title" TEXT NOT NULL DEFAULT '', "message" TEXT NOT NULL, "pinned" BOOLEAN NOT NULL DEFAULT FALSE, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS "customer_updates_org_customer_pinned_created_idx" ON "customer_updates"("organizationId","customerId","pinned","createdAt")`,
+  `CREATE TABLE IF NOT EXISTS "customer_update_attachments" ("id" TEXT PRIMARY KEY, "updateId" TEXT NOT NULL REFERENCES "customer_updates"("id") ON DELETE CASCADE ON UPDATE CASCADE, "name" TEXT NOT NULL, "mime" TEXT NOT NULL, "data" TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS "customer_update_attachments_updateId_idx" ON "customer_update_attachments"("updateId")`,
   `CREATE TABLE IF NOT EXISTS "portal_quote_requests" (
   "id" TEXT NOT NULL PRIMARY KEY,
   "organizationId" TEXT NOT NULL REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE,
