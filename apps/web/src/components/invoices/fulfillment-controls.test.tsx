@@ -3,6 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { FulfillmentControls } from '@/components/invoices/fulfillment-controls';
 import type { FulfillmentStatus } from '@flowbooks/shared';
 
+vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { accessToken: 'test-token' } }) }));
+
 function renderControls(status: FulfillmentStatus | null, layout: 'full' | 'compact' = 'full', qcPhotoCount=0) {
   const onStatusChange = vi.fn();
   const onTrackingSave = vi.fn();
