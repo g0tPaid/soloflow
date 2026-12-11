@@ -931,6 +931,21 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
 .private-update-unread[hidden]{display:none}
 .private-update-item{padding:8px 0;overflow-wrap:anywhere}.private-update-item+.private-update-item{border-top:1px solid #eee8ec}
 .private-update-meta{font-size:10px;color:#79717a;margin-bottom:5px}.private-update-item h3{font-size:13px;margin:0 0 5px;font-weight:700}.private-update-item p{font-size:13px;line-height:1.5;margin:0;white-space:pre-wrap}.private-update-attachments{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}.private-update-photo{display:block;width:74px;height:74px;border-radius:8px;overflow:hidden;background:#f3f1f4}.private-update-photo img{width:100%;height:100%;object-fit:cover}.private-update-file,.private-update-pages a{font-size:11px;color:#8e1744;padding:7px 9px;border:1px solid #e8d9e0;border-radius:8px;text-decoration:none}.private-update-pages{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+
+/* Decorative, header-only money and product rain. No scripts or network assets. */
+.portal-rain-header{position:relative;isolation:isolate;display:grid;place-items:center;min-height:clamp(105px,23vw,145px);margin:0 0 14px;overflow:hidden;background:radial-gradient(ellipse at top,#fff0f0a0,transparent 75%)}
+.portal-rain-header .portal-brand{position:relative;z-index:1;margin:0}
+.portal-rain-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none;mask-image:linear-gradient(to bottom,#000 0%,#000 55%,transparent 100%)}
+.portal-rain-particle{position:absolute;top:0;left:var(--x);font-size:var(--s);line-height:1;opacity:0;animation:portal-rain-fall var(--d) var(--delay) linear infinite}
+@keyframes portal-rain-fall{0%{transform:translate(0,-30px) rotate(-25deg);opacity:0}12%{opacity:.65}65%{opacity:.65}100%{transform:translate(13px,145px) rotate(48deg);opacity:0}}
+.portal-rain-pause{position:absolute;top:4px;right:4px;width:28px;height:28px;opacity:0;z-index:3;cursor:pointer;margin:0}
+.portal-rain-toggle{position:absolute;top:4px;right:4px;z-index:2;width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:#ffffffb5;color:#6b6468;cursor:pointer}
+.portal-rain-toggle span::before{content:"Ⅱ";font-size:13px;font-weight:700}
+.portal-rain-pause:checked~.portal-rain-toggle span::before{content:"▶";font-size:11px}
+.portal-rain-pause:checked~.portal-rain-layer .portal-rain-particle{animation-play-state:paused}
+.portal-rain-pause:focus-visible+.portal-rain-toggle{outline:2px solid #b42333;outline-offset:1px}
+@media(max-width:600px){.portal-rain-header{margin-bottom:8px}}
+@media(prefers-reduced-motion:reduce){.portal-rain-layer,.portal-rain-pause,.portal-rain-toggle{display:none}.portal-rain-header{min-height:0;background:none}}
 ` + quoteRequestStyles;
 
 const refreshScript = `let googleWalletBusy = false;
@@ -1229,7 +1244,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
       .filter(entry => paymentOnly ? invoiceBalance(entry.shipment)?.paid === (filter === 'paid') : !activeOnly || walletState(entry.shipment).active)
       .map((entry, index) => shipmentCard(entry.shipment, entry.photos, imagesDeferred, index, Boolean(data.sourceCustomer), data.portalPaymentsEnabled === true)).join('');
-    return documentBody('<img class="portal-brand" src="/icons/partner-portal-logo.webp" width="930" height="227" fetchpriority="high" alt="Sourcing Center by Seven Color Trading Co Ltd">' +
+    return documentBody('<div class="portal-rain-header"><input class="portal-rain-pause" type="checkbox" id="portal-rain-pause" aria-label="Pause header animation"><label class="portal-rain-toggle" for="portal-rain-pause" title="Pause or resume animation"><span aria-hidden="true"></span></label><div class="portal-rain-layer" aria-hidden="true"><span class="portal-rain-particle" style="--x:4%;--s:23px;--d:5.4s;--delay:-1s">💵</span><span class="portal-rain-particle" style="--x:13%;--s:17px;--d:6.4s;--delay:-4s">🪙</span><span class="portal-rain-particle" style="--x:21%;--s:25px;--d:5.8s;--delay:-2s">📦</span><span class="portal-rain-particle" style="--x:29%;--s:17px;--d:7s;--delay:-6s">🎧</span><span class="portal-rain-particle" style="--x:8%;--s:20px;--d:7.3s;--delay:-5s">👟</span><span class="portal-rain-particle" style="--x:35%;--s:16px;--d:5s;--delay:-3s">💵</span><span class="portal-rain-particle" style="--x:61%;--s:18px;--d:6s;--delay:-1s">🪙</span><span class="portal-rain-particle" style="--x:70%;--s:22px;--d:7s;--delay:-4s">🛍️</span><span class="portal-rain-particle" style="--x:79%;--s:24px;--d:5.2s;--delay:-2s">💵</span><span class="portal-rain-particle" style="--x:90%;--s:23px;--d:6s;--delay:-3s">📦</span><span class="portal-rain-particle" style="--x:83%;--s:19px;--d:7.4s;--delay:-6s">⌚</span><span class="portal-rain-particle" style="--x:94%;--s:16px;--d:5.7s;--delay:-1s">🪙</span><span class="portal-rain-particle" style="--x:51%;--s:16px;--d:6.7s;--delay:-5s">📦</span><span class="portal-rain-particle" style="--x:17%;--s:17px;--d:4.9s;--delay:-3s">💵</span></div><img class="portal-brand" src="/icons/partner-portal-logo.webp" width="930" height="227" fetchpriority="high" alt="Sourcing Center by Seven Color Trading Co Ltd"></div>' +
       '<div class="top vip-top"><div class="vip-welcome"><h1>Hello, <span class="partner-name"><span class="partner-name-letters">' +
       escapeHtml(data.partner) + '</span>' + customerFlag(data.customerCountry) + '</span></h1>' +
       (customerId ? '<p class="customer-id">Customer ID <strong>' + escapeHtml(customerId) + '</strong></p>' : '') +
