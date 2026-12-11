@@ -253,7 +253,7 @@ describe('DropshipPortalService', () => {
     prisma.invoice.findMany.mockResolvedValue([]);
     prisma.invoiceItem.groupBy.mockResolvedValue([]);
     prisma.dropshipStock.findMany.mockResolvedValue([]);
-    await expect(service.shipments(token, 20)).resolves.toEqual({ partner: 'Partner', portalPaymentsEnabled: false, customerTier: 'GOLD', customerCountry: 'UAE', sourceCustomer: { id: 'partner', number: '0042', prefix: 'A', sourcingEnabled: false }, hasMore: false, shipments: [], stock: [], importedShipments: [] });
+    await expect(service.shipments(token, 20)).resolves.toEqual({ partner: 'Partner', customerUpdatesAvailable: true, portalPaymentsEnabled: false, customerTier: 'GOLD', customerCountry: 'UAE', sourceCustomer: { id: 'partner', number: '0042', prefix: 'A', sourcingEnabled: false }, hasMore: false, shipments: [], stock: [], importedShipments: [] });
     const query = prisma.invoice.findMany.mock.calls[0][0];
     expect(query.where).toMatchObject({
       organizationId: 'org',
