@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { shipmentProgress, shipmentProgressLabel, fulfillmentRank, isCustomerTier, CUSTOMER_TIER_LABELS, paymentMethodLabel } from '@flowbooks/shared';
 import { getServerApiBaseUrl } from '@/lib/server-api-url';
 import { resolveCountry } from '@/lib/countries';
+import { sevenColorMark } from '@/lib/print-pdf/sourcing-brand-mark';
 import { stageArtData } from './stage-art-data';
 import { wisePaymentArtwork, kemPaymentArtwork } from './payment-artwork';
 import { sanitizePortalInvoice } from '@/lib/print-pdf/portal-invoice-data';
@@ -642,7 +643,7 @@ function renderPrivateUpdates(data:CustomerUpdatesPage|null,page:number,view:str
   return '<section class="private-updates" id="private-updates" aria-label="Updates from Sourcing.center Customer Relations">'+
     '<details class="wallet-details private-updates-panel" data-order="customer-private-updates-panel"'+
     (through?' data-read-through="'+through+'"':'')+(page>1?' open':'')+'>'+
-    '<summary><img class="private-updates-logo" src="/icons/icon-192.png" width="32" height="32" alt="">'+
+    '<summary><img class="private-updates-logo" src="'+sevenColorMark+'" width="32" height="32" alt="">'+
     '<span class="private-updates-summary-copy"><span class="private-updates-heading">Updates from Sourcing.center Customer Relations</span>'+
     preview+'</span>'+badge+'<i class="wallet-chevron" aria-hidden="true"></i></summary>'+
     '<div class="private-updates-content">'+data.updates.map(entry).join('')+
