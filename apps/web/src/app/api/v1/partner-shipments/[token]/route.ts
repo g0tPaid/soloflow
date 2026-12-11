@@ -331,8 +331,6 @@ async function invoicePayment(token: string, number: string, provider: 'wise' | 
   return new Response(null, { status: 303, headers: { ...headers, Location: destination } });
 }
 function bankTransferButtons(shipment: Shipment) {
-  const currency = shipment.currency.trim().toUpperCase();
-  const bocUsd = currency === 'USD';
   const banks = [
     {
       id: 'mashreq', name: 'Mashreq Bank', logo: 'https://aloqabank.uz/upload/iblock/3a4/niwhlssiq4jfq1xfa6h44h1iens0fnll/mashreq_606.png',
@@ -342,17 +340,17 @@ function bankTransferButtons(shipment: Shipment) {
     },
     {
       id: 'boc', name: 'Bank of China', logo: 'https://upload.wikimedia.org/wikipedia/commons/1/1e/Bank_of_China_symbol.svg',
-      holder: bocUsd ? process.env.PORTAL_BOC_USD_HOLDER : process.env.PORTAL_BOC_HOLDER,
-      account: bocUsd ? process.env.PORTAL_BOC_USD_ACCOUNT : process.env.PORTAL_BOC_ACCOUNT,
+      holder: process.env.PORTAL_BOC_HOLDER,
+      account: process.env.PORTAL_BOC_ACCOUNT,
       iban: undefined,
-      swift: bocUsd ? process.env.PORTAL_BOC_USD_SWIFT : process.env.PORTAL_BOC_SWIFT,
-      branch: bocUsd ? process.env.PORTAL_BOC_USD_BRANCH : process.env.PORTAL_BOC_BRANCH,
-      routing: bocUsd ? undefined : process.env.PORTAL_BOC_CNY_ROUTING,
-      currency: bocUsd ? 'USD' : 'CNY',
+      swift: process.env.PORTAL_BOC_SWIFT,
+      branch: process.env.PORTAL_BOC_BRANCH,
+      routing: process.env.PORTAL_BOC_CNY_ROUTING,
+      currency: 'CNY',
     },
   ];
   return banks.map(bank => {
-    if ((bank.currency && bank.currency !== currency) || !bank.holder?.trim() || !bank.account?.trim() || !bank.swift?.trim() ||
+    if (!bank.holder?.trim() || !bank.account?.trim() || !bank.swift?.trim() ||
         (bank.id === 'mashreq' && !bank.iban?.trim())) return '';
     if (bank.id === 'mashreq') {
       const request = 'Please send me the Mashreq bank details for invoice ' + shipment.number;
@@ -364,8 +362,8 @@ function bankTransferButtons(shipment: Shipment) {
     const request = 'Please send me the Bank of China details for invoice ' + shipment.number;
     const whatsapp = 'https://wa.me/8618059262730?text=' + encodeURIComponent(request);
     return '<a class="wallet-receipt-button wallet-mashreq-button" href="' + escapeHtml(whatsapp) +
-      '" target="_blank" rel="noopener noreferrer" aria-label="Request Bank of China details on WhatsApp">' +
-      '<img src="' + bank.logo + '" alt="" width="19" height="19"><span>Bank of China</span></a>';
+      '" target="_blank" rel="noopener noreferrer" aria-label="Request Bank of China RMB details on WhatsApp">' +
+      '<img src="' + bank.logo + '" alt="" width="19" height="19"><span>Bank of China (RMB)</span></a>';
   }).join('');
 }
 

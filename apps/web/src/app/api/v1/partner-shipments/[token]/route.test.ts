@@ -87,6 +87,9 @@ describe('private partner shipment view', () => {
   });
 
   it('shows branded payment actions beside download only for eligible outstanding invoices', async () => {
+    vi.stubEnv('PORTAL_BOC_HOLDER','Test company');
+    vi.stubEnv('PORTAL_BOC_ACCOUNT','test-private-account');
+    vi.stubEnv('PORTAL_BOC_SWIFT','TESTSWIFT');
     const invoice = (number: string, status: string, currency = 'USD') => ({number,status,currency,total:'25',amountPaid:status==='PAID'?'25':'0',subtotal:'25',shipping:'0',discount:'0',taxAmount:'0',items:[]});
     const payload = {partner:'Buyer',hasMore:false,portalPaymentsEnabled:true,shipments:[invoice('INV-DUE','SENT'),invoice('INV-PAID','PAID'),invoice('INV-DRAFT','DRAFT'),invoice('INV-CNY','SENT','CNY')]};
     vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json(payload)));
@@ -100,6 +103,10 @@ describe('private partner shipment view', () => {
     expect(html).not.toContain('Pay%20with%20Wise%20Button.png');
     expect(html).toContain("background:url('data:image/png;base64,iVBORw0KGgo");
     expect(html).toContain('href="?payWise=INV-CNY"');
+    for (const n of ['INV-DUE','INV-CNY']) expect(html).toContain(encodeURIComponent('Please send me the Bank of China details for invoice '+n));
+    for (const n of ['INV-PAID','INV-DRAFT']) expect(html).not.toContain(encodeURIComponent('Please send me the Bank of China details for invoice '+n));
+    expect(html).toContain('<span>Bank of China (RMB)</span>');
+    expect(html).not.toContain('test-private-account');
     expect(html).not.toContain('href="?payKem=INV-CNY"');
     for(const n of ['INV-PAID','INV-DRAFT']) {
       expect(html).not.toContain('href="?payWise='+n+'"');

@@ -61,8 +61,8 @@ describe('WhatsApp inbound onboarding', () => {
     expect(await onboardContact(prisma, 'org', { number, name: 'Buyer' })).toBeNull();
     expect(tx.customer.create).not.toHaveBeenCalled();
   });
-  it('only returns configured Bank of China instructions for a verified unpaid invoice in the matching currency', async () => {
-    const vars = { PORTAL_BOC_HOLDER: 'Test company', PORTAL_BOC_ACCOUNT: 'test-account', PORTAL_BOC_SWIFT: 'TESTSWIFT', PORTAL_BOC_USD_HOLDER: '', PORTAL_BOC_USD_ACCOUNT: '', PORTAL_BOC_USD_SWIFT: '' };
+  it('only returns RMB instructions for verified unpaid invoices and warns on currency mismatch', async () => {
+    const vars = { PORTAL_BOC_HOLDER: 'Test company', PORTAL_BOC_ACCOUNT: 'test-account', PORTAL_BOC_SWIFT: 'TESTSWIFT', PORTAL_BOC_USD_HOLDER: '', PORTAL_BOC_USD_ACCOUNT: 'disabled-usd-account', PORTAL_BOC_USD_SWIFT: '' };
     const previous = Object.fromEntries(Object.keys(vars).map(key => [key, process.env[key]]));
     Object.assign(process.env, vars);
     try {
@@ -74,7 +74,10 @@ describe('WhatsApp inbound onboarding', () => {
       const request = event({ text: { body: 'Please send me the Bank of China details for invoice INV-TEST' } });
       expect((await mashreqPaymentReplies(prisma, request, now))[0].text).toContain('Account number: test-account');
       findUnique.mockResolvedValue({ ...invoice, currency: 'USD' });
-      expect((await mashreqPaymentReplies(prisma, request, now))[0].text).not.toContain('test-account');
+      const usdReply = (await mashreqPaymentReplies(prisma, request, now))[0].text;
+      expect(usdReply).toContain('Account number: test-account');
+      expect(usdReply).toContain('confirm the exact RMB amount');
+      expect(usdReply).not.toContain('disabled-usd-account');
       findUnique.mockResolvedValue({ ...invoice, customer: { ...invoice.customer, phone: '+8613800000000' } });
       expect((await mashreqPaymentReplies(prisma, request, now))[0].text).not.toContain('test-account');
       findUnique.mockResolvedValue({ ...invoice, status: 'PAID' });

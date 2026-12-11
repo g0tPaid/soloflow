@@ -135,23 +135,21 @@ export async function mashreqPaymentReplies(prisma: PrismaService, event: any, n
               'Please include your invoice number as the transfer reference.'].join('\n')
             : 'We couldn’t verify this Mashreq payment request. Please contact our team here for help.';
         } else {
-          text = 'We couldn’t verify this Bank of China payment request or bank details are unavailable for this currency. Please contact our team here for help.';
+          text = 'We couldn’t verify this Bank of China payment request or RMB bank details are unavailable. Please contact our team here for help.';
           if (verified && invoice) {
             const currency = invoice.currency.trim().toUpperCase();
-            const prefix = currency === 'USD' ? 'PORTAL_BOC_USD_' : currency === 'CNY' ? 'PORTAL_BOC_' : null;
-            if (prefix) {
-              const bankHolder = process.env[prefix + 'HOLDER']?.trim();
-              const bankAccount = process.env[prefix + 'ACCOUNT']?.trim();
-              const bankSwift = process.env[prefix + 'SWIFT']?.trim();
-              const branch = process.env[prefix + 'BRANCH']?.trim();
-              const routing = currency === 'CNY' ? process.env.PORTAL_BOC_CNY_ROUTING?.trim() : undefined;
-              if (bankHolder && bankAccount && bankSwift) {
-                text = ['Bank of China transfer details for invoice ' + invoice.number,
-                  'Account currency: ' + currency, 'Account holder: ' + bankHolder,
-                  'Account number: ' + bankAccount, 'SWIFT/BIC: ' + bankSwift,
-                  ...(branch ? ['Branch: ' + branch] : []), ...(routing ? ['CNY bank code: ' + routing] : []),
-                  'Please include your invoice number as the transfer reference.'].join('\n');
-              }
+            const bankHolder = process.env.PORTAL_BOC_HOLDER?.trim();
+            const bankAccount = process.env.PORTAL_BOC_ACCOUNT?.trim();
+            const bankSwift = process.env.PORTAL_BOC_SWIFT?.trim();
+            const branch = process.env.PORTAL_BOC_BRANCH?.trim();
+            const routing = process.env.PORTAL_BOC_CNY_ROUTING?.trim();
+            if (bankHolder && bankAccount && bankSwift) {
+              text = ['Bank of China transfer details for invoice ' + invoice.number,
+                'Account currency: CNY (RMB)', 'Account holder: ' + bankHolder,
+                'Account number: ' + bankAccount, 'SWIFT/BIC: ' + bankSwift,
+                ...(branch ? ['Branch: ' + branch] : []), ...(routing ? ['CNY bank code: ' + routing] : []),
+                ...(currency !== 'CNY' ? ['Your invoice is in ' + currency + '. Please confirm the exact RMB amount with our team before transferring. Do not send the invoice amount as RMB.'] : []),
+                'Please include your invoice number as the transfer reference.'].join('\n');
             }
           }
         }
