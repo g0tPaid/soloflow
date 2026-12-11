@@ -936,7 +936,7 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
 .portal-rain-header{position:relative;isolation:isolate;display:grid;place-items:center;min-height:clamp(105px,23vw,145px);margin:0 0 14px;overflow:hidden;background:radial-gradient(ellipse at top,#fff0f0a0,transparent 75%)}
 .portal-rain-header .portal-brand{position:relative;z-index:1;margin:0}
 .portal-rain-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none;mask-image:linear-gradient(to bottom,#000 0%,#000 55%,transparent 100%)}
-.portal-rain-particle{position:absolute;top:0;left:var(--x);font-size:var(--s);line-height:1;opacity:0;animation:portal-rain-fall var(--d) var(--delay) linear infinite}
+.portal-rain-particle{position:absolute;top:0;left:var(--x);font-size:var(--s);line-height:1;opacity:0;animation:portal-rain-fall calc(var(--d) * .85) var(--delay) linear infinite}
 @keyframes portal-rain-fall{0%{transform:translate(0,-30px) rotate(-25deg);opacity:0}12%{opacity:.65}65%{opacity:.65}100%{transform:translate(13px,145px) rotate(48deg);opacity:0}}
 .portal-rain-pause{position:absolute;top:4px;right:4px;width:28px;height:28px;opacity:0;z-index:3;cursor:pointer;margin:0}
 .portal-rain-toggle{position:absolute;top:4px;right:4px;z-index:2;width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:#ffffffb5;color:#6b6468;cursor:pointer}
