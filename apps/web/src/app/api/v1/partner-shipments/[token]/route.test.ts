@@ -19,6 +19,11 @@ describe('private partner shipment view', () => {
     vi.stubGlobal('fetch',upstream);
     const html=await (await GET(new Request(path),params)).text();
     expect(html).toContain('Updates from Sourcing.center Customer Relations');
+    const panel=html.match(/<details class="wallet-details private-updates-panel"[^>]*>/)?.[0];
+    expect(panel).toBe('<details class="wallet-details private-updates-panel" data-order="customer-private-updates-panel">');
+    expect(html).toContain('<span class="private-updates-heading">Updates from Sourcing.center Customer Relations</span>');
+    const older=await (await GET(new Request(path+'?updatesPage=2'),params)).text();
+    expect(older).toContain('<details class="wallet-details private-updates-panel" data-order="customer-private-updates-panel" open>');
     expect(html).toContain('Production started &lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('View all updates');
