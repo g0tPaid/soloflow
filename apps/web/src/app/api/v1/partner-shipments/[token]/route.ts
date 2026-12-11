@@ -640,7 +640,7 @@ function renderPrivateUpdates(data:CustomerUpdatesPage|null,page:number,view:str
   const paging=(page>1?'<a href="'+link(page-1)+'">Previous updates</a>':'')+(data.hasMore?'<a href="'+link(page+1)+'">Older updates</a>':'');
   const first=page===1&&data.updates.length?entry(data.updates[0]):'';
   const rest=page===1?data.updates.slice(1):data.updates;
-  return '<section class="private-updates" id="private-updates" aria-label="Updates from our team"><h2><span aria-hidden="true">◉</span> Updates from our team</h2>'+first+(rest.length||paging?'<details class="wallet-details private-update-details" data-order="customer-private-updates"'+(page>1?' open':'')+'><summary>View all updates <i class="wallet-chevron"></i></summary>'+rest.map(entry).join('')+(paging?'<div class="private-update-pages">'+paging+'</div>':'')+'</details>':'')+'<div class="private-update-byline">Sourcing Center Team</div></section>';
+  return '<section class="private-updates" id="private-updates" aria-label="Updates from Sourcing.center Customer Relations"><h2><span aria-hidden="true">◉</span> Updates from Sourcing.center Customer Relations</h2>'+first+(rest.length||paging?'<details class="wallet-details private-update-details" data-order="customer-private-updates"'+(page>1?' open':'')+'><summary>View all updates <i class="wallet-chevron"></i></summary>'+rest.map(entry).join('')+(paging?'<div class="private-update-pages">'+paging+'</div>':'')+'</details>':'')+'<div class="private-update-byline">Sourcing Center Team</div></section>';
 }
 
 const styles = `
