@@ -78,7 +78,7 @@ export class PortalCustomerUpdatesController{
   @HttpCode(200)
   async list(@Body() body:Record<string,unknown>){
     const tokenHash=await this.portals.resolveTokenHash(body?.token);
-    const portal=await this.prisma.dropshipPortal.findFirst({where:{tokenHash,customer:{isActive:true}},select:{customer:{select:{id:true,organizationId:true}}}});
+    const portal=await this.prisma.dropshipPortal.findFirst({where:{tokenHash,customer:{isActive:true}},select:{customerUpdatesSeenAt:true,customer:{select:{id:true,organizationId:true}}}});
     if(!portal)throw new NotFoundException();
     const where={customerId:portal.customer.id,organizationId:portal.customer.organizationId,customer:{isActive:true,dropshipPortal:{tokenHash}}};
     if(body.operation==='attachment'){
@@ -87,7 +87,23 @@ export class PortalCustomerUpdatesController{
       if(!file)throw new NotFoundException();
       return file;
     }
-    const rows=await this.prisma.customerUpdate.findMany({where,select,orderBy,skip:(pageNumber(body.page)-1)*20,take:21});
-    return {updates:rows.slice(0,20),hasMore:rows.length>20};
+    if(body.operation==='mark-read'){
+      if(typeof body.through!=='string'||body.through.length>30)throw new BadRequestException('Invalid read marker.');
+      const through=new Date(body.through);
+      if(!Number.isFinite(through.getTime())||through.toISOString()!==body.through||through.getTime()>Date.now())throw new BadRequestException('Invalid read marker.');
+      await this.prisma.dropshipPortal.updateMany({
+        where:{tokenHash,customerId:portal.customer.id,customer:{organizationId:portal.customer.organizationId,isActive:true},
+          OR:[{customerUpdatesSeenAt:null},{customerUpdatesSeenAt:{lt:through}}]},
+        data:{customerUpdatesSeenAt:through},
+      });
+      return {ok:true};
+    }
+    const latest=await this.prisma.customerUpdate.findFirst({where,orderBy:{createdAt:'desc'},select:{createdAt:true}});
+    const readThrough=latest?.createdAt??null;
+    const [rows,unreadCount]=await Promise.all([
+      this.prisma.customerUpdate.findMany({where,select,orderBy,skip:(pageNumber(body.page)-1)*20,take:21}),
+      readThrough?this.prisma.customerUpdate.count({where:{...where,createdAt:{lte:readThrough,...(portal.customerUpdatesSeenAt?{gt:portal.customerUpdatesSeenAt}:{})}}}):Promise.resolve(0)
+    ]);
+    return {updates:rows.slice(0,20),hasMore:rows.length>20,unreadCount,readThrough:readThrough?.toISOString()??null};
   }
 }

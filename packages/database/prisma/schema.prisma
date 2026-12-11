@@ -420,6 +420,7 @@ model DropshipPortal {
   customerId String   @id
   tokenHash  String   @unique
   linkNonce  String?
+  customerUpdatesSeenAt DateTime?
   createdAt  DateTime @default(now())
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 

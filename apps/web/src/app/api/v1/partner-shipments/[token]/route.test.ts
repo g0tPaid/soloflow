@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GET } from './route';
+import { GET, POST } from './route';
 import { fulfillmentStatusLabel } from '@flowbooks/shared';
 
 const token = 'x'.repeat(43);
@@ -32,6 +32,30 @@ describe('private partner shipment view', () => {
     expect(html.indexOf('class="private-updates"')).toBeLessThan(html.indexOf('aria-label="Order overview"'));
     const request=upstream.mock.calls.find(([url])=>url.includes('/customer-updates'));
     expect(JSON.parse((request as unknown as [string,RequestInit])[1].body as string)).toEqual({token,page:'1'});
+  });
+  it('renders unread counts on the collapsed customer updates heading and hides zero',async()=>{
+    const readThrough='2026-12-09T00:00:00.000Z';
+    const data={partner:'Buyer',hasMore:false,shipments:[],customerUpdatesAvailable:true};
+    const updates={updates:[{id:'update-a',title:'Order progress',message:'Production started',pinned:false,createdAt:readThrough,attachments:[]}],hasMore:false,unreadCount:2,readThrough};
+    vi.stubGlobal('fetch',vi.fn().mockImplementation(async(url:string)=>Response.json(url.includes('/customer-updates')?updates:data)));
+    const html=await (await GET(new Request(path),params)).text();
+    expect(html).toContain('data-read-through="'+readThrough+'"');
+    expect(html).toContain('class="private-update-unread" data-count="2" role="status" aria-live="polite" aria-label="2 unread updates">2</span>');
+    expect(html).toContain("action:'customer-updates-mark-read'");
+    updates.unreadCount=0;
+    expect(await (await GET(new Request(path),params)).text()).toContain('aria-label="0 unread updates" hidden>0</span>');
+    updates.unreadCount=102;
+    expect(await (await GET(new Request(path),params)).text()).toContain('aria-label="102 unread updates">99+</span>');
+  });
+  it('forwards mark-read only through an authorized portal request',async()=>{
+    const through='2026-12-09T00:00:00.000Z';
+    const upstream=vi.fn().mockImplementation(async()=>Response.json({ok:true}));
+    vi.stubGlobal('fetch',upstream);
+    const req=(origin:string)=>new Request(path,{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({action:'customer-updates-mark-read',through})});
+    expect((await POST(req('https://evil.example'),params)).status).toBe(403);
+    expect(upstream).not.toHaveBeenCalled();
+    expect((await POST(req('https://sourcing.center'),params)).status).toBe(200);
+    expect(JSON.parse((upstream.mock.calls[0] as unknown as [string,RequestInit])[1].body as string)).toEqual({token,operation:'mark-read',through});
   });
   it('does not expose an attachment rejected by the private customer API',async()=>{
     vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>new Response(null,{status:404})));
