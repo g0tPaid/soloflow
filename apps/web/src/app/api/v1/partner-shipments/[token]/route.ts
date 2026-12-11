@@ -361,18 +361,11 @@ function bankTransferButtons(shipment: Shipment) {
         '" target="_blank" rel="noopener noreferrer" aria-label="Request Mashreq bank details on WhatsApp">' +
         '<img src="' + bank.logo + '" alt="" width="19" height="19"><span>Mashreq Bank</span></a>';
     }
-    const copyValue = bank.iban || bank.account;
-    const copyLabel = bank.iban ? 'Copy IBAN' : 'Copy account number';
-    return '<details class="wallet-details wallet-bank-transfer" data-order="' +
-      escapeHtml('bank:' + bank.id + ':' + shipment.number) + '"><summary class="wallet-receipt-button">' +
-      '<img src="' + bank.logo + '" alt="" width="24" height="24"><span>' +
-      bank.name + ' Transfer</span></summary>' +
-      '<dl>' + (bank.currency ? detail('Account currency', bank.currency) : '') + detail('Account holder', bank.holder) + detail('Account number', bank.account) +
-      (bank.iban ? detail('IBAN', bank.iban) : '') + detail('SWIFT/BIC', bank.swift) +
-      (bank.branch ? detail('Branch', bank.branch) : '') +
-      (bank.routing ? detail('CNY bank code', bank.routing) : '') +
-      '</dl><button type="button" class="wallet-copy" data-copy="' + escapeHtml(copyValue) +
-      '" data-copy-label="' + copyLabel + '">' + copyLabel + '</button></details>';
+    const request = 'Please send me the Bank of China details for invoice ' + shipment.number;
+    const whatsapp = 'https://wa.me/8618059262730?text=' + encodeURIComponent(request);
+    return '<a class="wallet-receipt-button wallet-mashreq-button" href="' + escapeHtml(whatsapp) +
+      '" target="_blank" rel="noopener noreferrer" aria-label="Request Bank of China details on WhatsApp">' +
+      '<img src="' + bank.logo + '" alt="" width="19" height="19"><span>Bank of China</span></a>';
   }).join('');
 }
 
