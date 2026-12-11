@@ -57,6 +57,13 @@ export class CustomerNdaController {
 export class PublicNdaController {
   constructor(private readonly ndas: CustomerNdaService) {}
 
+  @Post('whatsapp-status')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  whatsappStatus(@Headers('authorization') authorization: string | undefined, @Body('statuses') statuses: unknown) {
+    return this.ndas.recordWhatsappStatuses(authorization, statuses);
+  }
+
   private metadata(req: Request) {
     const forwarded = req.headers['x-forwarded-for'];
     const ip = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.ip;
