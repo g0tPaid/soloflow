@@ -8,6 +8,7 @@ import { api, type CustomerNdaRecord } from '@/lib/api';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { NdaWhatsappStatus } from '@/components/customers/nda-whatsapp-status';
 
 function dateLabel(value?: string | null) {
   if (!value) return '—';
@@ -28,6 +29,7 @@ export default function NdaManagementPage() {
     queryKey: ['customer-ndas', organizationId],
     queryFn: () => api.customerNdas.listAll(token!, organizationId!),
     enabled: !!token && !!organizationId && isAdmin,
+    refetchInterval: 15000,
   });
   const records = query.data ?? [];
 
@@ -58,6 +60,7 @@ export default function NdaManagementPage() {
                 </div>
                 <div>
                   <span className="rounded-full border px-2.5 py-1 text-xs font-medium">{statusLabel(record.status)}</span>
+                  <div className="mt-2"><NdaWhatsappStatus record={record} /></div>
                 </div>
                 <div className="text-xs text-muted-foreground">
                   <p>Created: {dateLabel(record.createdAt)}</p>
