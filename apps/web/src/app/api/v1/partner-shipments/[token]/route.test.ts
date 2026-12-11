@@ -18,7 +18,7 @@ describe('private partner shipment view', () => {
     const upstream=vi.fn().mockImplementation(async(url:string)=>Response.json(url.includes('/customer-updates')?updates:data));
     vi.stubGlobal('fetch',upstream);
     const html=await (await GET(new Request(path),params)).text();
-    expect(html).toContain('Updates from our team');
+    expect(html).toContain('Updates from Sourcing.center Customer Relations');
     expect(html).toContain('Production started &lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('View all updates');
