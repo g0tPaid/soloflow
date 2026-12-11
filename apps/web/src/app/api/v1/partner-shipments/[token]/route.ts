@@ -643,7 +643,7 @@ function renderPrivateUpdates(data:CustomerUpdatesPage|null,page:number,view:str
   return '<section class="private-updates" id="private-updates" aria-label="Updates from Sourcing.center Customer Relations">'+
     '<details class="wallet-details private-updates-panel" data-order="customer-private-updates-panel"'+
     (through?' data-read-through="'+through+'"':'')+(page>1?' open':'')+'>'+
-    '<summary><img class="private-updates-logo" src="'+sevenColorMark+'" width="32" height="32" alt="">'+
+    '<summary><img class="private-updates-logo" src="'+sevenColorMark+'" width="24" height="24" alt="">'+
     '<span class="private-updates-summary-copy"><span class="private-updates-heading">Updates from Sourcing.center Customer Relations</span>'+
     preview+'</span>'+badge+'<i class="wallet-chevron" aria-hidden="true"></i></summary>'+
     '<div class="private-updates-content">'+data.updates.map(entry).join('')+
@@ -914,10 +914,10 @@ main{max-width:1000px;padding-bottom:110px}.vip-top{gap:5px}.vip-welcome .custom
 @media(max-width:660px){.wallet-stage-segments{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.wallet-glass-stage{min-height:64px}.wallet-segment-label{font-size:10px}}
 
 
-.private-updates{margin:10px 0 14px;border:1px solid #dedfe4;border-radius:14px;background:#fff;color:#17171b}
+.private-updates{margin:10px 0 14px;border:1px solid #e6dce4;border-radius:17px;background:linear-gradient(145deg,#fffffff5,#f8f3f8dc);color:#17171b;box-shadow:inset 0 1px 0 #fff,0 4px 14px #3822320d;-webkit-backdrop-filter:blur(16px) saturate(140%);backdrop-filter:blur(16px) saturate(140%)}
 .private-updates-panel>summary{display:flex;align-items:center;gap:10px;min-height:58px;padding:9px 12px;margin:0;border:0;box-sizing:border-box;cursor:pointer}
-.private-updates-panel>summary:focus-visible{outline:2px solid #a31136;outline-offset:-3px;border-radius:13px}
-.private-updates-logo{display:block;flex:none;border-radius:8px;object-fit:contain}
+.private-updates-panel>summary:focus-visible{outline:2px solid #a31136;outline-offset:-3px;border-radius:16px}
+.private-updates-logo{display:block;flex:none;border-radius:6px;object-fit:contain}
 .private-updates-summary-copy{flex:1;min-width:0;border-left:1px solid #e5e5e9;padding-left:10px}
 .private-updates-heading{display:block;font-size:13px;font-weight:750;line-height:1.3;overflow-wrap:anywhere}
 .private-updates-preview{display:block;margin-top:3px;font-size:12px;line-height:1.3;color:#565963;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
