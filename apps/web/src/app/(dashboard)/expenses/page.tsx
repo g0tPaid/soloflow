@@ -23,6 +23,8 @@ function formatDate(value?: string | null) {
 
 const categories = [
   { key: 'INVOICE', label: 'Invoice Customer Costs' },
+  { key: 'NON_INVOICE_CUSTOMER', label: 'Non-invoice customer costs' },
+  { key: 'DROPSHIPPING_ORDER', label: 'Dropshipping order expenses' },
   { key: 'EMPLOYEE', label: 'Employee compensation & benefits' },
   { key: 'OFFICE', label: 'Premises, Office & Admin' },
   { key: 'MARKETING', label: 'Marketing and Promotion' },
@@ -63,7 +65,7 @@ function ExpensesContent() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Expenses</h1>
           <p className="text-muted-foreground">
-            Record what you paid for each invoice and see profit per sale
+            Record invoice costs, customer expenses and business expenses
           </p>
         </div>
         {organizationId && invoiceCategory && (
@@ -76,10 +78,10 @@ function ExpensesContent() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {categories.map((item) => <Button key={item.key} type="button" variant={category === item.key ? 'default' : 'outline'} className="h-auto min-h-12 whitespace-normal text-left" onClick={() => { setCategory(item.key); setPage(1); }}>{item.label}</Button>)}
       </div>
-      <div className="flex flex-wrap items-center gap-3"><Input aria-label="Filter expenses" placeholder={invoiceCategory ? 'Search invoice number, customer, item or vendor' : 'Search description, payee or reference'} value={search} onChange={(event) => setSearch(event.target.value)} className="max-w-xl" />{search && <Button variant="outline" onClick={() => setSearch('')}>Clear</Button>}</div>
+      <div className="flex flex-wrap items-center gap-3"><Input aria-label="Filter expenses" placeholder={invoiceCategory ? 'Search invoice number, customer, item or vendor' : 'Search description, customer, payee or reference'} value={search} onChange={(event) => setSearch(event.target.value)} className="max-w-xl" />{search && <Button variant="outline" onClick={() => setSearch('')}>Clear</Button>}</div>
       {!invoiceCategory && organizationId && session?.accessToken && operatingCategory && <OperatingExpenses key={`${organizationId}-${operatingCategory}`} category={operatingCategory} token={session.accessToken} organizationId={organizationId} currency={businessCurrency} rows={operating.data?.data ?? []} loading={operating.isLoading} error={operating.error} />}
       {invoiceCategory && <><Card className="border-orange-200 bg-orange-50/50 lg:hidden">
         <CardContent className="py-4 text-sm text-orange-950">
@@ -194,6 +196,10 @@ function ExpensesContent() {
 
 function OperatingExpenses({ category, token, organizationId, currency, rows, loading, error }: { category: OperatingExpenseCategory; token: string; organizationId: string; currency: string; rows: OperatingExpense[]; loading: boolean; error: unknown }) {
   const queryClient = useQueryClient();
+  const dropshippingOrder = category === 'DROPSHIPPING_ORDER';
+  const customerCost = category === 'NON_INVOICE_CUSTOMER' || dropshippingOrder;
+  const nameLabel = customerCost ? 'Customer name *' : 'Payee / employee / supplier';
+  const referenceLabel = dropshippingOrder ? 'Order number or reference *' : 'Reference / receipt number';
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [description, setDescription] = useState('');
@@ -221,8 +227,17 @@ function OperatingExpenses({ category, token, organizationId, currency, rows, lo
   }
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setMessage('');
     if (!description.trim() || !date || !Number.isFinite(Number(amount)) || Number(amount) <= 0) { setMessage('Enter a description, date and positive amount.'); return; }
+    if (customerCost && !payee.trim()) {
+      setMessage('Enter the customer name.');
+      return;
+    }
+    if (dropshippingOrder && !reference.trim()) {
+      setMessage('Enter the dropshipping order reference.');
+      return;
+    }
     setBusy(true);
     try {
       const data = { category, description, payee, reference, notes, expenseDate: date, currency: entryCurrency, amount: Number(amount) };
@@ -235,9 +250,9 @@ function OperatingExpenses({ category, token, organizationId, currency, rows, lo
   const form = <form onSubmit={save} className="grid gap-4 sm:grid-cols-2" aria-label={editingId ? "Edit expense" : "Add expense"}>
       <h3 className="font-semibold sm:col-span-2">{editingId ? "Edit expense" : "Add expense"}</h3>
       <div><Label htmlFor="operating-description">Description *</Label><Input id="operating-description" value={description} onChange={(e) => setDescription(e.target.value)} required maxLength={200} /></div>
-      <div><Label htmlFor="operating-payee">Payee / employee / supplier</Label><Input id="operating-payee" value={payee} onChange={(e) => setPayee(e.target.value)} maxLength={200} /></div>
+      <div><Label htmlFor="operating-payee">{nameLabel}</Label><Input id="operating-payee" required={customerCost} value={payee} onChange={(e) => setPayee(e.target.value)} maxLength={200} /></div>
       <div><Label htmlFor="operating-date">Date *</Label><Input id="operating-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div>
-      <div><Label htmlFor="operating-reference">Reference / receipt number</Label><Input id="operating-reference" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={200} /></div>
+      <div><Label htmlFor="operating-reference">{referenceLabel}</Label><Input id="operating-reference" required={dropshippingOrder} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={200} /></div>
       <div><Label htmlFor="operating-currency">Currency</Label><select id="operating-currency" value={entryCurrency} onChange={(e) => setEntryCurrency(e.target.value)} className="h-9 w-full rounded-md border bg-background px-3">{CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}</select></div>
       <div><Label htmlFor="operating-amount">Amount *</Label><Input id="operating-amount" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required /></div>
       <div className="sm:col-span-2"><Label htmlFor="operating-notes">Notes</Label><Input id="operating-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} /></div>

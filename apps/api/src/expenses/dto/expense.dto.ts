@@ -166,7 +166,7 @@ export class CreateExpenseDto {
   items!: CreateExpenseItemDto[];
 }
 
-export const OPERATING_EXPENSE_CATEGORIES = ['EMPLOYEE', 'OFFICE', 'MARKETING'] as const;
+export const OPERATING_EXPENSE_CATEGORIES = ['EMPLOYEE', 'OFFICE', 'MARKETING', 'NON_INVOICE_CUSTOMER', 'DROPSHIPPING_ORDER'] as const;
 export class CreateOperatingExpenseDto {
   @IsIn(OPERATING_EXPENSE_CATEGORIES)
   category!: typeof OPERATING_EXPENSE_CATEGORIES[number];

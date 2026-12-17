@@ -493,7 +493,7 @@ export interface Quote {
   items?: QuoteItem[];
 }
 
-export type OperatingExpenseCategory = 'EMPLOYEE' | 'OFFICE' | 'MARKETING';
+export type OperatingExpenseCategory = 'EMPLOYEE' | 'OFFICE' | 'MARKETING' | 'NON_INVOICE_CUSTOMER' | 'DROPSHIPPING_ORDER';
 export interface OperatingExpense {
   id: string;
   category: OperatingExpenseCategory;

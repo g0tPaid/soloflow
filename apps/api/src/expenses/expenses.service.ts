@@ -112,10 +112,18 @@ export class ExpensesService {
 
   private operatingExpenseData(dto: CreateOperatingExpenseDto) {
     const description = dto.description.trim();
+    const payee = dto.payee?.trim() || null;
+    const reference = dto.reference?.trim() || null;
+    if ((dto.category === 'NON_INVOICE_CUSTOMER' || dto.category === 'DROPSHIPPING_ORDER') && !payee) {
+      throw new BadRequestException('Enter the customer name');
+    }
+    if (dto.category === 'DROPSHIPPING_ORDER' && !reference) {
+      throw new BadRequestException('Enter the dropshipping order reference');
+    }
     if (!description || !/^[A-Z]{3}$/.test(dto.currency.toUpperCase()) || dto.amount >= 10000000000) throw new BadRequestException('Enter a valid description, currency and amount');
     return {
-      category: dto.category, description, payee: dto.payee?.trim() || null,
-      reference: dto.reference?.trim() || null, notes: dto.notes?.trim() || null,
+      category: dto.category, description, payee,
+      reference, notes: dto.notes?.trim() || null,
       expenseDate: new Date(dto.expenseDate), currency: dto.currency.toUpperCase(), amount: dto.amount,
     };
   }
