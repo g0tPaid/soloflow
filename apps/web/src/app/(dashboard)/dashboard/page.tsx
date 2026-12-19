@@ -156,6 +156,12 @@ export default function DashboardPage() {
         </a>
       )}
 
+      {session?.user?.isSuperAdmin && (
+        <a href="https://sourcing.center/dashboard/shop" target="_blank" rel="noopener noreferrer" className="flex items-center justify-between rounded-xl border bg-card p-4 hover:bg-accent">
+          <div><p className="font-semibold">Sourcing Center · Shop Manager</p><p className="text-sm text-muted-foreground">Manage storefront products, prices, sizes and stock</p></div><Package className="h-5 w-5 shrink-0 text-muted-foreground" />
+        </a>
+      )}
+
       {!orgId && (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12">
