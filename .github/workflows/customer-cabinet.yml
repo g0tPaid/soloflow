@@ -23,6 +23,6 @@ jobs:
       - run: pnpm --filter @flowbooks/database build
       - run: pnpm --filter @flowbooks/shared build
       - run: pnpm --filter @flowbooks/api lint
-      - run: pnpm --filter @flowbooks/api test --runInBand customer-cabinet.controller.spec.ts
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand customer-cabinet.controller.spec.ts
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
-      - run: pnpm --filter @flowbooks/web test src/lib/customer-cabinet-html.test.ts
+      - run: pnpm --filter @flowbooks/web exec vitest run src/lib/customer-cabinet-html.test.ts
