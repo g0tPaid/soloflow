@@ -9,6 +9,23 @@ const params = { params: Promise.resolve({ token }) };
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('private partner shipment view', () => {
+  it('shows the customer cabinet when the upgraded API advertises it',async()=>{
+    const id='a'.repeat(25);
+    const upstream=vi.fn().mockImplementation(async(url:string)=>Response.json(url.includes('/customer-files')?[{id,name:'Reference.pdf',folder:'Documents',contentType:'application/pdf',sizeBytes:'128',source:'STAFF',createdAt:'2026-12-20',unread:true}]:{partner:'Buyer',hasMore:false,shipments:[],customerCabinetAvailable:true}));
+    vi.stubGlobal('fetch',upstream);
+    const html=await (await GET(new Request(path),params)).text();
+    expect(html).toContain('Reference.pdf');
+    expect(html).toContain('?cabinet=1');
+    const page=await GET(new Request(path+'?cabinet=1'),params);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('Send files to Sourcing Center');
+  });
+  it('does not forward a cabinet upload from a different origin',async()=>{
+    const upstream=vi.fn();vi.stubGlobal('fetch',upstream);
+    const req=new Request(path,{method:'POST',headers:{origin:'https://evil.example','Content-Type':'application/json'},body:JSON.stringify({action:'cabinet-upload',name:'ref.pdf',data:'JVBERi0='})});
+    expect((await POST(req,params)).status).toBe(403);
+    expect(upstream).not.toHaveBeenCalled();
+  });
   it('renders the customer-only update feed with escaped text, newest entry, and attachment links',async()=>{
     const data={partner:'Buyer',hasMore:false,shipments:[],customerUpdatesAvailable:true,portalAnnouncement:'General news',portalAnnouncementSpeed:5};
     const updates={updates:[
