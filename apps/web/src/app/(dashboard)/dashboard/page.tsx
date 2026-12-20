@@ -157,9 +157,14 @@ export default function DashboardPage() {
       )}
 
       {session?.user?.isSuperAdmin && (
-        <a href="https://sourcing.center/dashboard/shop" target="_blank" rel="noopener noreferrer" className="flex items-center justify-between rounded-xl border bg-card p-4 hover:bg-accent">
-          <div><p className="font-semibold">Sourcing Center · Shop Manager</p><p className="text-sm text-muted-foreground">Manage storefront products, prices, sizes and stock</p></div><Package className="h-5 w-5 shrink-0 text-muted-foreground" />
-        </a>
+        <section className="rounded-xl border bg-card p-4">
+          <div className="flex items-center justify-between"><div><p className="font-semibold">Sourcing Center · Sales Channels</p><p className="text-sm text-muted-foreground">Catalogue, Shopify orders and shipment tracking</p></div><Package className="h-5 w-5 shrink-0 text-muted-foreground" /></div>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[["Shop Manager","https://sourcing.center/dashboard/shop"],["Sales Channels","https://sourcing.center/dashboard/shop/channels"],["Shopify Orders","https://sourcing.center/dashboard/shopify-orders"],["Track shipments","https://sourcing.center/track"]].map(([label,href])=>(
+              <a key={href} href={href} target="_blank" rel="noopener noreferrer" className="rounded-lg border px-3 py-2 text-center text-sm font-medium hover:bg-accent">{label}</a>
+            ))}
+          </div>
+        </section>
       )}
 
       {!orgId && (
