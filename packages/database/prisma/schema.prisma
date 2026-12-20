@@ -378,6 +378,7 @@ model Customer {
   meetings CustomerMeeting[]
   importedShipments DropshipImportedShipment?
   sourcingProjects SourcingProject[]
+  cabinetFiles CustomerCabinetFile[]
   ndas CustomerNda[]
   portalQuoteRequests PortalQuoteRequest[]
   customerUpdates CustomerUpdate[]
@@ -1116,4 +1117,26 @@ model CustomerUpdateAttachment {
   update    CustomerUpdate @relation(fields: [updateId], references: [id], onDelete: Cascade)
   @@index([updateId])
   @@map("customer_update_attachments")
+}
+
+model CustomerCabinetFile {
+  id          String   @id @default(cuid())
+  customerId  String
+  projectId   String?
+  productId   String?
+  name        String
+  folder      String
+  contentType String
+  sizeBytes   BigInt
+  storageKey  String   @unique
+  shared      Boolean  @default(false)
+  source      String   @default("STAFF")
+  staffSeenAt DateTime?
+  customerSeenAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, createdAt])
+  @@map("customer_cabinet_files")
 }

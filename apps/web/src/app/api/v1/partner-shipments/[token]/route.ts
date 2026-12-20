@@ -1,3 +1,4 @@
+import { renderCabinetSummary, renderCabinetPage, type PortalCabinetFile } from '@/lib/customer-cabinet-html';
 import { renderCustomerProjects } from '@/lib/customer-projects-html';
 import { quoteRequestButton, quoteRequestDialog, quoteRequestStyles, quoteRequestScript } from '@/lib/portal-quote-request-html';
 import type { CustomerProject } from '@/lib/customer-projects';
@@ -1071,6 +1072,10 @@ export async function POST(request: Request, {params}: {params: Promise<{token:s
       }
       return Response.json(await result.json(),{headers:{'Cache-Control':'private, no-store'}});
     }
+    if(action==='cabinet-upload'||action==='cabinet-read'){
+      const r=await cabinetRequest(token,action==='cabinet-read'?{operation:'read'}:{operation:'upload',name:parsed.name,folder:parsed.folder,data:parsed.data},30000);
+      return Response.json({ok:r.ok},{status:r.ok?200:r.status,headers:{'Cache-Control':'private,no-store'}});
+    }
     if(raw.length>6000)return new Response(null,{status:413,headers});
     if(action==='customer-updates-mark-read'){
       if(typeof parsed.through!=='string'||parsed.through.length>30)return Response.json({ok:false},{status:400,headers:{'Cache-Control':'private,no-store'}});
@@ -1103,6 +1108,13 @@ export async function POST(request: Request, {params}: {params: Promise<{token:s
   }catch{return Response.json({ok:false},{status:503,headers:{'Cache-Control':'private,no-store'}})}
 }
 
+async function cabinetRequest(token:string,data:Record<string,unknown>,timeout=5000){
+  return fetch(getServerApiBaseUrl()+'/dropship-portal/customer-files',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,token}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(timeout)});
+}
+async function cabinetList(token:string):Promise<PortalCabinetFile[]|null>{
+  try{const r=await cabinetRequest(token,{operation:'list'});if(!r.ok)return null;const data=await r.json();return Array.isArray(data)?data:null;}catch{return null;}
+}
+
 export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const search = new URL(request.url).searchParams;
@@ -1111,6 +1123,22 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   const receipt = search.get('receipt');
   const unavailable = '<h1>Private shipment link unavailable</h1><p>Ask your supplier for a new link.</p>';
   if (!/^(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{22})$/.test(token)) return documentBody(unavailable, 404);
+  if(search.has('cabinetFile')){
+    const id=search.get('cabinetFile')||'';
+    if(!/^[a-z0-9]{20,40}$/i.test(id))return new Response(null,{status:404,headers});
+    try{
+      const r=await cabinetRequest(token,{operation:'download',id,preview:search.get('preview')==='1'},30000);
+      if(!r.ok)return new Response(null,{status:r.status===404?404:503,headers});
+      const type=r.headers.get('Content-Type')||'application/octet-stream';
+      return new Response(r.body,{headers:{...headers,'Content-Type':type,'Content-Disposition':r.headers.get('Content-Disposition')||'attachment','Content-Security-Policy':"default-src 'none'; sandbox"}});
+    }catch{return new Response(null,{status:503,headers});}
+  }
+  if(search.get('cabinet')==='1'){
+    const files=await cabinetList(token);
+    if(!files)return documentBody(unavailable,404);
+    const nonce=randomBytes(18).toString('base64');
+    return new Response(renderCabinetPage(files,nonce),{headers:{...headers,'Content-Security-Policy':headers['Content-Security-Policy']+"; script-src 'nonce-"+nonce+"'; connect-src 'self'"}});
+  }
   if (receipt !== null) {
     if (!receipt.trim() || receipt.length > 250) return new Response(null, { status: 404, headers });
     try { return await paymentReceipt(token, receipt); }
@@ -1160,7 +1188,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     } catch { return new Response(null, { status: 503, headers: photoHeaders }); }
   }
   try {
-    type PortalData = { partner: string; customerUpdatesAvailable?: boolean; portalAnnouncement?: string; portalAnnouncementSpeed?: number; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; customerWallet?: PortalWallet | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
+    type PortalData = { partner: string; customerUpdatesAvailable?: boolean; customerCabinetAvailable?: boolean; portalAnnouncement?: string; portalAnnouncementSpeed?: number; portalPaymentsEnabled?: boolean; customerCountry?: string | null; customerTier?: string | null; customerWallet?: PortalWallet | null; shipments: Shipment[]; quotes?: PortalQuote[]; stock?: Stock[]; importedShipments?: ImportedShipment[]; sourceCustomer?: SourceCustomer; hasMore: boolean; imagesDeferred?: boolean };
     const updatePageRaw=search.get('updatesPage')||'1';
     const updatePage=/^\d{1,5}$/.test(updatePageRaw)?Math.max(1,Number(updatePageRaw)):1;
     const projectsPromise: Promise<CustomerProject[]> = process.env.SOURCING_PROJECTS_ENABLED === 'true'
@@ -1193,6 +1221,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     if (upstream.status === 404) return documentBody(unavailable, 404);
     if (!upstream.ok) throw new Error('Shipment service unavailable');
     const data: PortalData = await upstream.json();
+    const cabinetPromise=data.customerCabinetAvailable===true?cabinetList(token):Promise.resolve(null);
     const updatesPromise:Promise<CustomerUpdatesPage|null>=data.customerUpdatesAvailable===true?fetch(getServerApiBaseUrl()+'/dropship-portal/customer-updates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,page:String(updatePage)}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500)}).then(async r=>r.ok?await r.json() as CustomerUpdatesPage:null).catch(()=>null):Promise.resolve(null);
     // During rolling releases, the previous API version still paginates.
     for (let page = 2; data.hasMore && page <= 9999; page++) {
@@ -1246,7 +1275,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       '">List</a><a aria-current="' + (view === 'grid') + '" href="' + href('grid') + '">Grid</a></nav>';
     const quotations = paymentOnly ? '' : quoteSection((data.quotes ?? []).filter(q=>q.status!=='CONVERTED'), imagesDeferred);
     const archivedQuotations = paymentOnly ? '' : quoteSection((data.quotes ?? []).filter(q=>q.status==='CONVERTED'), imagesDeferred, true);
-    const projectCards = paymentOnly ? '' : renderCustomerProjects(await projectsPromise);
+    const projectCards = paymentOnly ? '' : renderCustomerProjects(await projectsPromise)+renderCabinetSummary(await cabinetPromise);
     const privateUpdates=renderPrivateUpdates(await updatesPromise,updatePage,view,filter);
     const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
       .filter(entry => paymentOnly ? invoiceBalance(entry.shipment)?.paid === (filter === 'paid') : !activeOnly || walletState(entry.shipment).active)

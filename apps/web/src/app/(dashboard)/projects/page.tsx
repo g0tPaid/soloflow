@@ -12,6 +12,7 @@ import { canManageProjects } from '@/lib/project-access';
 import { PROJECT_STAGES, completedProjectStages, type CustomerProject, type ProjectProduct, type ProjectStage, type ProjectMeetingMinutes } from '@/lib/customer-projects';
 import { CURRENCIES, PROJECT_MILESTONES } from '@flowbooks/shared';
 import { compressImageFile } from '@/lib/compress-image';
+import { CustomerFileCabinet } from '@/components/customer-file-cabinet';
 import { ProjectProgress } from '@/components/customer-projects';
 
 type AdminProduct = ProjectProduct & { purchasePrice?:string|null; supplierNotes?:string|null };
@@ -280,6 +281,7 @@ export default function ProjectsPage() {
       </div>
       <button className={action} disabled={busy||!customerId||!customers.data?.some(c=>c.id===customerId)||customers.isError} aria-busy={busy}>{busy&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}Create project</button>
     </form>
+    {!current&&customerId&&customers.data?.some(c=>c.id===customerId)&&<CustomerFileCabinet key={customerId} customerId={customerId} customerName={customers.data.find(c=>c.id===customerId)?.name??'Customer'} token={token} organizationId={organizationId??undefined}/>}
     {projects.isError&&<p role="alert">Could not load projects. <button onClick={()=>void projects.refetch()}>Retry</button></p>}
     <div className="grid gap-4 lg:grid-cols-[minmax(240px,1fr)_2fr]">
       <div className="space-y-2">
@@ -289,6 +291,7 @@ export default function ProjectsPage() {
         </button>)}
       </div>
       {current&&<section className="space-y-4 rounded-xl border p-4">
+        <CustomerFileCabinet key={current.customer.id+":"+current.id} customerId={current.customer.id} customerName={current.customer.name} projectId={current.id} products={current.products} token={token} organizationId={organizationId??undefined}/>
         <h2 className="text-xl font-semibold">{current.name}</h2>
         <div className="flex flex-wrap gap-2">
           {current.sampleQuoteId ? (

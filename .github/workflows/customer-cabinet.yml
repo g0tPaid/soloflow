@@ -1,0 +1,28 @@
+name: Customer file cabinet checks
+on:
+  pull_request:
+    paths:
+      - 'apps/api/src/customers/**'
+      - 'apps/web/src/components/customer-file-cabinet.tsx'
+      - 'apps/web/src/lib/customer-cabinet-html*'
+      - 'apps/web/src/app/api/v1/partner-shipments/**'
+      - 'packages/database/prisma/**'
+      - '.github/workflows/customer-cabinet.yml'
+jobs:
+  cabinet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @flowbooks/database generate
+      - run: pnpm --filter @flowbooks/database build
+      - run: pnpm --filter @flowbooks/shared build
+      - run: pnpm --filter @flowbooks/api lint
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand customer-cabinet.controller.spec.ts
+      - run: pnpm --filter @flowbooks/web exec tsc --noEmit
+      - run: pnpm --filter @flowbooks/web exec vitest run src/lib/customer-cabinet-html.test.ts
