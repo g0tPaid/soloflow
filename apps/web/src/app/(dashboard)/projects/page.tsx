@@ -7,6 +7,7 @@ import { LoaderCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { apiFetch, apiUpload, apiFetchBlob, type Customer, type PaginatedResult } from '@/lib/api';
+import { loadProjectCustomers, filterProjectCustomers } from '@/lib/project-customers';
 import { canManageProjects } from '@/lib/project-access';
 import { PROJECT_STAGES, completedProjectStages, type CustomerProject, type ProjectProduct, type ProjectStage, type ProjectMeetingMinutes } from '@/lib/customer-projects';
 import { CURRENCIES, PROJECT_MILESTONES } from '@flowbooks/shared';
@@ -65,7 +66,11 @@ export default function ProjectsPage() {
   const [assetNotes,setAssetNotes]=useState('');
   const [editing,setEditing]=useState<AdminProduct|null>(null);
   const projects=useQuery({queryKey:['sourcing-projects',organizationId],queryFn:()=>apiFetch<AdminProject[]>('/projects',auth),enabled});
-  const customers=useQuery({queryKey:['project-customers',organizationId],queryFn:()=>apiFetch<PaginatedResult<Customer>>('/customers?limit=100',auth),enabled});
+  const [customerSearch,setCustomerSearch]=useState('');
+  const [customerId,setCustomerId]=useState('');
+  useEffect(()=>{setCustomerSearch('');setCustomerId('');},[organizationId]);
+  const customers=useQuery({queryKey:['project-customers',organizationId],queryFn:()=>loadProjectCustomers(page=>apiFetch<PaginatedResult<Customer>>('/customers?limit=100&page='+page,auth)),enabled,refetchOnMount:'always',refetchOnWindowFocus:'always',refetchInterval:60000});
+  const customerOptions=filterProjectCustomers(customers.data??[],customerSearch);
   const current=projects.data?.find(p=>p.id===selected);
   const [minutesSavedFor,setMinutesSavedFor]=useState('');
   const [minutesEditedFor,setMinutesEditedFor]=useState('');
@@ -132,13 +137,14 @@ export default function ProjectsPage() {
   async function create(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=e.currentTarget;const data=Object.fromEntries(new FormData(form));
     if(busy||!enabled)return;
+    if(!customers.data?.some(c=>c.id===customerId)||data.customerId!==customerId){setError('Select an active customer.');return;}
     const requestedProducts=requirements;
     setBusy(true);setError('');
     let createdProjectId='';
     try{
       const result=await apiFetch<{id:string}>('/projects',{...auth,method:'POST',body:JSON.stringify({...data,milestoneDates:{contactedDate:String(data.contactedDate??'')},products:[]})});
       createdProjectId=result.id;
-      setSelected(result.id);setRequirements([]);form.reset();
+      setSelected(result.id);setRequirements([]);setCustomerSearch('');setCustomerId('');form.reset();
       let firstUploadFailure:{product:AdminProduct;files:File[]}|null=null;
       for(const requirement of requestedProducts){
         const created=await apiFetch<AdminProduct>('/projects/'+result.id+'/products',{...auth,method:'POST',body:JSON.stringify({...requirement,images:undefined,quantity:Number(requirement.quantity)})});
@@ -246,7 +252,11 @@ export default function ProjectsPage() {
     <form onSubmit={create} className="space-y-3 rounded-xl border p-4">
       <h2 className="font-semibold">Create project</h2>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm">Customer<select className={field} name="customerId" required defaultValue=""><option value="" disabled>Select customer</option>{customers.data?.data.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <div className="space-y-2">
+          <label className="block text-sm">Search customers<input type="search" className={field} placeholder="Name or phone number" value={customerSearch} onChange={e=>{setCustomerSearch(e.target.value);setCustomerId('');}}/></label>
+          <label className="block text-sm">Customer<select className={field} name="customerId" required value={customerId} disabled={!customers.data||customers.isError} onChange={e=>setCustomerId(e.target.value)}><option value="" disabled>{customers.isPending?'Loading customers…':customerOptions.length?'Select customer':'No matching customers'}</option>{customerOptions.map(c=><option key={c.id} value={c.id}>{c.name}{c.phone?' · '+c.phone:''}</option>)}</select></label>
+          {customers.isError?<p role="alert" className="text-xs text-red-600">Could not load all customers. <button className="underline" type="button" onClick={()=>void customers.refetch()}>Retry</button></p>:<p className="text-xs text-muted-foreground">{customers.data?customerOptions.length+' of '+customers.data.length+' active customers':'Loading customer list…'} <button type="button" className="underline" onClick={()=>void customers.refetch()} disabled={customers.isFetching}>Refresh</button></p>}
+        </div>
         <label className="text-sm">Project name<input className={field} name="name" required maxLength={200}/></label>
         <label className="text-sm">Currency<select className={field} name="currency" defaultValue="USD" required>{CURRENCIES.map(c=><option key={c.code} value={c.code}>{c.code} — {c.name}</option>)}</select></label>
         <label className="text-sm">Contact date<input type="date" className={field} name="contactedDate" required/></label>
@@ -268,7 +278,7 @@ export default function ProjectsPage() {
         </div>)}
         <p className="text-xs text-muted-foreground">Upload the original images directly to each product. No app-level file-size cap or image compression is applied.</p>
       </div>
-      <button className={action} disabled={busy} aria-busy={busy}>{busy&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}Create project</button>
+      <button className={action} disabled={busy||!customerId||!customers.data?.some(c=>c.id===customerId)||customers.isError} aria-busy={busy}>{busy&&<LoaderCircle aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin"/>}Create project</button>
     </form>
     {projects.isError&&<p role="alert">Could not load projects. <button onClick={()=>void projects.refetch()}>Retry</button></p>}
     <div className="grid gap-4 lg:grid-cols-[minmax(240px,1fr)_2fr]">
