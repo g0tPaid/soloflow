@@ -27,3 +27,4 @@ jobs:
       - run: pnpm --filter @flowbooks/api exec jest --runInBand customer-cabinet.controller.spec.ts storage.service.spec.ts
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit
       - run: pnpm --filter @flowbooks/web exec vitest run src/lib/customer-cabinet-html.test.ts
+      - run: pnpm --filter @flowbooks/web exec vitest run 'src/app/api/v1/partner-shipments/[token]/route.test.ts'
