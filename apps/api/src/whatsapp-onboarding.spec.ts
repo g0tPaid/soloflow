@@ -23,6 +23,36 @@ describe('WhatsApp inbound onboarding', () => {
     expect(inboundContacts(wrong, now)).toEqual([]);
   });
 
+  it('accepts a verified username-only message without inventing a phone number', () => {
+    const incoming: any = event();
+    const value = incoming.entry[0].changes[0].value;
+    value.contacts = [{ user_id: 'US.A12345', profile: { name: 'Buyer', username: 'buyer' } }];
+    value.messages[0].from = undefined;
+    value.messages[0].from_user_id = 'US.A12345';
+    expect(inboundContacts(incoming, now)).toEqual([{ userId: 'US.A12345', username: 'buyer', name: 'Buyer' }]);
+    value.contacts[0].user_id = 'US.OTHER';
+    expect(inboundContacts(incoming, now)).toEqual([]);
+    value.messages[0].from_user_id = 'invalid';
+    expect(inboundContacts(incoming, now)).toEqual([]);
+  });
+
+  it('creates a portal for a new BSUID with no phone and preserves the scoped identity', async () => {
+    const { prisma, tx } = database(false, true);
+    const result = await onboardContact(prisma, 'org', { userId: 'US.A12345', username: 'buyer', name: 'Buyer' });
+    expect(result?.to).toBe('US.A12345');
+    expect(tx.customer.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      phone: null, address: {}, customFields: expect.objectContaining({
+        whatsappIdentity: { businessAccountId: '2104063216771250', userId: 'US.A12345', username: 'buyer' }
+      })
+    }) });
+  });
+
+  it('does not disclose an existing BSUID account link', async () => {
+    const { prisma, tx } = database(true, true);
+    expect(await onboardContact(prisma, 'org', { userId: 'US.A12345', name: 'Buyer' })).toBeNull();
+    expect(tx.customer.create).not.toHaveBeenCalled();
+  });
+
   it('infers country for recognized dialing codes, not shared +1', () => {
     expect(countryForWhatsApp(number)).toBe('AE');
     expect(countryForWhatsApp('8613800000000')).toBe('CN');
@@ -31,9 +61,10 @@ describe('WhatsApp inbound onboarding', () => {
 
   function database(existing: boolean, enabled?: boolean) {
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(existing ? [{ id: 'existing' }] : []),
+      $queryRaw: jest.fn().mockImplementation((parts: TemplateStringsArray) =>
+        Promise.resolve(parts.join('').includes('FROM customers') && existing ? [{ id: 'existing', phone: null, customFields: {} }] : [])),
       organization: { findUnique: jest.fn().mockResolvedValue({ settings: { currency: 'USD', branding: { whatsappAutoOnboarding: enabled } } }) },
-      customer: { create: jest.fn().mockResolvedValue({ id: 'new' }) },
+      customer: { create: jest.fn().mockResolvedValue({ id: 'new' }), update: jest.fn() },
     };
     const prisma = { $transaction: jest.fn().mockImplementation(fn => fn(tx)) } as unknown as PrismaService;
     return { prisma, tx };
