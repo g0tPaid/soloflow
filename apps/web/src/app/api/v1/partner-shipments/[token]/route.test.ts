@@ -728,3 +728,27 @@ describe('private partner shipment view', () => {
     expect(await response.text()).toContain('Private shipment link unavailable');
   });
 });
+
+describe('Sourcing Center ChatGPT connection card', () => {
+  it('shows the published plugin link immediately after the wallet in the branded portal', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      partner: 'Buyer', hasMore: false, shipments: [],
+      customerWallet: { balance: '5', currency: 'USD' },
+    })));
+    const html = await (await GET(new Request(path + '?brand=sourcing-center'), params)).text();
+    const wallet = html.indexOf('<section class="customer-wallet"');
+    const card = html.indexOf('<section class="sc-chatgpt-card"');
+    const tabs = html.indexOf('<nav class="wallet-tabs"');
+    expect(wallet).toBeGreaterThan(-1);
+    expect(card).toBeGreaterThan(wallet);
+    expect(tabs).toBeGreaterThan(card);
+    expect(html).toContain('href="https://chatgpt.com/plugins/plugin_asdk_app_6b16481190388191a9ca467f6af267b7"');
+    expect(html).toContain('Connect to ChatGPT');
+    expect(html).not.toContain('plugin_asdk_app_6b16481190388191a9ca467f6af267b7?');
+  });
+  it('keeps the card out of unbranded portals', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ partner: 'Buyer', hasMore: false, shipments: [] })));
+    const html = await (await GET(new Request(path), params)).text();
+    expect(html).not.toContain('<section class="sc-chatgpt-card"');
+  });
+});
