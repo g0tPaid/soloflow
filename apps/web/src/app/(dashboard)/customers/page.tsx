@@ -11,6 +11,13 @@ import { useOrganizationId } from '@/hooks/use-organization';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 
+function whatsappLabel(fields: Record<string, unknown> | null | undefined): string | undefined {
+  const identity = fields?.whatsappIdentity;
+  if (!identity || typeof identity !== 'object' || !('userId' in identity)) return undefined;
+  const username = 'username' in identity && typeof identity.username === 'string' ? identity.username : '';
+  return username ? 'WhatsApp @' + username : 'WhatsApp linked';
+}
+
 export default function CustomersPage() {
   const { data: session, status } = useSession();
   const { organizationId, organization, isReady, error: orgError } = useOrganizationId();
@@ -125,7 +132,7 @@ export default function CustomersPage() {
                   <p className="text-sm text-muted-foreground">Dropshipper ID {customerDropshipperId(customer)}</p>
                 ) : null}
                 <p className="text-sm text-muted-foreground">
-                  {[customer.email, customer.phone].filter(Boolean).join(' · ') || 'No contact info'}
+                  {[customer.email, customer.phone, whatsappLabel(customer.customFields)].filter(Boolean).join(' · ') || 'No contact info'}
                 </p>
                 {customer.taxId?.trim() ? (
                   <p className="mt-0.5 text-sm">

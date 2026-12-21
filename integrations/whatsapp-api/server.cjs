@@ -13,6 +13,8 @@ function claim(map,key,ttl,now=Date.now()){
   if(map.size>=10000)map.delete(map.keys().next().value);
   map.set(key,now+ttl);return true;
 }
+const validWhatsAppRecipient=value=>typeof value==='string'&&(/^[1-9]\d{6,14}$/.test(value)||/^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/.test(value));
+const recipientFields=value=>/^[A-Z]{2}\./.test(value)?{recipient_type:'individual',recipient:value}:{to:value};
 function serviceMessages(event,now=Date.now()){
   const list=[];
   for(const entry of Array.isArray(event.entry)?event.entry:[]){
@@ -22,11 +24,12 @@ function serviceMessages(event,now=Date.now()){
       if(change?.field!=='messages'||value?.metadata?.phone_number_id!==E.WHATSAPP_PHONE_NUMBER_ID)continue;
       for(const m of Array.isArray(value.messages)?value.messages:[]){
         const age=now/1000-Number(m?.timestamp);
-        if(typeof m?.from!=='string'||!/^\d{7,15}$/.test(m.from)||typeof m.id!=='string'||!m.id||m.id.length>250||!Number.isFinite(age)||age < -300||age>23*3600)continue;
+        const to=validWhatsAppRecipient(m?.from)?m.from:validWhatsAppRecipient(m?.from_user_id)?m.from_user_id:undefined;
+        if(!to||typeof m.id!=='string'||!m.id||m.id.length>250||!Number.isFinite(age)||age < -300||age>23*3600)continue;
         // Generic service replies require a signed inbound message and matching business phone, not a contact profile. Private onboarding keeps its stricter validation.
         const text=m.type==='text'&&typeof m.text?.body==='string'?m.text.body.trim().toLowerCase().replace(/[.!?]+$/,'').trim():'';
         const choice=m.type==='interactive'&&m.interactive?.type==='list_reply'?m.interactive.list_reply?.id:'';
-        list.push({to:m.from,id:m.id,text,choice});
+        list.push({to,id:m.id,text,choice});
       }
     }
   }
@@ -67,7 +70,7 @@ async function sendServiceMessage(to,message){
   try{
     const response=await fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{
       method:'POST',headers:{Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},
-      body:JSON.stringify({messaging_product:'whatsapp',to,...message}),signal:AbortSignal.timeout(5000)});
+      body:JSON.stringify({messaging_product:'whatsapp',...recipientFields(to),...message}),signal:AbortSignal.timeout(5000)});
     if(!response.ok){
       const error=await response.json().catch(()=>({}));
       console.warn('Service reply rejected: HTTP '+response.status+' Meta code '+String(error.error?.code||'unknown'));
@@ -408,7 +411,7 @@ if(E.SOLOFLOW_ONBOARDING_URL && E.SOLOFLOW_WELCOME_KEY){
     }
     const welcomed=new Set();
     for(const customer of Array.isArray(result.replies)?result.replies:[]){
-      if(typeof customer.to!=='string'||!/^\d{7,15}$/.test(customer.to)||
+      if(!validWhatsAppRecipient(customer.to)||
         typeof customer.customerId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(customer.customerId)||
         typeof customer.url!=='string'||!/^https:\/\/sourcing\.center\/c\/[A-Za-z0-9_-]{22}$/.test(customer.url))continue;
       welcomed.add(customer.to);
@@ -418,7 +421,7 @@ if(E.SOLOFLOW_ONBOARDING_URL && E.SOLOFLOW_WELCOME_KEY){
         const interactive={type:'cta_url',body:{text},action:{name:'cta_url',parameters:{display_text:'Open Dashboard',url:customer.url}}};
         const sendWelcome=withImage=>fetch('https://graph.facebook.com/v25.0/'+E.WHATSAPP_PHONE_NUMBER_ID+'/messages',{
           method:'POST',headers:{Authorization:'Bearer '+E.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},
-          body:JSON.stringify({messaging_product:'whatsapp',to:customer.to,type:'interactive',interactive:{...interactive,...(withImage?{header:{type:'image',image:{link:'https://sourcing.center/whatsapp-welcome.jpg'}}}:{})}}),signal:AbortSignal.timeout(5000)});
+          body:JSON.stringify({messaging_product:'whatsapp',...recipientFields(customer.to),type:'interactive',interactive:{...interactive,...(withImage?{header:{type:'image',image:{link:'https://sourcing.center/whatsapp-welcome.jpg'}}}:{})}}),signal:AbortSignal.timeout(5000)});
         let sent=await sendWelcome(true);
         // Fall back only after explicit validation rejection, never after an ambiguous timeout.
         if(sent.status===400){

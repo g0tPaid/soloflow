@@ -34,7 +34,11 @@ function formatAddress(address?: Customer['address'] | null): string {
 function contactRows(customer: Customer): Array<[string, string]> {
   const address = formatAddress(customer.address);
   const tier = customerTierFromFields(customer.customFields);
+  const identity = customer.customFields?.whatsappIdentity;
+  const whatsappName = identity && typeof identity === 'object' && 'username' in identity && typeof identity.username === 'string' ? identity.username : '';
+  const whatsappLinked = identity && typeof identity === 'object' && 'userId' in identity;
   const rows: Array<[string, string | null | undefined]> = [
+    ['WhatsApp', whatsappName ? '@' + whatsappName : whatsappLinked ? 'Linked' : null],
     ['Dropshipper ID', customerDropshipperId(customer)],
     ['Customer tier', tier ? CUSTOMER_TIER_LABELS[tier] : null],
     ['Email', customer.email],

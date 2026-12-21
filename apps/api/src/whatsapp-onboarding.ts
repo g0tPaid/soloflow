@@ -15,7 +15,9 @@ export function countryForWhatsApp(number: string): string | undefined {
     if (country) return country;
   }
 }
-type Inbound = { number: string; name: string; adsReference?: AdsReference };
+type Inbound = { number?: string; userId?: string; username?: string; name: string; adsReference?: AdsReference };
+const phoneIdPattern = /^[1-9]\d{6,14}$/;
+const userIdPattern = /^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/;
 export function inboundContacts(payload: any, now = Date.now()): Inbound[] {
   if (payload?.object !== 'whatsapp_business_account' || !Array.isArray(payload.entry)) return [];
   const contacts = new Map<string, Inbound>();
@@ -26,39 +28,64 @@ export function inboundContacts(payload: any, now = Date.now()): Inbound[] {
       if (change?.field !== 'messages' || value?.metadata?.phone_number_id !== '664437216763700' ||
           !Array.isArray(value.messages) || !Array.isArray(value.contacts)) continue;
       for (const message of value.messages) {
-        const number = message?.from;
+        const number = typeof message?.from === 'string' && phoneIdPattern.test(message.from) ? message.from : undefined;
+        const rawId = message?.from_user_id ?? (typeof message?.from === 'string' && userIdPattern.test(message.from) ? message.from : undefined);
+        if (rawId !== undefined && (typeof rawId !== 'string' || !userIdPattern.test(rawId))) continue;
         const age = now / 1000 - Number(message?.timestamp);
-        if (typeof number !== 'string' || !/^[1-9]\d{6,14}$/.test(number) ||
-            typeof message?.id !== 'string' || !message.id || !Number.isFinite(age) || age < -300 || age > 23 * 3600 ||
+        if ((!number && !rawId) || typeof message?.id !== 'string' || !message.id || message.id.length > 250 ||
+            !Number.isFinite(age) || age < -300 || age > 23 * 3600 ||
             !['text','image','video','audio','document','sticker','location','contacts','interactive','button'].includes(message.type)) continue;
-        const contact = value.contacts.find((item: any) => item?.wa_id === number);
-        if (!contact || contacts.has(number)) continue;
-        const name = typeof contact.profile?.name === 'string'
-          ? contact.profile.name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) : '';
+        const contact = value.contacts.find((item: any) => item &&
+          ((rawId && item.user_id === rawId) || (number && item.wa_id === number)) &&
+          (!rawId || !item.user_id || item.user_id === rawId) && (!number || !item.wa_id || item.wa_id === number));
+        if (!contact) continue;
+        const userId = rawId || (typeof contact.user_id === 'string' && userIdPattern.test(contact.user_id) ? contact.user_id : undefined);
+        const clean = (v: unknown) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) : '';
+        const name = clean(contact.profile?.name) || clean(contact.username ?? contact.profile?.username) || 'WhatsApp customer';
+        const username = clean(contact.username ?? contact.profile?.username);
+        const key = userId || number!;
+        if (contacts.has(key)) continue;
         const adsReference = message.type === 'text' ? readAdsReference(message.text?.body) : null;
-        contacts.set(number, { number, name: name || 'WhatsApp customer', ...(adsReference ? { adsReference } : {}) });
+        contacts.set(key, { ...(number ? { number } : {}), ...(userId ? { userId } : {}), ...(username ? { username } : {}), name, ...(adsReference ? { adsReference } : {}) });
       }
     }
   }
   return [...contacts.values()];
 }
 export async function onboardContact(prisma: PrismaService, organizationId: string, contact: Inbound) {
+  if ((!contact.number || !phoneIdPattern.test(contact.number)) && (!contact.userId || !userIdPattern.test(contact.userId))) return null;
   const result = await prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId + ':' + contact.number}, 0))::text AS locked`;
-    // Include inactive and manually added customers: never disclose an existing
-    // account's bearer link simply because someone messages from its number.
-    const matches = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM customers WHERE "organizationId" = ${organizationId}
-      AND regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') IN (${contact.number}, ${'00' + contact.number})
-      LIMIT 1`;
-    if (matches.length) { console.log('WhatsApp onboarding skipped: existing customer'); return null; }
+    // Lock both identifiers in a consistent order, including when a phone is later shared.
+    const locks = [contact.number && 'phone:' + contact.number, contact.userId && 'bsuid:' + contact.userId].filter((v): v is string => Boolean(v)).sort();
+    for (const lock of locks) await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId + ':' + lock}, 0))::text AS locked`;
+    const number = contact.number || '';
+    const userId = contact.userId || '';
+    const matches = await tx.$queryRaw<{ id: string; phone: string | null; customFields: any }[]>`
+      SELECT id, phone, "customFields" FROM customers WHERE "organizationId" = ${organizationId}
+      AND ((${number} <> '' AND regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') IN (${number}, ${'00' + number}))
+        OR (${userId} <> '' AND "customFields"->'whatsappIdentity'->>'userId' = ${userId}
+          AND "customFields"->'whatsappIdentity'->>'businessAccountId' = '2104063216771250'))
+      ORDER BY id LIMIT 2`;
+    if (matches.length) {
+      // Never send an existing customer's bearer link to an unverified chat.
+      // Associate only an unambiguous provider-confirmed phone and BSUID pair.
+      if (matches.length === 1 && contact.number && contact.userId) {
+        const prior = matches[0].customFields?.whatsappIdentity;
+        if (!prior?.userId || (prior.userId === contact.userId && !matches[0].phone)) await tx.customer.update({ where: { id: matches[0].id }, data: {
+          ...(!matches[0].phone ? { phone: '+' + contact.number } : {}),
+          customFields: { ...(matches[0].customFields || {}), whatsappIdentity: {
+            businessAccountId: '2104063216771250', userId: contact.userId, ...(contact.username ? { username: contact.username } : {}) } }
+        } });
+      }
+      console.log('WhatsApp onboarding skipped: existing customer'); return null;
+    }
     const organization = await tx.organization.findUnique({
       where: { id: organizationId }, select: { settings: { select: { currency: true, branding: true } } },
     });
     if (!organization) throw new Error('Onboarding organization missing');
     const branding = organization.settings?.branding;
     if (!branding || typeof branding !== 'object' || Array.isArray(branding) || branding.whatsappAutoOnboarding === false) { console.log('WhatsApp onboarding skipped: company preference disabled or unavailable'); return null; }
-    const country = countryForWhatsApp(contact.number);
+    const country = contact.number ? countryForWhatsApp(contact.number) : undefined;
     const { tokenHash, linkNonce } = newPortalLink();
     let clickDigest: string | undefined;
     if (contact.adsReference && process.env.ADS_ATTRIBUTION_KEY && organizationId === process.env.GOOGLE_ADS_ORGANIZATION_ID) {
@@ -68,14 +95,14 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
       if (!used.length) clickDigest = digest;
     }
     const customer = await tx.customer.create({ data: {
-      organizationId, name: contact.name, phone: '+' + contact.number,
+      organizationId, name: contact.name, phone: contact.number ? '+' + contact.number : null,
       currency: organization.settings?.currency || 'USD', isDropshipper: false,
       address: country ? { country } : {},
-      customFields: { customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW', countryInferredFromPhone: Boolean(country) },
+      customFields: { customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW', countryInferredFromPhone: Boolean(country), ...(contact.userId ? { whatsappIdentity: { businessAccountId: '2104063216771250', userId: contact.userId, ...(contact.username ? { username: contact.username } : {}) } } : {}) },
       dropshipPortal: { create: { tokenHash, linkNonce } },
     } });
     if (clickDigest) await tx.auditLog.create({data:{organizationId, action:'ads.attribution.captured', entityType:'customer', entityId:customer.id, metadata:{clickDigest, capturedAt:new Date(contact.adsReference!.t * 1000).toISOString()}}});
-    return { to: contact.number, name: contact.name, customerId: customer.id, url: 'https://sourcing.center/c/' + shortCodeForHash(tokenHash), clickDigest };
+    return { to: contact.number || contact.userId!, name: contact.name, customerId: customer.id, url: 'https://sourcing.center/c/' + shortCodeForHash(tokenHash), clickDigest };
   });
   if (!result) return null;
   const { clickDigest, ...reply } = result;
