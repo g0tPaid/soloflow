@@ -326,7 +326,11 @@ describe('private partner shipment view', () => {
     expect(response.headers.get('referrer-policy')).toBe('no-referrer');
     expect(response.headers.get('x-robots-tag')).toContain('noindex');
     expect(html).toContain('class="shipments grid"');
-    expect(html).toContain('href="?view=list"');
+    expect(html).not.toContain('aria-label="Shipment layout"');
+    expect(html).not.toContain('>List</a>');
+    expect(html).not.toContain('>Grid</a>');
+    expect(html).toContain('aria-label="Order filter"');
+    expect(html).toContain('aria-label="Portal controls"><a class="track-shipment"');
     expect(html).not.toContain('aria-label="Shipment pages"');
     for (const text of ['ORDER-200', 'Pat Example', 'TRACK-300', '1.25 kg', 'Warehouse product', 'In stock', 'product.png', '14.00', '6.00', '20.00']) {
       expect(html).toContain(text);
@@ -671,6 +675,9 @@ describe('private partner shipment view', () => {
     const html = await response.text();
     expect(response.status).toBe(200);
     expect(html).toContain('Regular Buyer');
+    expect(html).toContain('class="shipments list"');
+    expect(html).not.toContain('aria-label="Shipment layout"');
+    expect(html).toContain('aria-label="Portal controls"><a class="track-shipment"');
     expect(html).toContain('INV-REG-1');
     expect(html).toContain('2026-11-27');
     expect(html.match(/Invoice date/g)).toHaveLength(1);
