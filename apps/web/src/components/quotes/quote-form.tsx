@@ -8,6 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import {
   createQuoteSchema,
   updateQuoteSchema,
+  type CreateCustomerInput,
   type CreateQuoteInput,
   type UpdateQuoteInput,
 } from '@flowbooks/shared';
@@ -20,6 +21,8 @@ import { CurrencySelect } from '@/components/currency-select';
 import { DraftStatus } from '@/components/invoices/draft-status';
 import { LineItemsEditor } from '@/components/invoices/line-items-editor';
 import { ShippingFields } from '@/components/invoices/shipping-fields';
+import { SimpleCustomerForm } from '@/components/simple/simple-customer-form';
+import { useSimpleMode } from '@/components/simple/simple-mode';
 import { VatFields } from '@/components/invoices/vat-fields';
 import { type LineItemInput, parseStoredLineItem } from '@/lib/line-items';
 import type { Customer, Quote, Product } from '@/lib/api';
@@ -95,6 +98,8 @@ interface CreateQuoteFormProps extends DraftFormExtras {
   suggestedNumber?: string;
   initialValues?: Partial<CreateQuoteInput>;
   redirectAfterCreate?: (id: string) => string;
+  /** Offers adding a customer without leaving the quote. */
+  onCreateCustomer?: (data: CreateCustomerInput) => Promise<Customer>;
   onSubmit: (data: CreateQuoteInput) => Promise<{ id: string }>;
 }
 
@@ -212,7 +217,10 @@ function QuoteFormEditor(
 ) {
   const router = useRouter();
   const pathname = usePathname();
-  const basePath = pathname.startsWith('/quotes-v5') ? '/quotes-v5' : '/quotes';
+  const simple = useSimpleMode();
+  const basePath = simple ? '/simple/quotes' : pathname.startsWith('/quotes-v5') ? '/quotes-v5' : '/quotes';
+  const listPath = simple ? basePath : '/quotes';
+  const [addingCustomer, setAddingCustomer] = useState(false);
   const isEdit = props.mode === 'edit';
   const quote = isEdit ? props.quote : undefined;
   const businessCurrency = props.defaultCurrency ?? 'INR';
@@ -326,6 +334,13 @@ function QuoteFormEditor(
       draftRef.current.adoptBaseline({ number: suggested });
     }
   }, [props.mode, props.mode === 'create' ? props.suggestedNumber : '', createForm]);
+
+  async function saveCustomer(data: CreateCustomerInput) {
+    if (props.mode !== 'create' || !props.onCreateCustomer) return;
+    const customer = await props.onCreateCustomer(data);
+    createForm.setValue('customerId', customer.id, { shouldDirty: true, shouldValidate: true });
+    setAddingCustomer(false);
+  }
 
   async function handleCreateSubmit(data: CreateQuoteFormValues) {
     if (props.mode !== 'create') return;
@@ -499,39 +514,44 @@ function QuoteFormEditor(
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Shipping details</CardTitle>
-            <CardDescription>Method, terms, and route — shown on the quote PDF</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ShippingFields
-              idPrefix="edit-shipping"
-              method={editForm.watch('shippingMethod')}
-              terms={editForm.watch('shippingTerms')}
-              fromCountry={editForm.watch('shippingFromCountry')}
-              toCountry={editForm.watch('shippingToCountry')}
-              onMethodChange={(value) => editForm.setValue('shippingMethod', value ?? null)}
-              onTermsChange={(value) => editForm.setValue('shippingTerms', value ?? null)}
-              onFromCountryChange={(value) => editForm.setValue('shippingFromCountry', value)}
-              onToCountryChange={(value) => editForm.setValue('shippingToCountry', value)}
-            />
-          </CardContent>
-        </Card>
+        {simple ? null : (
+          <Card>
+            <CardHeader>
+              <CardTitle>Shipping details</CardTitle>
+              <CardDescription>Method, terms, and route — shown on the quote PDF</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ShippingFields
+                idPrefix="edit-shipping"
+                method={editForm.watch('shippingMethod')}
+                terms={editForm.watch('shippingTerms')}
+                fromCountry={editForm.watch('shippingFromCountry')}
+                toCountry={editForm.watch('shippingToCountry')}
+                onMethodChange={(value) => editForm.setValue('shippingMethod', value ?? null)}
+                onTermsChange={(value) => editForm.setValue('shippingTerms', value ?? null)}
+                onFromCountryChange={(value) => editForm.setValue('shippingFromCountry', value)}
+                onToCountryChange={(value) => editForm.setValue('shippingToCountry', value)}
+              />
+            </CardContent>
+          </Card>
+        )}
 
-        <Card className="border-[#E40046]/30">
-          <CardHeader>
-            <CardTitle>VAT</CardTitle>
-            <CardDescription>Optional — switch on and set the percentage</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <VatFields
-              idPrefix="edit-vat"
-              taxRate={editTaxRate}
-              onTaxRateChange={(value) => editForm.setValue('taxRate', value)}
-            />
-          </CardContent>
-        </Card>
+        {/* Simple mode sets VAT once, in the totals under the line items. */}
+        {simple ? null : (
+          <Card className="border-[#E40046]/30">
+            <CardHeader>
+              <CardTitle>VAT</CardTitle>
+              <CardDescription>Optional — switch on and set the percentage</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <VatFields
+                idPrefix="edit-vat"
+                taxRate={editTaxRate}
+                onTaxRateChange={(value) => editForm.setValue('taxRate', value)}
+              />
+            </CardContent>
+          </Card>
+        )}
 
         <DraftStatus kind="quote" draft={props.draft} />
 
@@ -542,7 +562,7 @@ function QuoteFormEditor(
             {submitting ? 'Saving...' : 'Save changes'}
           </Button>
           <Button type="button" variant="outline" asChild>
-            <Link href="/quotes">Back to quotes</Link>
+            <Link href={listPath}>Back to quotes</Link>
           </Button>
         </div>
       </form>
@@ -619,6 +639,15 @@ function QuoteFormEditor(
                 {createForm.formState.errors.customerId.message}
               </p>
             )}
+            {props.mode === 'create' && props.onCreateCustomer ? (
+              addingCustomer ? (
+                <div className="rounded-xl border">
+                  <SimpleCustomerForm currency={businessCurrency} onSave={saveCustomer} onCancel={() => setAddingCustomer(false)} />
+                </div>
+              ) : (
+                <Button type="button" variant="outline" onClick={() => setAddingCustomer(true)}>+ Add customer</Button>
+              )
+            ) : null}
           </div>
 
           <CurrencySelect
@@ -655,34 +684,39 @@ function QuoteFormEditor(
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Shipping details</CardTitle>
-          <CardDescription>Air, ship, or local delivery — plus terms and country route</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ShippingFields
-            method={createForm.watch('shippingMethod')}
-            terms={createForm.watch('shippingTerms')}
-            fromCountry={createForm.watch('shippingFromCountry')}
-            toCountry={createForm.watch('shippingToCountry')}
-            onMethodChange={(value) => createForm.setValue('shippingMethod', value ?? null)}
-            onTermsChange={(value) => createForm.setValue('shippingTerms', value ?? null)}
-            onFromCountryChange={(value) => createForm.setValue('shippingFromCountry', value)}
-            onToCountryChange={(value) => createForm.setValue('shippingToCountry', value)}
-          />
-        </CardContent>
-      </Card>
+      {simple ? null : (
+        <Card>
+          <CardHeader>
+            <CardTitle>Shipping details</CardTitle>
+            <CardDescription>Air, ship, or local delivery — plus terms and country route</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ShippingFields
+              method={createForm.watch('shippingMethod')}
+              terms={createForm.watch('shippingTerms')}
+              fromCountry={createForm.watch('shippingFromCountry')}
+              toCountry={createForm.watch('shippingToCountry')}
+              onMethodChange={(value) => createForm.setValue('shippingMethod', value ?? null)}
+              onTermsChange={(value) => createForm.setValue('shippingTerms', value ?? null)}
+              onFromCountryChange={(value) => createForm.setValue('shippingFromCountry', value)}
+              onToCountryChange={(value) => createForm.setValue('shippingToCountry', value)}
+            />
+          </CardContent>
+        </Card>
+      )}
 
-      <Card className="border-[#E40046]/30">
-        <CardHeader>
-          <CardTitle>VAT</CardTitle>
-          <CardDescription>Optional — switch on and set the percentage</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <VatFields taxRate={taxRate} onTaxRateChange={setTaxRate} />
-        </CardContent>
-      </Card>
+      {/* Simple mode sets VAT once, in the totals under the line items. */}
+      {simple ? null : (
+        <Card className="border-[#E40046]/30">
+          <CardHeader>
+            <CardTitle>VAT</CardTitle>
+            <CardDescription>Optional — switch on and set the percentage</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <VatFields taxRate={taxRate} onTaxRateChange={setTaxRate} />
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -721,7 +755,7 @@ function QuoteFormEditor(
           {submitting ? 'Creating...' : 'Create quote'}
         </Button>
         <Button type="button" variant="outline" asChild>
-          <Link href="/quotes">Cancel</Link>
+          <Link href={listPath}>Cancel</Link>
         </Button>
       </div>
     </form>

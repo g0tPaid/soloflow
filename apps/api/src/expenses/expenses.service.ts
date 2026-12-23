@@ -57,12 +57,12 @@ export class ExpensesService {
     return trimmed;
   }
 
-  async findAll(organizationId: string, page?: number, limit?: number, search?: string) {
+  async findAll(organizationId: string, page?: number, limit?: number, search?: string, vendorOnly = false) {
     const { page: pageNum, limit: limitNum, skip } = normalizePagination(page, limit);
 
     const term = search?.trim().slice(0, 200);
     const contains = { contains: term, mode: 'insensitive' as const };
-    const where: Prisma.InvoiceWhereInput = { organizationId, ...(term ? { OR: [
+    const where: Prisma.InvoiceWhereInput = { organizationId, ...(vendorOnly ? { vendorId: { not: null } } : {}), ...(term ? { OR: [
       { number: contains }, { notes: contains }, { customer: { name: contains } },
       { vendor: { name: contains } }, { items: { some: { OR: [{ name: contains }, { description: contains }] } } },
       { partnerOrderNumber: contains }, { endRecipientName: contains },
@@ -400,6 +400,7 @@ export class ExpensesService {
     shippingCost?: unknown;
     shippingCostCny?: unknown;
     totalCost: unknown;
+    inputTaxAmount?: unknown;
     customer: { id: string; name: string } | null;
     vendor: { id: string; name: string } | null;
     items: { costAmount: unknown }[];
@@ -424,6 +425,7 @@ export class ExpensesService {
       shippingCost,
       shippingCostCny,
       totalCost,
+      inputTaxAmount: Number(invoice.inputTaxAmount ?? 0),
       profit,
       customer: invoice.customer,
       vendor: invoice.vendor,

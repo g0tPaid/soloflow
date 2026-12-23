@@ -20,8 +20,9 @@ export class ExpensesController {
     @Query('page') page?: number,
     @Query('limit') limit?: number,
     @Query('search') search?: string,
+    @Query('vendorOnly') vendorOnly?: string,
   ) {
-    return this.expensesService.findAll(orgId, page, limit, search);
+    return this.expensesService.findAll(orgId, page, limit, search, vendorOnly === 'true');
   }
 
   @Post()

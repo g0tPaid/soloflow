@@ -32,5 +32,6 @@ export function isDropshipperInvoicePath(path: string) {
 }
 
 export function invoicePathForRoute(path: string) {
+  if (/^\/simple(?:\/|$)/.test(path)) return '/simple/invoices';
   return invoiceBasePath(invoiceVersionForPath(path));
 }
