@@ -9,6 +9,7 @@ import { api, type Customer } from '@/lib/api';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { useOnlineStatus } from '@/hooks/use-online-status';
 import { InvoiceForm } from '@/components/invoices/invoice-form';
+import { UAE_STANDARD_VAT_RATE, useSimpleMode } from '@/components/simple/simple-mode';
 import { loadCustomers, loadProducts } from '@/lib/offline/catalog';
 import { offlineQueryOptions } from '@/lib/offline/network';
 import { createInvoiceWithOfflineFallback } from '@/lib/offline/create-invoice';
@@ -30,13 +31,14 @@ export function NewInvoicePageContent() {
   const queryClient = useQueryClient();
   const [createdCustomers, setCreatedCustomers] = useState<{ organizationId: string; customer: Customer }[]>([]);
   const pathname = usePathname();
+  const simple = useSimpleMode();
   const dropshippingPartner = isDropshipperInvoicePath(pathname);
   const draftId = dropshippingPartner ? DROPSHIPPER_INVOICE_DRAFT_ID : NEW_DOCUMENT_DRAFT_ID;
   const searchParams = useSearchParams();
   const fromId = searchParams.get('from');
   const customerFromQuery = searchParams.get('customer');
   const { data: session, status: sessionStatus } = useSession();
-  const { organizationId, businessCurrency, isReady } = useOrganizationId();
+  const { organization, organizationId, businessCurrency, isReady } = useOrganizationId();
   const online = useOnlineStatus();
   const userId = session?.user?.id;
   const [draftCheck, setDraftCheck] = useState<'loading' | 'ready'>('loading');
@@ -227,6 +229,7 @@ export function NewInvoicePageContent() {
           products={products}
           defaultCurrency={businessCurrency}
           suggestedNumber={nextNumberData?.number}
+          defaultTaxRate={simple && organization?.settings?.taxConfig?.vatRegistered ? UAE_STANDARD_VAT_RATE : undefined}
           initialCustomerId={copyChoice === 'keep' ? undefined : customerFromQuery ?? undefined}
           initialDraft={initialDraft}
           catalogTruncated={customersData?.truncated === true || productsData?.truncated === true}

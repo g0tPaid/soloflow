@@ -517,6 +517,8 @@ export interface ExpenseSummary {
   customerShipping?: number;
   shippingCost?: number;
   totalCost: number;
+  /** Purchase VAT, on top of totalCost. */
+  inputTaxAmount?: number;
   profit: number;
   customer?: { id: string; name: string } | null;
   vendor?: { id: string; name: string } | null;
@@ -552,6 +554,14 @@ export interface VatReturnLine {
   purchaseCost?: number;
   vendorTrn?: string | null;
   recoverable?: boolean;
+}
+
+export interface VatSalesSummary {
+  invoiceCount: number;
+  salesWithVatAed: number;
+  salesWithoutVatAed: number;
+  outputVatAed: number;
+  netVatAed: number;
 }
 
 export interface VatReturnReport {
@@ -594,6 +604,9 @@ export interface VatReturnReport {
   counts: { salesInvoices: number; purchaseExpenses: number };
   outputLines: VatReturnLine[];
   inputLines: VatReturnLine[];
+  salesBasis: { issued: VatSalesSummary; paid: VatSalesSummary };
+  issuedLines: VatReturnLine[];
+  unconvertedCount: number;
   emaraTaxUrl: string;
   notes: string[];
 }
@@ -1369,7 +1382,7 @@ export const api = {
       }),
   },
   expenses: {
-    list: (token: string, organizationId: string, params?: { page?: number; limit?: number; search?: string }) =>
+    list: (token: string, organizationId: string, params?: { page?: number; limit?: number; search?: string; vendorOnly?: 'true' }) =>
       apiFetch<PaginatedResult<ExpenseSummary>>(
         `/expenses${buildQuery(params)}`,
         { token, organizationId },

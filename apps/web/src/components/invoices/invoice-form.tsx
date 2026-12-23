@@ -29,6 +29,8 @@ import { DropshipInvoiceFields } from '@/components/invoices/dropship-invoice-fi
 import { DraftStatus } from '@/components/invoices/draft-status';
 import { LineItemsEditor } from '@/components/invoices/line-items-editor';
 import { ShippingFields } from '@/components/invoices/shipping-fields';
+import { SimpleCustomerForm } from '@/components/simple/simple-customer-form';
+import { useSimpleMode } from '@/components/simple/simple-mode';
 import { VatFields } from '@/components/invoices/vat-fields';
 import { type LineItemInput, parseStoredLineItem } from '@/lib/line-items';
 import type { Customer, Invoice, Product } from '@/lib/api';
@@ -105,6 +107,8 @@ interface CreateInvoiceFormProps extends DraftFormExtras {
   suggestedNumber?: string;
   /** Prefill from a customer card. A saved draft on this device still wins. */
   initialCustomerId?: string;
+  /** VAT percent preselected on a blank invoice. */
+  defaultTaxRate?: number;
   /** Copy of another invoice. Applied only after the page has consent to replace a draft. */
   initialDraft?: FormDraftContent;
   catalogTruncated?: boolean;
@@ -170,6 +174,7 @@ function buildInvoiceBaseline(props: InvoiceFormProps, today: string, dedicatedD
     number: props.suggestedNumber ?? '',
     issueDate: today,
     currency: prefilled?.currency || props.defaultCurrency || 'INR',
+    taxRate: props.defaultTaxRate ?? 0,
     currencyTouched: false,
   });
 }
@@ -187,6 +192,7 @@ export function InvoiceForm(props: InvoiceFormProps) {
       props.mode === 'edit' ? props.invoice.id : props.suggestedNumber,
       props.mode === 'edit' ? props.invoice.updatedAt : props.defaultCurrency,
       'initialCustomerId' in props ? props.initialCustomerId ?? '' : '',
+      'defaultTaxRate' in props ? props.defaultTaxRate ?? 0 : 0,
       'initialDraft' in props ? formDraftFingerprint(props.initialDraft ?? formDraftContent({})) : '',
       today,
       dedicatedDropshipForm,
@@ -236,6 +242,7 @@ function InvoiceFormEditor(
   },
 ) {
   const router = useRouter();
+  const simple = useSimpleMode();
   const { invoicePath } = props;
   const isEdit = props.mode === 'edit';
   const invoice = isEdit ? props.invoice : undefined;
@@ -498,17 +505,19 @@ function InvoiceFormEditor(
   if (isEdit) {
     return (
       <form onSubmit={editForm.handleSubmit(handleEditSubmit)} className="space-y-6">
-        <DropshipInvoiceFields
-          checked={editForm.watch('dropshippingPartner') === true}
-          checkbox={editForm.register('dropshippingPartner')}
-          orderNumber={editForm.register('partnerOrderNumber')}
-          recipient={editForm.register('endRecipientName')}
-          address={editForm.register('endRecipientAddress')}
-          carrier={editForm.register('shipmentCarrier')}
-          carrierValue={editForm.watch('shipmentCarrier')}
-          contact={{phone: editForm.register('shipmentContact.phone'), addressLine2: editForm.register('shipmentContact.addressLine2'), city: editForm.register('shipmentContact.city'), region: editForm.register('shipmentContact.region'), postcode: editForm.register('shipmentContact.postcode'), country: editForm.register('shipmentContact.country')}}
-          weight={editForm.register('shipmentWeightKg', { setValueAs: (value) => value === '' ? null : Number(value) })}
-        />
+        {simple ? null : (
+          <DropshipInvoiceFields
+            checked={editForm.watch('dropshippingPartner') === true}
+            checkbox={editForm.register('dropshippingPartner')}
+            orderNumber={editForm.register('partnerOrderNumber')}
+            recipient={editForm.register('endRecipientName')}
+            address={editForm.register('endRecipientAddress')}
+            carrier={editForm.register('shipmentCarrier')}
+            carrierValue={editForm.watch('shipmentCarrier')}
+            contact={{phone: editForm.register('shipmentContact.phone'), addressLine2: editForm.register('shipmentContact.addressLine2'), city: editForm.register('shipmentContact.city'), region: editForm.register('shipmentContact.region'), postcode: editForm.register('shipmentContact.postcode'), country: editForm.register('shipmentContact.country')}}
+            weight={editForm.register('shipmentWeightKg', { setValueAs: (value) => value === '' ? null : Number(value) })}
+          />
+        )}
         <Card id="edit-line-items" className="scroll-mt-20 border-[#E40046]/40">
           <CardHeader>
             <CardTitle>Line items</CardTitle>
@@ -591,39 +600,44 @@ function InvoiceFormEditor(
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Shipping details</CardTitle>
-            <CardDescription>Method, terms, and route — shown on the invoice PDF</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ShippingFields
-              idPrefix="edit-shipping"
-              method={editForm.watch('shippingMethod')}
-              terms={editForm.watch('shippingTerms')}
-              fromCountry={editForm.watch('shippingFromCountry')}
-              toCountry={editForm.watch('shippingToCountry')}
-              onMethodChange={(value) => editForm.setValue('shippingMethod', value ?? null)}
-              onTermsChange={(value) => editForm.setValue('shippingTerms', value ?? null)}
-              onFromCountryChange={(value) => editForm.setValue('shippingFromCountry', value)}
-              onToCountryChange={(value) => editForm.setValue('shippingToCountry', value)}
-            />
-          </CardContent>
-        </Card>
+        {simple ? null : (
+          <Card>
+            <CardHeader>
+              <CardTitle>Shipping details</CardTitle>
+              <CardDescription>Method, terms, and route — shown on the invoice PDF</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ShippingFields
+                idPrefix="edit-shipping"
+                method={editForm.watch('shippingMethod')}
+                terms={editForm.watch('shippingTerms')}
+                fromCountry={editForm.watch('shippingFromCountry')}
+                toCountry={editForm.watch('shippingToCountry')}
+                onMethodChange={(value) => editForm.setValue('shippingMethod', value ?? null)}
+                onTermsChange={(value) => editForm.setValue('shippingTerms', value ?? null)}
+                onFromCountryChange={(value) => editForm.setValue('shippingFromCountry', value)}
+                onToCountryChange={(value) => editForm.setValue('shippingToCountry', value)}
+              />
+            </CardContent>
+          </Card>
+        )}
 
-        <Card className="border-[#E40046]/30">
-          <CardHeader>
-            <CardTitle>VAT</CardTitle>
-            <CardDescription>Optional — switch on and set the percentage</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <VatFields
-              idPrefix="edit-vat"
-              taxRate={editTaxRate}
-              onTaxRateChange={(value) => editForm.setValue('taxRate', value)}
-            />
-          </CardContent>
-        </Card>
+        {/* Simple mode sets VAT once, in the totals under the line items. */}
+        {simple ? null : (
+          <Card className="border-[#E40046]/30">
+            <CardHeader>
+              <CardTitle>VAT</CardTitle>
+              <CardDescription>Optional — switch on and set the percentage</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <VatFields
+                idPrefix="edit-vat"
+                taxRate={editTaxRate}
+                onTaxRateChange={(value) => editForm.setValue('taxRate', value)}
+              />
+            </CardContent>
+          </Card>
+        )}
 
         <DraftStatus kind="invoice" draft={props.draft} />
 
@@ -670,6 +684,14 @@ function InvoiceFormEditor(
     } finally {
       setCustomerSaving(false);
     }
+  }
+
+  async function saveSimpleCustomer(data: CreateCustomerInput) {
+    if (props.mode !== 'create' || !props.onCreateCustomer) return;
+    const customer = await props.onCreateCustomer(data);
+    setInlineCustomers((previous) => [...previous, customer]);
+    selectCustomer(customer, customer.id);
+    setCustomerDialogOpen(false);
   }
 
   return (
@@ -758,18 +780,20 @@ function InvoiceFormEditor(
             ) : null}
           </div>
 
-          <DropshipInvoiceFields
-            checked={createForm.watch('dropshippingPartner') === true}
-            checkbox={createForm.register('dropshippingPartner')}
-            orderNumber={createForm.register('partnerOrderNumber')}
-            recipient={createForm.register('endRecipientName')}
-            address={createForm.register('endRecipientAddress')}
-            carrier={createForm.register('shipmentCarrier')}
-            carrierValue={createForm.watch('shipmentCarrier')}
-            contact={{phone: createForm.register('shipmentContact.phone'), addressLine2: createForm.register('shipmentContact.addressLine2'), city: createForm.register('shipmentContact.city'), region: createForm.register('shipmentContact.region'), postcode: createForm.register('shipmentContact.postcode'), country: createForm.register('shipmentContact.country')}}
-            weight={createForm.register('shipmentWeightKg', { setValueAs: (value) => value === '' ? null : Number(value) })}
-            tracking={createForm.register('shipmentTrackingCode')}
-          />
+          {simple ? null : (
+            <DropshipInvoiceFields
+              checked={createForm.watch('dropshippingPartner') === true}
+              checkbox={createForm.register('dropshippingPartner')}
+              orderNumber={createForm.register('partnerOrderNumber')}
+              recipient={createForm.register('endRecipientName')}
+              address={createForm.register('endRecipientAddress')}
+              carrier={createForm.register('shipmentCarrier')}
+              carrierValue={createForm.watch('shipmentCarrier')}
+              contact={{phone: createForm.register('shipmentContact.phone'), addressLine2: createForm.register('shipmentContact.addressLine2'), city: createForm.register('shipmentContact.city'), region: createForm.register('shipmentContact.region'), postcode: createForm.register('shipmentContact.postcode'), country: createForm.register('shipmentContact.country')}}
+              weight={createForm.register('shipmentWeightKg', { setValueAs: (value) => value === '' ? null : Number(value) })}
+              tracking={createForm.register('shipmentTrackingCode')}
+            />
+          )}
 
           <CurrencySelect
             id="currency"
@@ -805,34 +829,39 @@ function InvoiceFormEditor(
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Shipping details</CardTitle>
-          <CardDescription>Air, ship, or local delivery — plus terms and country route</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ShippingFields
-            method={createForm.watch('shippingMethod')}
-            terms={createForm.watch('shippingTerms')}
-            fromCountry={createForm.watch('shippingFromCountry')}
-            toCountry={createForm.watch('shippingToCountry')}
-            onMethodChange={(value) => createForm.setValue('shippingMethod', value ?? null)}
-            onTermsChange={(value) => createForm.setValue('shippingTerms', value ?? null)}
-            onFromCountryChange={(value) => createForm.setValue('shippingFromCountry', value)}
-            onToCountryChange={(value) => createForm.setValue('shippingToCountry', value)}
-          />
-        </CardContent>
-      </Card>
+      {simple ? null : (
+        <Card>
+          <CardHeader>
+            <CardTitle>Shipping details</CardTitle>
+            <CardDescription>Air, ship, or local delivery — plus terms and country route</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ShippingFields
+              method={createForm.watch('shippingMethod')}
+              terms={createForm.watch('shippingTerms')}
+              fromCountry={createForm.watch('shippingFromCountry')}
+              toCountry={createForm.watch('shippingToCountry')}
+              onMethodChange={(value) => createForm.setValue('shippingMethod', value ?? null)}
+              onTermsChange={(value) => createForm.setValue('shippingTerms', value ?? null)}
+              onFromCountryChange={(value) => createForm.setValue('shippingFromCountry', value)}
+              onToCountryChange={(value) => createForm.setValue('shippingToCountry', value)}
+            />
+          </CardContent>
+        </Card>
+      )}
 
-      <Card className="border-[#E40046]/30">
-        <CardHeader>
-          <CardTitle>VAT</CardTitle>
-          <CardDescription>Optional — switch on and set the percentage</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <VatFields taxRate={taxRate} onTaxRateChange={setTaxRate} />
-        </CardContent>
-      </Card>
+      {/* Simple mode sets VAT once, in the totals under the line items. */}
+      {simple ? null : (
+        <Card className="border-[#E40046]/30">
+          <CardHeader>
+            <CardTitle>VAT</CardTitle>
+            <CardDescription>Optional — switch on and set the percentage</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <VatFields taxRate={taxRate} onTaxRateChange={setTaxRate} />
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -877,7 +906,11 @@ function InvoiceFormEditor(
     </form>
     {customerDialogOpen && (
       <dialog ref={customerDialogRef} aria-label="Add customer" className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl bg-background p-0 text-foreground shadow-xl backdrop:bg-black/50" onCancel={(event) => { event.preventDefault(); if (!customerSaving) setCustomerDialogOpen(false); }}>
-        <CustomerForm idPrefix="inline-customer-" businessCurrency={businessCurrency} suggestDropshipperNumber={props.suggestDropshipperNumber} loading={customerSaving} errorMessage={customerError} onSubmit={(data) => void saveCustomer(data)} onCancel={() => setCustomerDialogOpen(false)} />
+        {simple ? (
+          <SimpleCustomerForm currency={businessCurrency} onSave={saveSimpleCustomer} onCancel={() => setCustomerDialogOpen(false)} />
+        ) : (
+          <CustomerForm idPrefix="inline-customer-" businessCurrency={businessCurrency} suggestDropshipperNumber={props.suggestDropshipperNumber} loading={customerSaving} errorMessage={customerError} onSubmit={(data) => void saveCustomer(data)} onCancel={() => setCustomerDialogOpen(false)} />
+        )}
       </dialog>
     )}
     </>

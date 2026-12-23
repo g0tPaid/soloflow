@@ -12,6 +12,9 @@ type TaxConfig = {
 /** Only Paid sale invoices count toward VAT revenue / taxable (Box 1) output. */
 const INCLUDED_IN_OUTPUT_VAT: InvoiceStatus[] = [InvoiceStatus.PAID];
 
+/** Never issued, or withdrawn. Every other sale invoice counts on the invoice-date basis. */
+const NOT_ISSUED: InvoiceStatus[] = [InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED, InvoiceStatus.VOID];
+
 @Injectable()
 export class ReportsService {
   constructor(private prisma: PrismaService) {}
@@ -73,9 +76,7 @@ export class ReportsService {
     );
     const purchases = invoices.filter((row) => row.vendorId);
 
-    let standardRatedSuppliesAed = 0;
-    let outputVatAed = 0;
-    const outputLines = sales.map((row) => {
+    const toOutputLine = (row: (typeof invoices)[number]) => {
       const currency = row.currency || 'USD';
       const net = Math.max(
         0,
@@ -84,8 +85,6 @@ export class ReportsService {
       const tax = Number(row.taxAmount) || 0;
       const netAed = roundMoney(toAed(net, currency));
       const taxAed = roundMoney(toAed(tax, currency));
-      standardRatedSuppliesAed += netAed;
-      outputVatAed += taxAed;
       return {
         id: row.id,
         number: row.number,
@@ -100,7 +99,13 @@ export class ReportsService {
         vatAmountAed: taxAed,
         href: `/invoices/${row.id}`,
       };
-    });
+    };
+    const outputLines = sales.map(toOutputLine);
+    let standardRatedSuppliesAed = outputLines.reduce((sum, line) => sum + line.netAmountAed, 0);
+    let outputVatAed = outputLines.reduce((sum, line) => sum + line.vatAmountAed, 0);
+    const issuedLines = invoices
+      .filter((row) => row.customerId && !NOT_ISSUED.includes(row.status))
+      .map(toOutputLine);
 
     let recoverableInputVatAed = 0;
     let nonRecoverableInputVatAed = 0;
@@ -134,6 +139,23 @@ export class ReportsService {
     nonRecoverableInputVatAed = roundMoney(nonRecoverableInputVatAed);
     const netVatAed = roundMoney(outputVatAed - recoverableInputVatAed);
     const filingDueDate = this.addDays(toDate, 28);
+
+    // Sales with and without VAT are kept apart here; box1 above still combines them.
+    const summarizeSales = (lines: typeof outputLines) => {
+      const sum = (values: number[]) => roundMoney(values.reduce((total, value) => total + value, 0));
+      const withVat = lines.filter((line) => line.vatAmount > 0);
+      const outputVat = sum(withVat.map((line) => line.vatAmountAed));
+      return {
+        invoiceCount: lines.length,
+        salesWithVatAed: sum(withVat.map((line) => line.netAmountAed)),
+        salesWithoutVatAed: sum(lines.filter((line) => line.vatAmount <= 0).map((line) => line.netAmountAed)),
+        outputVatAed: outputVat,
+        netVatAed: roundMoney(outputVat - recoverableInputVatAed),
+      };
+    };
+    const unconvertedCount = fxEnabled
+      ? 0
+      : [...issuedLines, ...inputLines].filter((line) => line.currency.toUpperCase() !== 'AED').length;
 
     return {
       currency: 'AED',
@@ -184,6 +206,10 @@ export class ReportsService {
       },
       outputLines,
       inputLines,
+      salesBasis: { issued: summarizeSales(issuedLines), paid: summarizeSales(outputLines) },
+      issuedLines,
+      /** Foreign-currency records left out of the AED totals because conversion is off. */
+      unconvertedCount,
       emaraTaxUrl: 'https://eservices.tax.gov.ae',
       notes: [
         'Figures are converted to AED for EmaraTax entry. Verify against tax invoices before filing.',
