@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { validSize,validCopies,labelPixels,qrForInvoice,warehouseInvoiceUrl } from './label';
+import { validSize,validCopies,labelPixels,qrForInvoice,warehouseInvoiceUrl,wrapText } from './label';
 describe('warehouse labels',()=>{
   it('uses only authenticated invoice URLs',()=>{
     expect(warehouseInvoiceUrl('abc123')).toBe('https://soloflow.practicalthings.store/invoices/abc123');
@@ -14,8 +14,15 @@ describe('warehouse labels',()=>{
   });
   it('limits dimensions and copies to supported choices',()=>{
     expect(validSize({width:50,height:40})).toBe(true);
-    expect(labelPixels({width:50,height:40})).toEqual({width:591,height:472});
+    expect(labelPixels({width:50,height:40})).toEqual({width:400,height:320});
     expect(validSize({width:60,height:40})).toBe(false);
     expect(validCopies(50)).toBe(true);expect(validCopies(51)).toBe(false);expect(validCopies(1.5)).toBe(false);
+  });
+  it('wraps at words and hyphens, splitting only words that are too long',()=>{
+    const wrap=(t:string,w:number)=>wrapText(x=>x.length,t,w);
+    expect(wrap('Green Oak Trading',9)).toEqual(['Green Oak','Trading']);
+    expect(wrap('INV-EXAMPLECUSTOM FURNITURE',13)).toEqual(['INV-','EXAMPLECUSTOM','FURNITURE']);
+    expect(wrap('ABCDEFGH',3)).toEqual(['ABC','DEF','GH']);
+    expect(wrap('',5)).toEqual([]);
   });
 });
