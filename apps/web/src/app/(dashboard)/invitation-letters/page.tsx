@@ -5,6 +5,7 @@ import '@fontsource/noto-sans-sc/400.css';
 import { module2LegalIdentity, sourcingCompanyUscc } from '@flowbooks/shared';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { canManageProjects } from '@/lib/project-access';
+import { getInvitationSeal } from '@/lib/invitation-seal';
 import { chineseMissions, overseasMissionsDirectory } from '@/lib/chinese-missions';
 
 const countries = [...new Set(chineseMissions.map(mission => mission.country))].sort();
@@ -35,16 +36,6 @@ async function loadImage(file: File) {
   } finally {
     bitmap.close();
   }
-}
-
-async function loadInvitationSeal(organizationId: string, uploaded: FormDataEntryValue | null) {
-  const response = await fetch('/api/pdf/invitation-seal', {
-    headers: { 'x-organization-id': organizationId },
-    cache: 'no-store',
-  });
-  if (response.status === 204) return uploaded instanceof File && uploaded.size ? loadImage(uploaded) : undefined;
-  if (!response.ok) throw new Error('Could not load the saved company seal and signature.');
-  return loadImage(new File([await response.blob()], 'invitation-seal.png', { type: 'image/png' }));
 }
 
 async function loadLetterhead() {
@@ -89,6 +80,7 @@ export default function InvitationLettersPage() {
   const [country, setCountry] = useState('');
   const [missionCity, setMissionCity] = useState('');
   const [start, setStart] = useState('');
+  const [withSeal, setWithSeal] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -115,10 +107,9 @@ export default function InvitationLettersPage() {
     try {
       const { jsPDF } = await import('jspdf');
       const pdf = new jsPDF({ format: 'a4', unit: 'mm' });
-      const seal = data.get('seal');
       const photo = data.get('photo');
       const [sealImage, personImage, letterhead] = await Promise.all([
-        loadInvitationSeal(organization?.id ?? '', seal),
+        withSeal ? getInvitationSeal(organization?.id ?? '', data.get('seal')).then(loadImage) : undefined,
         photo instanceof File && photo.size ? loadImage(photo) : undefined,
         loadLetterhead(),
       ]);
@@ -180,11 +171,11 @@ export default function InvitationLettersPage() {
       y += 7;
       put('Please contact us if you require further information regarding this invitation.');
       y += 6;
-      if (sealImage && y > 205) nextPage();
+      if (sealImage && y > 200) nextPage();
       put('Yours faithfully,');
       put(get('signatory') || 'Authorized representative', 11, true);
       put(companyName);
-      if (sealImage) { y += 3; place(sealImage, 65, 32); }
+      if (sealImage) { y += 3; place(sealImage, 108, 40); }
       const pages = pdf.getNumberOfPages();
       for (let page = 1; page <= pages; page++) {
         pdf.setPage(page);
@@ -235,8 +226,11 @@ export default function InvitationLettersPage() {
       <label className="text-sm sm:col-span-2">Purpose of visit<textarea name="purpose" className={inputClass} required maxLength={600} rows={3} defaultValue="Office visit, business meetings, and discussions with our sourcing team."/></label>
       <label className="text-sm sm:col-span-2">Accommodation arrangements (optional)<input name="accommodation" className={inputClass} maxLength={250}/></label>
       <label className="text-sm sm:col-span-2">Authorized signatory (optional)<input name="signatory" className={inputClass} maxLength={120}/></label>
-      <label className="text-sm">Company seal or signature (optional if a default is saved)<input type="file" name="seal" accept="image/png,image/jpeg" className={inputClass}/></label>
       <label className="text-sm">Customer photo (optional)<input type="file" name="photo" accept="image/png,image/jpeg" className={inputClass}/></label>
+      <div className="space-y-2 text-sm">
+        <label className="flex items-center gap-2"><input type="checkbox" checked={withSeal} onChange={event => setWithSeal(event.target.checked)}/>Add company seal and signature</label>
+        {withSeal && <label className="block">Use a different seal (optional)<input type="file" name="seal" accept="image/png,image/jpeg" className={inputClass}/></label>}
+      </div>
       <div className="space-y-2 sm:col-span-2">
         <button className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50" disabled={busy}>{busy ? 'Generating…' : 'Generate PDF'}</button>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
