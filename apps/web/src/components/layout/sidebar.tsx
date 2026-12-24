@@ -28,6 +28,7 @@ import {
   ChevronLeft,
   Shield,
   Globe2,
+  Tag,
 } from 'lucide-react';
 import { NAV_MODULES, APP_NAME } from '@flowbooks/shared';
 import { DROPSHIPPER_INVOICE_PATH, isDropshipperInvoicePath } from '@/lib/invoice-version';
@@ -64,6 +65,7 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   team: UserPlus,
   exporter: Globe2,
   ndas: FileSignature,
+  labels: Tag,
   invitationLetters: FileText,
   exportAccounting: Landmark,
 };
@@ -83,7 +85,7 @@ const sidebarModules = [...NAV_MODULES.flatMap((item) =>
         { ...item, key: 'quotesV5', label: 'Quote 5 · Mobile', href: '/quotes-v5' },
       ]
     : [item],
-), { key: 'exporter', label: 'Exporter Module', href: '/exporter', enabled: true }, { key: 'exportAccounting', label: 'Exporter Module 2', href: '/export-accounting', enabled: true }, { key: 'ndas', label: 'NDA Management', href: '/ndas', enabled: true }, { key: 'invitationLetters', label: 'Invitation letters', href: '/invitation-letters', enabled: true }];
+), { key: 'exporter', label: 'Exporter Module', href: '/exporter', enabled: true }, { key: 'exportAccounting', label: 'Exporter Module 2', href: '/export-accounting', enabled: true }, { key: 'labels', label: 'Custom Labels', href: '/labels', enabled: true }, { key: 'ndas', label: 'NDA Management', href: '/ndas', enabled: true }, { key: 'invitationLetters', label: 'Invitation letters', href: '/invitation-letters', enabled: true }];
 
 function SidebarDesktop({ organizationName }: { organizationName?: string }) {
   const pathname = usePathname();
