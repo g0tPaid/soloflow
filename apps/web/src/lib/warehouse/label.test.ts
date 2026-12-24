@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { validSize,validCopies,labelPixels,qrForInvoice,warehouseInvoiceUrl,wrapText } from './label';
+import { validSize,validCopies,labelPixels,qrForInvoice,warehouseInvoiceUrl,trackingBars } from './label';
 describe('warehouse labels',()=>{
   it('uses only authenticated invoice URLs',()=>{
     expect(warehouseInvoiceUrl('abc123')).toBe('https://soloflow.practicalthings.store/invoices/abc123');
@@ -18,11 +18,12 @@ describe('warehouse labels',()=>{
     expect(validSize({width:60,height:40})).toBe(false);
     expect(validCopies(50)).toBe(true);expect(validCopies(51)).toBe(false);expect(validCopies(1.5)).toBe(false);
   });
-  it('wraps at words and hyphens, splitting only words that are too long',()=>{
-    const wrap=(t:string,w:number)=>wrapText(x=>x.length,t,w);
-    expect(wrap('Green Oak Trading',9)).toEqual(['Green Oak','Trading']);
-    expect(wrap('INV-EXAMPLECUSTOM FURNITURE',13)).toEqual(['INV-','EXAMPLECUSTOM','FURNITURE']);
-    expect(wrap('ABCDEFGH',3)).toEqual(['ABC','DEF','GH']);
-    expect(wrap('',5)).toEqual([]);
+  it('prints a tracking barcode only when it is large enough to scan',()=>{
+    const tall={width:50,height:80};
+    expect(trackingBars('SC123456789CN',tall)).toHaveLength(156);
+    expect(trackingBars('SC 123 456 789 CN',tall)).toEqual(trackingBars('SC123456789CN',tall));
+    expect(trackingBars('SC123456789CN',{width:50,height:40})).toBeNull();
+    expect(trackingBars('ABCDEFGHIJKLMNOPQRSTUVWXYZ',tall)).toBeNull();
+    expect(trackingBars('编号123',tall)).toBeNull();
   });
 });
