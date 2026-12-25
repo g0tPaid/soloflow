@@ -2,7 +2,6 @@
 
 import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import {
   TrendingUp,
   TrendingDown,
@@ -180,11 +179,10 @@ export default function DashboardPage() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {metricCards.map((card, i) => (
-          <motion.div
+          <div
             key={card.title}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.05 }}
+            className="animate-in fade-in slide-in-from-bottom-5 fill-mode-both duration-300"
+            style={{ animationDelay: `${i * 50}ms` }}
           >
             <Card className="h-full">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -205,7 +203,7 @@ export default function DashboardPage() {
                 <p className="text-xs text-muted-foreground mt-1">{card.description}</p>
               </CardContent>
             </Card>
-          </motion.div>
+          </div>
         ))}
       </div>
 

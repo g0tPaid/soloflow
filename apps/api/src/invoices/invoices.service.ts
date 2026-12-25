@@ -432,7 +432,12 @@ export class InvoicesService {
       () => query(true),
       () => query(false),
     ).then(rows => rows.map(row => {
-      const { items, _count, ...invoice } = row;
+      const { _count, items: rawItems, ...invoice } = row;
+      // Photos are stored inline and copied onto each line. Send one copy, not two:
+      // the product photo is only a fallback for lines without their own.
+      const items = rawItems?.map((item) =>
+        item.imageUrl && item.product ? { ...item, product: { ...item.product, imageUrl: null } } : item,
+      );
       if (typeof where.customerId === 'string') return { ...invoice, items, qcPhotoCount: _count.qcPhotos };
       return {
         ...invoice,

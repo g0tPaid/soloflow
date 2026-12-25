@@ -10,6 +10,15 @@ function warmOfflinePdf() {
   void import('@/lib/print-pdf/render-pdf-client').catch(() => undefined);
 }
 
+/** The offline PDF renderer is large. Fetch it once the page has finished loading its own data. */
+function warmOfflinePdfWhenIdle() {
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(warmOfflinePdf, { timeout: 10_000 });
+  } else {
+    window.setTimeout(warmOfflinePdf, 3_000);
+  }
+}
+
 function warmDocument(path: string) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   if (!path.startsWith('/') || path.startsWith('/api') || path.startsWith('/_next')) return;
@@ -69,7 +78,7 @@ export function RegisterServiceWorker() {
     const removeOfflineNav = installOfflineDocumentNavigation();
 
     if (!('serviceWorker' in navigator)) {
-      warmOfflinePdf();
+      warmOfflinePdfWhenIdle();
       return removeOfflineNav;
     }
 
@@ -79,9 +88,9 @@ export function RegisterServiceWorker() {
       .then(() => navigator.serviceWorker.ready)
       .then(() => {
         warmAppShell();
-        warmOfflinePdf();
+        warmOfflinePdfWhenIdle();
       })
-      .catch(() => warmOfflinePdf());
+      .catch(() => warmOfflinePdfWhenIdle());
 
     window.addEventListener('online', warmWhenControlled);
     return () => {

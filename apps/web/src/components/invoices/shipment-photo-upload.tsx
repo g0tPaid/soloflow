@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {ImagePlus,LoaderCircle,Trash2} from 'lucide-react';
 import {apiFetch} from '@/lib/api';
@@ -10,12 +10,28 @@ import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 
 type ShipmentPhoto={photo:string|null;weight:string|number|null};
+/** True once the element is on or near the screen. Closed sections and cards further down stay false. */
+function useSeen(){
+  const ref=useRef<HTMLElement>(null);
+  const [seen,setSeen]=useState(false);
+  useEffect(()=>{
+    if(seen||!ref.current)return;
+    if(typeof IntersectionObserver==='undefined'){setSeen(true);return;}
+    const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))setSeen(true)},{rootMargin:'200px'});
+    observer.observe(ref.current);
+    return()=>observer.disconnect();
+  },[seen]);
+  return {ref,seen};
+}
+
 export function ShipmentPhotoUpload({invoiceId,organizationId,token,idPrefix,disabled}:{invoiceId:string;organizationId:string;token:string;idPrefix:string;disabled?:boolean}){
   const client=useQueryClient();
   const key=['shipment-photo',organizationId,invoiceId] as const;
   const endpoint='/invoices/'+encodeURIComponent(invoiceId)+'/shipment-photo';
   const auth={token,organizationId};
-  const query=useQuery({queryKey:key,queryFn:()=>apiFetch<ShipmentPhoto>(endpoint,auth)});
+  // An invoice list mounts one of these per invoice, so load each photo only when it can be seen.
+  const {ref,seen}=useSeen();
+  const query=useQuery({queryKey:key,queryFn:()=>apiFetch<ShipmentPhoto>(endpoint,auth),enabled:seen});
   const [file,setFile]=useState<File|null>(null);
   const [preview,setPreview]=useState('');
   const [busy,setBusy]=useState(false);
@@ -57,7 +73,7 @@ export function ShipmentPhotoUpload({invoiceId,organizationId,token,idPrefix,dis
     }catch(e){setFailed(true);setFeedback(e instanceof Error?e.message:'Could not remove shipment photo.')}
     finally{setBusy(false)}
   }
-  return <section className="space-y-2 rounded-lg border p-2.5" aria-label="Shipment photo">
+  return <section ref={ref} className="space-y-2 rounded-lg border p-2.5" aria-label="Shipment photo">
     <div className="flex items-center justify-between gap-2"><Label htmlFor={idPrefix+'-shipment-photo'} className="flex items-center gap-1.5"><ImagePlus className="h-4 w-4"/>Shipment photo</Label>{query.data?.photo&&<span className="text-xs text-emerald-600 dark:text-emerald-400">Saved</span>}</div>
     {query.isLoading&&<p className="text-xs text-muted-foreground">Loading saved photo…</p>}
     {query.isError&&<p className="text-xs text-destructive">Could not load saved photo. <button type="button" className="underline" onClick={()=>void query.refetch()}>Retry</button></p>}

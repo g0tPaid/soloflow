@@ -110,7 +110,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       queryFn: () => loadProducts({ token, organizationId }),
     });
     void queryClient.prefetchInfiniteQuery({
-      queryKey: ['invoices', organizationId, null],
+      // Must equal the invoices page key (no filter, all invoices) or the list loads twice.
+      queryKey: ['invoices', organizationId, null, false],
       queryFn: ({ pageParam }) =>
         loadInvoiceList({ token, organizationId, params: { page: pageParam, limit: 50 } }),
       initialPageParam: 1,

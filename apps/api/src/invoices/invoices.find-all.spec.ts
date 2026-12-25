@@ -68,6 +68,22 @@ describe('InvoicesService findAll', () => {
     expect(prisma.invoice.count).toHaveBeenCalledWith({ where });
   });
 
+  it('sends one copy of a line photo and keeps the product photo as the fallback', async () => {
+    prisma.invoice.findMany.mockResolvedValue([{
+      id: 'inv_1',
+      _count: { items: 2, qcPhotos: 0 },
+      items: [
+        { id: 'own', imageUrl: 'data:own', product: { imageUrl: 'data:own' } },
+        { id: 'fallback', imageUrl: null, product: { imageUrl: 'data:product' } },
+      ],
+    }]);
+    const result = await service.findAll('org_1');
+    expect((result.data[0] as unknown as { productPreview: unknown }).productPreview).toEqual([
+      { id: 'own', imageUrl: 'data:own', product: { imageUrl: null } },
+      { id: 'fallback', imageUrl: null, product: { imageUrl: 'data:product' } },
+    ]);
+  });
+
   it('repairs the schema and retries the list query', async () => {
     prisma.invoice.findMany
       .mockRejectedValueOnce(new Error('column invoices.clientRequestId does not exist'))
