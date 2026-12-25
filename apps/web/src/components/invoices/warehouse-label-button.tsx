@@ -1,11 +1,13 @@
 'use client';
 import { useEffect,useState } from 'react';
 import { Printer, Download, Share2, Bluetooth } from 'lucide-react';
-import { jsPDF } from 'jspdf';
 import { Button } from '@/components/ui/button';
 import type { Invoice } from '@/lib/api';
 import { defaultSize,presets,validSize,validCopies,renderLabel,loadLabelArt,trackingBars,type LabelArt,type LabelSize,type LabelData } from '@/lib/warehouse/label';
 import { printWithLabelMaker } from '@/lib/warehouse/label-maker';
+
+// Loaded when the label panel opens, so invoice pages do not wait for the PDF library.
+const loadPdfLibrary=()=>import('jspdf');
 
 function saveFile(blob:Blob,name:string){
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -30,6 +32,7 @@ export function WarehouseLabelButton({invoice,initialOpen=false}:{invoice:Invoic
   const tracking=chosen??saved[0]?.value??'';
   const [art,setArt]=useState<LabelArt|null>(null);
   const data:LabelData={invoiceId:invoice.id,tracking};
+  useEffect(()=>{if(open)void loadPdfLibrary().catch(()=>undefined);},[open]);
   useEffect(()=>{
     if(!open||art)return;
     let live=true;
@@ -48,10 +51,11 @@ export function WarehouseLabelButton({invoice,initialOpen=false}:{invoice:Invoic
   if(invoice.vendorId||!invoice.customerId||invoice.status==='VOID'||invoice.status==='CANCELLED'||invoice.id.startsWith('local-'))return null;
   const ready=!!preview&&validSize(size)&&validCopies(copies)&&!busy;
   const filename='label-'+invoice.number.replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,80);
-  function pdf(){
+  async function pdf(){
     if(!ready)throw Error('Choose valid label dimensions and copies.');
     const image=draw().toDataURL('image/png');
     const orientation=size.width>size.height?'landscape':'portrait';
+    const {jsPDF}=await loadPdfLibrary();
     const doc=new jsPDF({orientation,unit:'mm',format:[size.width,size.height],compress:true});
     for(let i=0;i<copies;i++){
       if(i)doc.addPage([size.width,size.height],orientation);
@@ -59,13 +63,13 @@ export function WarehouseLabelButton({invoice,initialOpen=false}:{invoice:Invoic
     }
     return doc.output('blob');
   }
-  function downloadPdf(){try{saveFile(pdf(),filename+'.pdf');setError('');}catch(e){setError(e instanceof Error?e.message:'PDF unavailable.');}}
+  async function downloadPdf(){try{saveFile(await pdf(),filename+'.pdf');setError('');}catch(e){setError(e instanceof Error?e.message:'PDF unavailable.');}}
   function downloadPng(){
     try{const canvas=draw();canvas.toBlob(blob=>{if(blob)saveFile(blob,filename+'.png');else setError('PNG unavailable.');},'image/png');}
     catch(e){setError(e instanceof Error?e.message:'PNG unavailable.');}
   }
   async function sharePdf(){
-    try{const file=new File([pdf()],filename+'.pdf',{type:'application/pdf'});
+    try{const file=new File([await pdf()],filename+'.pdf',{type:'application/pdf'});
       if(navigator.canShare?.({files:[file]})&&navigator.share){setBusy(true);await navigator.share({files:[file],title:'Label'});}
       else saveFile(file,file.name);
       setError('');
@@ -121,7 +125,7 @@ export function WarehouseLabelButton({invoice,initialOpen=false}:{invoice:Invoic
       {preview&&<div className="flex justify-center rounded-lg bg-muted p-3"><img alt="Label with company logo, invoice QR code and tracking number" src={preview} className="max-h-72 w-auto max-w-full bg-white shadow-sm" style={{imageRendering:'pixelated'}}/></div>}
       {preview&&!trackingBars(tracking,size)&&<p className="text-xs text-muted-foreground">{size.height>=60&&size.height>=size.width*1.2?'This tracking number is too long for a scannable barcode, so only the number is printed.':'The tracking barcode needs a tall label, such as 50 × 80 mm.'}</p>}
       <p className="text-xs text-muted-foreground">Match the loaded label roll. In the system print window, use 100% / actual size with zero margins. QR opens the authenticated SoloFlow invoice; it contains no private customer link.</p>
-      <div className="flex flex-wrap gap-2">{onPc&&<Button type="button" disabled={!ready} onClick={()=>void printDirect()} className="gap-1.5"><Printer className="h-4 w-4"/>Print label</Button>}<Button type="button" disabled={!ready} variant={onPc?'outline':'default'} onClick={print} className="gap-1.5"><Printer className="h-4 w-4"/>{onPc?'System print':'Print'}</Button><Button type="button" disabled={!ready} variant="outline" onClick={downloadPdf} className="gap-1.5"><Download className="h-4 w-4"/>PDF</Button><Button type="button" disabled={!ready} variant="outline" onClick={downloadPng}>PNG (1 label)</Button><Button type="button" disabled={!ready} variant="outline" onClick={()=>void sharePdf()} className="gap-1.5"><Share2 className="h-4 w-4"/>Share to printing app</Button></div>
+      <div className="flex flex-wrap gap-2">{onPc&&<Button type="button" disabled={!ready} onClick={()=>void printDirect()} className="gap-1.5"><Printer className="h-4 w-4"/>Print label</Button>}<Button type="button" disabled={!ready} variant={onPc?'outline':'default'} onClick={print} className="gap-1.5"><Printer className="h-4 w-4"/>{onPc?'System print':'Print'}</Button><Button type="button" disabled={!ready} variant="outline" onClick={()=>void downloadPdf()} className="gap-1.5"><Download className="h-4 w-4"/>PDF</Button><Button type="button" disabled={!ready} variant="outline" onClick={downloadPng}>PNG (1 label)</Button><Button type="button" disabled={!ready} variant="outline" onClick={()=>void sharePdf()} className="gap-1.5"><Share2 className="h-4 w-4"/>Share to printing app</Button></div>
       <a className="text-xs underline text-primary" href="https://download.hprt.com/Downloads/" target="_blank" rel="noreferrer">HPRT printer drivers</a>
       {notice&&<p role="status" className="text-xs text-muted-foreground">{notice}</p>}
       {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}

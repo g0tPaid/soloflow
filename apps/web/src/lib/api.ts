@@ -15,6 +15,7 @@ import type {
 } from '@flowbooks/shared';
 import { toApiLineItems } from '@/lib/line-items';
 import { LOCAL_MODE } from '@/lib/local-mode';
+import { clearOrganizationCache } from '@/lib/organization-cache';
 
 function isHostedAppHost(host: string): boolean {
   return host.includes('railway.app') || host.includes('vercel.app');
@@ -171,6 +172,13 @@ export async function apiFetch<T>(endpoint: string, options: FetchOptions = {}):
   }
 
   return res.json();
+}
+
+/** Organization edits must show on the next screen, not after the shared list expires. */
+async function thenClearOrganizations<T>(request: Promise<T>): Promise<T> {
+  const result = await request;
+  clearOrganizationCache();
+  return result;
 }
 
 export interface PaginationMeta {
@@ -797,13 +805,13 @@ export const api = {
       },
     ) => {
       if (isBrowserHostedApp()) {
-        return browserJsonRequest<Organization>('/api/organizations', {
+        return thenClearOrganizations(browserJsonRequest<Organization>('/api/organizations', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(data),
-        });
+        }));
       }
-      return apiFetch<Organization>('/organizations', { method: 'POST', body: JSON.stringify(data), token });
+      return thenClearOrganizations(apiFetch<Organization>('/organizations', { method: 'POST', body: JSON.stringify(data), token }));
     },
     update: (
       token: string,
@@ -812,21 +820,21 @@ export const api = {
       data: UpdateOrganizationInput,
     ) => {
       if (isBrowserHostedApp()) {
-        return browserJsonRequest<Organization>(`/api/organizations/${id}`, {
+        return thenClearOrganizations(browserJsonRequest<Organization>(`/api/organizations/${id}`, {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
             'x-organization-id': organizationId,
           },
           body: JSON.stringify(data),
-        });
+        }));
       }
-      return apiFetch<Organization>(`/organizations/${id}`, {
+      return thenClearOrganizations(apiFetch<Organization>(`/organizations/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(data),
         token,
         organizationId,
-      });
+      }));
     },
     members: (token: string, organizationId: string) =>
       apiFetch<TeamList>(`/organizations/${organizationId}/members`, {
@@ -872,10 +880,10 @@ export const api = {
   invites: {
     preview: (token: string) => apiFetch<InvitePreview>(`/invites/${token}`),
     accept: (accessToken: string, inviteToken: string) =>
-      apiFetch<{ organizationId: string; organizationName: string; role: string }>(
+      thenClearOrganizations(apiFetch<{ organizationId: string; organizationName: string; role: string }>(
         `/invites/${inviteToken}/accept`,
         { method: 'POST', token: accessToken },
-      ),
+      )),
   },
   search: {
     query: (token: string, organizationId: string, q: string) =>

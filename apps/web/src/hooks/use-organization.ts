@@ -6,10 +6,21 @@ import { api, type Organization } from '@/lib/api';
 import { DEFAULT_CURRENCY } from '@flowbooks/shared';
 import { isLikelyOfflineError } from '@/lib/offline/network';
 import { getOfflineStore } from '@/lib/offline/store';
+import { loadOrganizations } from '@/lib/organization-cache';
 import { cachePrintImageUrls, collectOrganizationImageUrls } from '@/lib/print-pdf/embed-print-images';
 
 export const ORG_STORAGE_KEY = 'soloflow_org_id';
 export const LEGACY_ORG_STORAGE_KEY = 'flowbooks_org_id';
+
+/** The organization object last saved for offline use, so shared results are stored once. */
+let savedOrganization: Organization | null = null;
+
+function saveForOffline(organization: Organization) {
+  if (savedOrganization === organization) return;
+  savedOrganization = organization;
+  void getOfflineStore().writeOrganization(organization).catch(() => undefined);
+  void cachePrintImageUrls(collectOrganizationImageUrls(organization)).catch(() => undefined);
+}
 
 export function useOrganizationId() {
   const { data: session, status } = useSession();
@@ -40,7 +51,7 @@ export function useOrganizationId() {
       }
 
       try {
-        const orgs = await api.organizations.list(token);
+        const orgs = await loadOrganizations(token, api.organizations.list);
         if (cancelled) return;
 
         if (orgs.length === 0) {
@@ -58,8 +69,7 @@ export function useOrganizationId() {
         setOrganizationId(active.id);
         setOrganization(active as Organization);
         setError(null);
-        void getOfflineStore().writeOrganization(active as Organization).catch(() => undefined);
-        void cachePrintImageUrls(collectOrganizationImageUrls(active as Organization)).catch(() => undefined);
+        saveForOffline(active as Organization);
       } catch (err) {
         if (cancelled) return;
         setOrganizationId(stored);

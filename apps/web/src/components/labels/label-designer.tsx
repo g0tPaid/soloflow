@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { AlignCenterHorizontal, Barcode, Building2, Copy, Download, ImagePlus, Minus, Printer, QrCode, Square, Trash2, Type, Undo2 } from 'lucide-react';
-import { jsPDF } from 'jspdf';
 import { Button } from '@/components/ui/button';
 import {
   HEAD_DOTS, designDots, designLimits, drawDesign, isNumbered, newElement, prepareImages, readDesign, validDesignSize,
@@ -64,6 +63,9 @@ async function readPicture(file: File) {
 
 type Drag = { id: string; resize: boolean; x: number; y: number; from: LabelElement; scale: number };
 
+// Loaded after the page appears, so the designer does not wait for the PDF library.
+const loadPdfLibrary = () => import('jspdf');
+
 export function LabelDesigner() {
   const [design, setDesign] = useState<LabelDesign>(starter);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -83,6 +85,8 @@ export function LabelDesigner() {
   const page = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const lastEdit = useRef({ key: '', at: 0 });
+
+  useEffect(() => { void loadPdfLibrary().catch(() => undefined); }, []);
 
   const selected = design.elements.find(e => e.id === selectedId) ?? null;
   const dots = designDots(design);
@@ -318,7 +322,7 @@ export function LabelDesigner() {
   });
 
   const downloadPdf = () => run(async () => {
-    const jobs = await labels();
+    const [jobs, { jsPDF }] = await Promise.all([labels(), loadPdfLibrary()]);
     const format: [number, number] = [design.width, design.height];
     const orientation = design.width > design.height ? 'landscape' : 'portrait';
     const doc = new jsPDF({ orientation, unit: 'mm', format, compress: true });
