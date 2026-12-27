@@ -210,7 +210,7 @@ function customerFlag(country: unknown) {
 
 function tierBadge(value: unknown, photoButton = '') {
   const tier = isCustomerTier(value) ? value : 'SILVER';
-  const walletButton = '<div class="customer-pass-row"><button type="button" class="customer-pass-button" data-add-google-wallet><img src="https://developers.google.com/static/wallet/images/branding/temp-wallet-primary.png" alt="Add to Google Wallet" height="28" referrerpolicy="no-referrer"></button><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">' + quoteRequestButton + photoButton + '</div><span class="customer-pass-status" role="status"></span></div>' + quoteRequestDialog;
+  const walletButton = '<div class="customer-pass-row"><button type="button" class="customer-pass-button" data-add-google-wallet><img src="https://developers.google.com/static/wallet/images/branding/temp-wallet-primary.png" alt="Add to Google Wallet" height="28" referrerpolicy="no-referrer"></button><button type="button" class="customer-pass-button samsung-pass-button" data-add-samsung-wallet><img src="https://us-cdn-gpp.mcsvc.samsung.com/lib/v2/add-to-samsung-wallet_en-us.png" alt="Add to Samsung Wallet" height="28" referrerpolicy="no-referrer"></button><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">' + quoteRequestButton + photoButton + '</div><span class="customer-pass-status" role="status"></span></div>' + quoteRequestDialog;
   return '<div class="customer-tier-line"><span class="customer-tier tier-'+tier.toLowerCase()+'"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 20 6v7c0 4-4 7-8 8.5C8 20 4 17 4 13V6l8-3.5Z" fill="currentColor" opacity=".17" stroke="currentColor" stroke-width="1.6"/><path d="m12 6.5 1.6 3.2 3.5.5-2.5 2.5.6 3.5-3.2-1.7-3.2 1.7.6-3.5-2.5-2.5 3.5-.5Z" fill="currentColor"/></svg>'+CUSTOMER_TIER_LABELS[tier]+' Customer</span></div>'+walletButton;
 }
 
@@ -742,7 +742,7 @@ body::after{opacity:.43}body::before{background:radial-gradient(ellipse at 15% 0
 .partner-name{display:block;color:#c42335;line-height:1.25;font-weight:800;letter-spacing:-.035em}.partner-name-letters{display:inline;color:#c42335;background-image:linear-gradient(112deg,transparent 36%,#fff7 47%,transparent 59%),linear-gradient(180deg,#e34c57 3%,#c12539 42%,#9e182c 54%,#c8293e 96%);background-size:260% 100%,100% 100%;background-position:100% 0,0 0;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;-webkit-text-stroke:.15px #a51b2d;filter:drop-shadow(0 1px 0 #fff) drop-shadow(0 2px 2px #9f24311a);box-decoration-break:clone;-webkit-box-decoration-break:clone}.customer-flag{display:inline-block;vertical-align:baseline;margin-left:.27em;font-size:.78em;line-height:1;letter-spacing:0;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;filter:drop-shadow(0 1px 1px #0002);white-space:nowrap}
 @media(prefers-reduced-motion:no-preference){.partner-name-letters{animation:welcome-glint 8s 1s linear infinite}}@media(prefers-reduced-motion:reduce){.partner-name-letters{animation:none}}@media(prefers-reduced-transparency:reduce),(forced-colors:active){.partner-name-letters{color:#b42333;background:none;-webkit-text-fill-color:currentColor;-webkit-text-stroke:0;filter:none;animation:none}}
 .progress-heading{grid-template-columns:minmax(0,1fr) auto;gap:9px;padding-top:9px}.progress-steps{display:flex;align-items:center;gap:4px;min-width:0}.progress-steps>span{flex:1;min-width:0;height:7px;border-radius:999px;background:linear-gradient(180deg,#e7e7ea,#ceced3);box-shadow:inset 0 1px 2px #28242b15}.progress-steps>.completed{background:linear-gradient(180deg,#91e6ba,#2fbd78 50%,#168556);box-shadow:inset 0 1px 1px #ffffffae,0 1px 3px #16855633}.progress-steps>.in-progress{background:linear-gradient(180deg,#ec94b4,#b82960 50%,#8e1744);box-shadow:inset 0 1px 1px #ffffffa0,0 0 5px #b8296040}.progress-count{font-weight:550;color:#65616a;white-space:nowrap}@media(max-width:350px){.progress-steps{gap:3px}.progress-heading{gap:6px}}
-.customer-tier-line{margin:7px 0 4px}.customer-pass-row{order:4;display:flex;flex-direction:column;align-items:center;margin-top:-11px;margin-bottom:-10px}:root:not(.google-wallet-enabled) .customer-pass-row{display:none}.customer-pass-button{display:inline-flex;align-items:flex-start;min-height:44px;border:0;background:transparent;padding:0;cursor:pointer}.customer-pass-button img{height:28px;width:auto;display:block;mix-blend-mode:multiply}.customer-pass-button:disabled{opacity:.65;cursor:wait}.customer-pass-status:not(:empty){margin-top:4px;font-size:12px}.customer-pass-status:empty{display:none}.customer-tier{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border:1px solid #ffffffed;border-radius:999px;font-size:12px;font-weight:750;line-height:1.25;letter-spacing:.01em;box-shadow:0 3px 8px #28212b16,inset 0 1px 1px #fff,inset 0 -1px 2px #ffffff90}.customer-tier svg{width:17px;height:17px;flex:none}.tier-bronze{color:#713a20;background:linear-gradient(165deg,#fff3e7,#dba783 52%,#f2d2bf)}.tier-silver{color:#444951;background:linear-gradient(165deg,#fff,#d1d5dc 52%,#f4f5f7)}.tier-gold{color:#78500e;background:linear-gradient(165deg,#fff8d7,#f1c86d 52%,#ffedb6)}.tier-platinum{color:#364b67;background:linear-gradient(165deg,#fff,#c5d5e9 50%,#eef5ff);box-shadow:0 3px 8px #3c567520,inset 0 1px 1px #fff,inset 0 -1px 2px #ffffff90}.customer-tier-line+.customer-id{margin-top:5px}
+.customer-tier-line{margin:7px 0 4px}.customer-pass-row{order:4;display:flex;flex-direction:column;align-items:center;margin-top:-11px;margin-bottom:-10px}:root:not(.google-wallet-enabled) .customer-pass-row{display:none}.customer-pass-button{display:inline-flex;align-items:flex-start;min-height:44px;border:0;background:transparent;padding:0;cursor:pointer}.customer-pass-button img{height:28px;width:auto;display:block;mix-blend-mode:multiply}.customer-pass-button:disabled{opacity:.65;cursor:wait}:root:not(.samsung-wallet-enabled) .samsung-pass-button{display:none}.customer-pass-status:not(:empty){margin-top:4px;font-size:12px}.customer-pass-status:empty{display:none}.customer-tier{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border:1px solid #ffffffed;border-radius:999px;font-size:12px;font-weight:750;line-height:1.25;letter-spacing:.01em;box-shadow:0 3px 8px #28212b16,inset 0 1px 1px #fff,inset 0 -1px 2px #ffffff90}.customer-tier svg{width:17px;height:17px;flex:none}.tier-bronze{color:#713a20;background:linear-gradient(165deg,#fff3e7,#dba783 52%,#f2d2bf)}.tier-silver{color:#444951;background:linear-gradient(165deg,#fff,#d1d5dc 52%,#f4f5f7)}.tier-gold{color:#78500e;background:linear-gradient(165deg,#fff8d7,#f1c86d 52%,#ffedb6)}.tier-platinum{color:#364b67;background:linear-gradient(165deg,#fff,#c5d5e9 50%,#eef5ff);box-shadow:0 3px 8px #3c567520,inset 0 1px 1px #fff,inset 0 -1px 2px #ffffff90}.customer-tier-line+.customer-id{margin-top:5px}
 /* First-order onboarding uses the existing glass cards and 3D stage sprite. */
 .first-order{grid-column:1/-1}.first-order .first-order-badge{color:#781538;background:linear-gradient(165deg,#fff,#f1dce5 57%,#fff)}.first-order .hero-copy strong{color:#8e1744}.first-order .hero-copy p{font-size:12px;color:#695c63;line-height:1.4;margin-top:6px}.first-order .shipment-progress li.pending{color:#605c64}.first-order .shipment-progress .stage-art{opacity:.7;filter:saturate(.65)}.first-order .stage-label small{font-size:10px;line-height:1.3;margin-top:3px;font-weight:400}.first-order-contact{text-align:center;padding:12px;border:1px solid #fff;border-radius:14px;background:linear-gradient(145deg,#ffffff9c,#ffffff42)}.first-order-contact>strong{font-size:16px;color:#251b21}.first-order-contact p{font-size:13px;color:#695c63;margin:4px 0 0}.first-order-contact .track-shipment{margin-top:12px}.first-order-rfq{display:block;color:#781538;font-weight:600;font-size:12px;margin:10px auto 0;width:fit-content}.first-order-privacy{text-align:center;color:#695c63;font-size:11px;margin-top:10px}@media(max-width:600px){.first-order .hero-copy p{font-size:11px}.first-order .stage-label small{font-size:9px}.first-order-contact .track-shipment{width:100%;font-size:13px}.first-order-contact>strong{font-size:14px}}
 /* Defer off-screen card layout and painting without hiding or dropping orders. */
@@ -973,27 +973,34 @@ function requestGoogleWallet(action) {
     redirect: 'error',
   });
 }
+async function isSamsungPhone() {
+  if (/SamsungBrowser|SM-[A-Z]\\d/.test(navigator.userAgent)) return true;
+  const details = await navigator.userAgentData?.getHighEntropyValues(['model']).catch(() => null);
+  return /^SM-/.test(details?.model || '');
+}
 requestGoogleWallet('google-wallet-status').then(async response => {
-  if (response.ok && (await response.json()).enabled === true) {
-    document.documentElement.classList.add('google-wallet-enabled');
-  }
+  if (!response.ok) return;
+  const wallets = await response.json();
+  if (wallets.enabled === true) document.documentElement.classList.add('google-wallet-enabled');
+  if (wallets.samsung === true && await isSamsungPhone()) document.documentElement.classList.add('samsung-wallet-enabled');
 }).catch(() => {});
 document.addEventListener('click', async event => {
-  const button = event.target.closest?.('button[data-add-google-wallet]');
+  const button = event.target.closest?.('button[data-add-google-wallet],button[data-add-samsung-wallet]');
   if (!button || googleWalletBusy) return;
   const feedback = button.parentElement.querySelector('.customer-pass-status');
+  const samsung = button.hasAttribute('data-add-samsung-wallet');
   googleWalletBusy = true;
   button.disabled = true;
   feedback.textContent = 'Preparing your membership card…';
   try {
-    const response = await requestGoogleWallet('add-google-wallet');
+    const response = await requestGoogleWallet(samsung ? 'add-samsung-wallet' : 'add-google-wallet');
     if (!response.ok) throw new Error();
     const result = await response.json();
     const saveUrl = new URL(result.url);
-    if (saveUrl.origin !== 'https://pay.google.com' || !saveUrl.pathname.startsWith('/gp/v/save/')) throw new Error();
+    if (samsung ? saveUrl.origin !== 'https://a.swallet.link' || !saveUrl.pathname.startsWith('/atw/v3/') : saveUrl.origin !== 'https://pay.google.com' || !saveUrl.pathname.startsWith('/gp/v/save/')) throw new Error();
     location.assign(saveUrl.href);
   } catch {
-    feedback.textContent = 'Could not open Google Wallet. Try again.';
+    feedback.textContent = 'Could not open ' + (samsung ? 'Samsung' : 'Google') + ' Wallet. Try again.';
   } finally {
     googleWalletBusy = false;
     button.disabled = false;
@@ -1112,25 +1119,26 @@ export async function POST(request: Request, {params}: {params: Promise<{token:s
       const result=await fetch(getServerApiBaseUrl()+'/dropship-portal/customer-updates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,operation:'mark-read',through:parsed.through}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
       return Response.json({ok:result.ok},{status:result.ok?200:result.status===404?404:result.status===400?400:503,headers:{'Cache-Control':'private,no-store'}});
     }
-    if (action === 'add-google-wallet' || action === 'google-wallet-status') {
+    if (action === 'add-google-wallet' || action === 'add-samsung-wallet' || action === 'google-wallet-status') {
       const checking = action === 'google-wallet-status';
       const responseHeaders = { ...headers, 'Content-Type': 'application/json; charset=utf-8' };
       const result = await fetch(getServerApiBaseUrl() + '/dropship-portal/wallet', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, operation: checking ? 'status' : 'save' }),
+        body: JSON.stringify({ token, operation: checking ? 'status' : action === 'add-samsung-wallet' ? 'save-samsung' : 'save' }),
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.timeout(checking ? 2500 : 55_000),
       });
       if (!result.ok) return Response.json({ ok: false }, { status: 503, headers: responseHeaders });
       if (checking) {
-        const { enabled } = await result.json();
-        return Response.json({ enabled: enabled === true }, { headers: responseHeaders });
+        const { enabled, samsung } = await result.json();
+        return Response.json({ enabled: enabled === true, samsung: samsung === true }, { headers: responseHeaders });
       }
       const { url } = await result.json();
       const saveUrl = new URL(url);
-      if (saveUrl.origin !== 'https://pay.google.com' || !saveUrl.pathname.startsWith('/gp/v/save/')) throw new Error('Invalid Google Wallet URL');
+      const expected = action === 'add-samsung-wallet' ? 'https://a.swallet.link/atw/v3/' : 'https://pay.google.com/gp/v/save/';
+      if (!saveUrl.href.startsWith(expected)) throw new Error('Invalid Wallet URL');
       return Response.json({ url: saveUrl.href }, { headers: responseHeaders });
     }
     const result=await fetch(getServerApiBaseUrl()+'/dropship-portal/qc-decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,number,revision,decision,reason}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
