@@ -1,4 +1,4 @@
-import { renderCabinetSummary, renderCabinetPage, type PortalCabinetFile } from '@/lib/customer-cabinet-html';
+import { renderCabinetSummary, renderPhotoSummary, renderCabinetPage, type PortalCabinetFile } from '@/lib/customer-cabinet-html';
 import { renderCustomerProjects } from '@/lib/customer-projects-html';
 import { quoteRequestButton, quoteRequestDialog, quoteRequestStyles, quoteRequestScript } from '@/lib/portal-quote-request-html';
 import type { CustomerProject } from '@/lib/customer-projects';
@@ -1285,7 +1285,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       : null;
     const quotations = paymentOnly ? '' : quoteSection((data.quotes ?? []).filter(q=>q.status!=='CONVERTED'), imagesDeferred);
     const archivedQuotations = paymentOnly ? '' : quoteSection((data.quotes ?? []).filter(q=>q.status==='CONVERTED'), imagesDeferred, true);
-    const projectCards = paymentOnly ? '' : renderCustomerProjects(await projectsPromise)+renderCabinetSummary(await cabinetPromise);
+    const cabinetFiles = await cabinetPromise;
+    const photoBucket = paymentOnly ? '' : renderPhotoSummary(cabinetFiles);
+    const projectCards = paymentOnly ? '' : renderCustomerProjects(await projectsPromise)+renderCabinetSummary(cabinetFiles);
     const privateUpdates=renderPrivateUpdates(await updatesPromise,updatePage,view,filter);
     const cards = data.shipments.map((shipment, index) => ({ shipment, photos: photos[history.length + index] ?? [] }))
       .filter(entry => paymentOnly ? invoiceBalance(entry.shipment)?.paid === (filter === 'paid') : !activeOnly || walletState(entry.shipment).active)
@@ -1297,7 +1299,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       (data.sourceCustomer ? '<div class="dropship-partner-line"><span class="dropship-partner-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4M12 11v10M7.5 5l9 4"/></svg>Dropshipping Partner</span></div>' : '') +
       vipArrival() + tierBadge(data.customerTier) + '</div></div></div>' + customerWalletCard(data.customerWallet) +
       (search.get('brand') === 'sourcing-center' ? chatGptConnectCard() : '') +
-      announcementBanner(data.portalAnnouncement, data.portalAnnouncementSpeed) + privateUpdates + orderTabs + overview + paymentSummary(data.shipments, filter, view) + quotations +
+      announcementBanner(data.portalAnnouncement, data.portalAnnouncementSpeed) + privateUpdates + photoBucket + orderTabs + overview + paymentSummary(data.shipments, filter, view) + quotations +
       '<p class="partner wallet-update">' + totalOrders + ' orders · Updates automatically every 30 seconds</p>' +
       (deferred ? '<p class="loading-details" role="status">Loading additional order details and photos… <noscript><a href="?view=' + view + (filter ? '&amp;orders=' + filter : '') + '&amp;enriched=1">Load full details</a></noscript></p>' : '') +
       (live === null ? '<p class="partner">Live staff tracking is temporarily unavailable. Showing saved order history.</p>' : '') +
