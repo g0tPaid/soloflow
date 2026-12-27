@@ -17,17 +17,27 @@ export function samsungWalletEnabled(org:string,customerId:string){
  if(process.env.SAMSUNG_WALLET_PUBLISHING_ENABLED==='true')return true;
  return (process.env.SAMSUNG_WALLET_TEST_CUSTOMER_IDS||'').split(',').map(id=>id.trim()).includes(customerId);
 }
-const pem=(value?:string)=>(value||'').trim().replace(/\\n/g,'\n');
-export function samsungCredentials():SamsungCredentials{
+/** Rebuilds a PEM block whose line breaks or quotes were changed when it was pasted into a settings page. */
+export function pem(value?:string){
+ const match=/-----BEGIN ([A-Z ]+)-----([\s\S]+?)-----END \1-----/.exec((value||'').replace(/\\r|\\n/g,'\n'));
+ if(!match)throw Error();
+ const lines=match[2]!.replace(/\s+/g,'').match(/.{1,64}/g)||[];
+ return '-----BEGIN '+match[1]+'-----\n'+lines.join('\n')+'\n-----END '+match[1]+'-----\n';
+}
+function readKey(name:string,read:(value:string)=>KeyObject){
  try{
-  const partnerId=process.env.SAMSUNG_WALLET_PARTNER_ID?.trim()||'',cardId=process.env.SAMSUNG_WALLET_CARD_ID?.trim()||'',certificateId=process.env.SAMSUNG_WALLET_CERTIFICATE_ID?.trim()||'';
-  if(!/^\d{10,20}$/.test(partnerId)||!/^[a-z0-9]{8,32}$/i.test(cardId)||!/^[a-z0-9]{4,64}$/i.test(certificateId))throw Error();
-  const signingKey=createPrivateKey(pem(process.env.SAMSUNG_WALLET_PRIVATE_KEY)),samsungKey=createPublicKey(pem(process.env.SAMSUNG_WALLET_CERTIFICATE));
-  if(signingKey.asymmetricKeyType!=='rsa'||samsungKey.asymmetricKeyType!=='rsa')throw Error();
-  // Samsung emails two certificates. Ours would encrypt cards that only we can read.
-  if(createPublicKey(signingKey).equals(samsungKey))throw Error();
-  return {partnerId,cardId,certificateId,signingKey,samsungKey};
- }catch{throw new ServiceUnavailableException('Samsung Wallet credentials are not configured correctly.');}
+  const key=read(pem(process.env[name]));
+  if(key.asymmetricKeyType!=='rsa')throw Error();
+  return key;
+ }catch{throw new ServiceUnavailableException('Samsung Wallet setting '+name+' could not be read.');}
+}
+export function samsungCredentials():SamsungCredentials{
+ const partnerId=process.env.SAMSUNG_WALLET_PARTNER_ID?.trim()||'',cardId=process.env.SAMSUNG_WALLET_CARD_ID?.trim()||'',certificateId=process.env.SAMSUNG_WALLET_CERTIFICATE_ID?.trim()||'';
+ if(!/^\d{10,20}$/.test(partnerId)||!/^[a-z0-9]{8,32}$/i.test(cardId)||!/^[a-z0-9]{4,64}$/i.test(certificateId))throw new ServiceUnavailableException('Samsung Wallet IDs are not configured correctly.');
+ const signingKey=readKey('SAMSUNG_WALLET_PRIVATE_KEY',createPrivateKey),samsungKey=readKey('SAMSUNG_WALLET_CERTIFICATE',createPublicKey);
+ // Samsung emails two certificates. Ours would encrypt cards that only we can read.
+ if(createPublicKey(signingKey).equals(samsungKey))throw new ServiceUnavailableException('Samsung Wallet setting SAMSUNG_WALLET_CERTIFICATE is not the Samsung certificate.');
+ return {partnerId,cardId,certificateId,signingKey,samsungKey};
 }
 /** Stable per customer, so adding the card again updates it instead of creating a second one. */
 export function samsungRefId(org:string,id:string){return 'sc'+createHash('sha256').update(JSON.stringify(['samsung',org,id])).digest('hex').slice(0,30);}

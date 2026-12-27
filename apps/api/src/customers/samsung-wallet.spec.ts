@@ -24,7 +24,18 @@ describe('Samsung Wallet membership',()=>{
  it('refuses our own certificate in place of the Samsung one',()=>{
   expect(samsungCredentials().cardId).toBe('abc123def4567');
   process.env.SAMSUNG_WALLET_CERTIFICATE=publicPem(partner.publicKey);
-  expect(()=>samsungCredentials()).toThrow('not configured correctly');
+  expect(()=>samsungCredentials()).toThrow('is not the Samsung certificate');
+ });
+ it('reads keys pasted on one line, with spaces, quotes or escaped line breaks',()=>{
+  const key=process.env.SAMSUNG_WALLET_PRIVATE_KEY!;
+  for(const pasted of [key.replace(/\n/g,' '),key.replace(/\n/g,''),'"'+key.replace(/\n/g,'\\n')+'"',key.replace(/\n/g,'\r\n')]){
+   process.env.SAMSUNG_WALLET_PRIVATE_KEY=pasted;
+   expect(samsungCredentials().signingKey.equals(partner.privateKey)).toBe(true);
+  }
+ });
+ it('names the setting that cannot be read, without its content',()=>{
+  process.env.SAMSUNG_WALLET_PRIVATE_KEY='-----BEGIN PRIVATE KEY-----\nsecretvalue\n-----END PRIVATE KEY-----';
+  expect(()=>samsungCredentials()).toThrow('Samsung Wallet setting SAMSUNG_WALLET_PRIVATE_KEY could not be read.');
  });
  it('keeps the same card reference when the level changes, without exposing internal IDs',()=>{
   const gold=buildSamsungCard('org-a',member),bronze=buildSamsungCard('org-a',{...member,tier:'BRONZE'});
