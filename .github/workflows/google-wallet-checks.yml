@@ -23,6 +23,6 @@ jobs:
       - run: pnpm --filter @flowbooks/database generate
       - run: pnpm --filter @flowbooks/database build
       - run: pnpm --filter @flowbooks/shared build
-      - run: pnpm --filter @flowbooks/api exec jest --runInBand google-wallet.spec.ts customers.tier.spec.ts google-calendar-crypto
+      - run: pnpm --filter @flowbooks/api exec jest --runInBand google-wallet.spec.ts samsung-wallet.spec.ts customers.tier.spec.ts google-calendar-crypto
       - run: pnpm --filter @flowbooks/api lint
       - run: pnpm --filter @flowbooks/web exec tsc --noEmit

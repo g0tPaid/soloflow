@@ -1,3 +1,4 @@
+import { issueSamsungWallet, samsungWalletEnabled } from './samsung-wallet';
 import { issueMemberWallet, walletPublishingEnabled, syncMemberWallet } from './google-wallet';
 import { telegramEnabled, telegramPortal } from '../telegram-notifications';
 import { BadRequestException, Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
@@ -223,12 +224,13 @@ export class DropshipPortalService {
   }
 
   async wallet(token:unknown, operation:unknown) {
-    if(operation!=='status'&&operation!=='save')throw new BadRequestException('Invalid Wallet operation');
+    if(operation!=='status'&&operation!=='save'&&operation!=='save-samsung')throw new BadRequestException('Invalid Wallet operation');
     const tokenHash=await this.resolveTokenHash(token);
     const portal=await this.prisma.dropshipPortal.findFirst({where:{tokenHash,customer:{isActive:true}},select:{customer:{select:{id:true,organizationId:true}}}});
     if(!portal)throw new NotFoundException();
     const c=portal.customer;
-    if(operation==='status')return {enabled:walletPublishingEnabled(c.organizationId)};
+    if(operation==='status')return {enabled:walletPublishingEnabled(c.organizationId),samsung:samsungWalletEnabled(c.organizationId,c.id)};
+    if(operation==='save-samsung')return issueSamsungWallet(this.prisma,c.organizationId,c.id);
     return issueMemberWallet(this.prisma,c.organizationId,c.id);
   }
 

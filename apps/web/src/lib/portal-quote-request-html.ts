@@ -5,7 +5,7 @@ export const quoteRequestDialog = '<dialog class="portal-rfq-dialog" aria-labell
 export const quoteRequestStyles = String.raw`
 .customer-pass-row{flex-direction:row;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;margin-top:-5px;margin-bottom:0}
 :root:not(.google-wallet-enabled) .customer-pass-row{display:flex}
-:root:not(.google-wallet-enabled) .customer-pass-button{display:none}
+:root:not(.google-wallet-enabled) [data-add-google-wallet]{display:none}
 .customer-pass-button{min-height:28px;align-items:center}
 .customer-pass-status:not(:empty){flex-basis:100%;text-align:center;margin-top:0}
 .portal-rfq-button{height:28px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid #cdb0bd;background:#fff;border-radius:999px;color:#94143e;font:700 11px/1.1 inherit;font-size:11px;font-weight:700;white-space:nowrap;cursor:pointer}
