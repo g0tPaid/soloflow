@@ -1,4 +1,4 @@
-import { renderCabinetSummary, renderPhotoBucket, renderCabinetPage, type PortalCabinetFile } from '@/lib/customer-cabinet-html';
+import { renderCabinetSummary, renderPhotoBucket, renderPhotoBucketButton, renderCabinetPage, type PortalCabinetFile } from '@/lib/customer-cabinet-html';
 import { renderCustomerProjects } from '@/lib/customer-projects-html';
 import { quoteRequestButton, quoteRequestDialog, quoteRequestStyles, quoteRequestScript } from '@/lib/portal-quote-request-html';
 import type { CustomerProject } from '@/lib/customer-projects';
@@ -208,9 +208,9 @@ function customerFlag(country: unknown) {
   return '<span class="customer-flag" role="img" aria-label="'+escapeHtml(name)+'" title="'+escapeHtml(name)+'">'+flag+'</span>';
 }
 
-function tierBadge(value: unknown) {
+function tierBadge(value: unknown, photoButton = '') {
   const tier = isCustomerTier(value) ? value : 'SILVER';
-  const walletButton = '<div class="customer-pass-row"><button type="button" class="customer-pass-button" data-add-google-wallet><img src="https://developers.google.com/static/wallet/images/branding/temp-wallet-primary.png" alt="Add to Google Wallet" height="28" referrerpolicy="no-referrer"></button>' + quoteRequestButton + '<span class="customer-pass-status" role="status"></span></div>' + quoteRequestDialog;
+  const walletButton = '<div class="customer-pass-row"><button type="button" class="customer-pass-button" data-add-google-wallet><img src="https://developers.google.com/static/wallet/images/branding/temp-wallet-primary.png" alt="Add to Google Wallet" height="28" referrerpolicy="no-referrer"></button><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">' + quoteRequestButton + photoButton + '</div><span class="customer-pass-status" role="status"></span></div>' + quoteRequestDialog;
   return '<div class="customer-tier-line"><span class="customer-tier tier-'+tier.toLowerCase()+'"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5 20 6v7c0 4-4 7-8 8.5C8 20 4 17 4 13V6l8-3.5Z" fill="currentColor" opacity=".17" stroke="currentColor" stroke-width="1.6"/><path d="m12 6.5 1.6 3.2 3.5.5-2.5 2.5.6 3.5-3.2-1.7-3.2 1.7.6-3.5-2.5-2.5 3.5-.5Z" fill="currentColor"/></svg>'+CUSTOMER_TIER_LABELS[tier]+' Customer</span></div>'+walletButton;
 }
 
@@ -1000,12 +1000,21 @@ document.addEventListener('click', async event => {
   }
 });
 const walletOpen=new Map();document.addEventListener('click',e=>{const button=e.target.closest?.('button[data-stage-open]');if(!button)return;const card=button.closest('.wallet-order');const details=card?.querySelector('.wallet-order-details');const target=button.dataset.stageOpen?document.getElementById(button.dataset.stageOpen):details;if(details&&(!target||target===details||details.contains(target)))details.open=true;if(target){target.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});if(button.dataset.stageOpen)target.focus({preventScroll:true})}});document.addEventListener('toggle',e=>{const el=e.target;if(el instanceof HTMLDetailsElement&&el.matches('.wallet-details'))walletOpen.set(el.dataset.order,el.open)},true);document.addEventListener('click',async e=>{const button=e.target.closest?.('.wallet-copy');if(!button)return;try{await navigator.clipboard.writeText(button.dataset.copy);button.textContent='Copied'}catch{button.textContent=button.dataset.copyLabel?'Select the number above':'Select tracking number above'}setTimeout(()=>{if(button.isConnected)button.textContent=button.dataset.copyLabel||'Copy tracking no.'},2000)});let busy=false,etag='',qcBusy=false;document.addEventListener('click',async e=>{const button=e.target.closest?.('button[data-qc]');if(!button||qcBusy)return;const panel=button.closest('.qc-decision');if(!panel)return;const decision=button.dataset.qc;const reason=(panel.querySelector('textarea')?.value||'').trim();const feedback=panel.querySelector('.qc-feedback');if(decision==='ISSUE'&&!reason){feedback.textContent='Please describe the issue.';return}if(decision==='APPROVED'&&!window.confirm('Approve these QC photos and allow shipment?'))return;qcBusy=true;const buttons=panel.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);feedback.textContent='Submitting…';try{const url=new URL(location.href);url.search='';const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number:panel.dataset.number,revision:panel.dataset.revision,decision,reason}),cache:'no-store',credentials:'same-origin',redirect:'error'});if(!response.ok)throw Error('The decision could not be confirmed. Refresh and check your order.');location.reload()}catch(err){feedback.textContent=err.message||'Please refresh and check your order.';buttons.forEach(b=>b.disabled=false)}finally{qcBusy=false}});async function refreshOrders(){if(busy||qcBusy||googleWalletBusy||document.querySelector('.portal-rfq-dialog[open]')||document.hidden||window.getSelection()?.toString()||document.querySelector('.qc-report[open]'))return;busy=true;try{const url=new URL(location.href);url.searchParams.set('enriched','1');const response=await fetch(url,{cache:'no-store',credentials:'same-origin',redirect:'error',headers:etag?{'If-None-Match':etag}:{}});if(response.status===304)return;if(!response.ok&&response.status!==404)return;const doc=new DOMParser().parseFromString(await response.text(),'text/html');const next=doc.querySelector('main');const current=document.querySelector('main');if(!next||!current||googleWalletBusy||document.querySelector('.portal-rfq-dialog[open]'))return;if(next.innerHTML!==current.innerHTML){const y=window.scrollY;current.replaceChildren(...Array.from(next.childNodes));for(const el of current.querySelectorAll('.wallet-details')){if(walletOpen.has(el.dataset.order))el.open=walletOpen.get(el.dataset.order)}window.scrollTo(0,y)}delete current.dataset.deferred;etag=response.headers.get('etag')||''}catch{}finally{busy=false;void syncPrivateUpdates()}}if(document.querySelector('main[data-deferred]'))setTimeout(refreshOrders,500);setInterval(refreshOrders,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOrders()});` + quoteRequestScript + `
+document.addEventListener('click', event => {
+  if (!event.target.closest?.('[data-open-photo-bucket]')) return;
+  const bucket = document.getElementById('photo-bucket');
+  if (!bucket) return;
+  event.preventDefault();
+  bucket.open = true;
+  bucket.scrollIntoView({block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  bucket.querySelector('summary').focus({preventScroll: true});
+});
 document.addEventListener('toggle', event => {
   const bucket = event.target;
   if (!(bucket instanceof HTMLDetailsElement) || bucket.dataset.order !== 'photo-bucket' || !bucket.open || !bucket.hasAttribute('data-mark-seen')) return;
   bucket.removeAttribute('data-mark-seen');
   requestGoogleWallet('cabinet-read').then(response => {
-    if (response.ok) document.querySelector('.photo-bucket-new')?.remove();
+    if (response.ok) document.querySelectorAll('.photo-bucket-new').forEach(badge => badge.remove());
   }).catch(() => {});
 }, true);
 let privateUpdatesReadThrough='',privateUpdatesAnimatedThrough='',privateUpdatesMarkBusy=false;
@@ -1305,7 +1314,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       escapeHtml(data.partner) + '</span>' + customerFlag(data.customerCountry) + '</span></h1>' +
       (customerId ? '<p class="customer-id">Customer ID <strong>' + escapeHtml(customerId) + '</strong></p>' : '') +
       (data.sourceCustomer ? '<div class="dropship-partner-line"><span class="dropship-partner-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4M12 11v10M7.5 5l9 4"/></svg>Dropshipping Partner</span></div>' : '') +
-      vipArrival() + tierBadge(data.customerTier) + '</div></div></div>' + customerWalletCard(data.customerWallet) +
+      vipArrival() + tierBadge(data.customerTier, photoBucket && renderPhotoBucketButton(cabinetFiles)) + '</div></div></div>' + customerWalletCard(data.customerWallet) +
       (search.get('brand') === 'sourcing-center' ? chatGptConnectCard() : '') +
       announcementBanner(data.portalAnnouncement, data.portalAnnouncementSpeed) + privateUpdates + orderTabs + overview + paymentSummary(data.shipments, filter, view) + quotations +
       '<p class="partner wallet-update">' + totalOrders + ' orders · Updates automatically every 30 seconds</p>' +
