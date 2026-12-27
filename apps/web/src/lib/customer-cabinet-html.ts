@@ -6,11 +6,20 @@ const size=(f:PortalCabinetFile)=>Number(f.sizeBytes)>=1048576?(Number(f.sizeByt
 export const PHOTO_BUCKET_FOLDER='Photo bucket';
 const inBucket=(f:PortalCabinetFile)=>f.folder===PHOTO_BUCKET_FOLDER&&f.source==='STAFF'&&image(f);
 const photoTile=(f:PortalCabinetFile,index:number)=>'<a href="?cabinetFile='+esc(f.id)+'&amp;preview=1" style="display:block"><img loading="lazy" alt="Photo '+(index+1)+'" src="?cabinetFile='+esc(f.id)+'&amp;preview=1" style="display:block;width:100%;height:auto;max-height:none;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#f3f4f6"></a>';
-export function renderPhotoSummary(files:PortalCabinetFile[]|null){
-  const photos=(files??[]).filter(f=>safe(f)&&inBucket(f));
+const BUCKET_PREVIEW=30;
+/** Closed bucket on the private link; the page script keeps it open across refreshes by data-order. */
+export function renderPhotoBucket(files:PortalCabinetFile[]|null){
+  const all=(files??[]).filter(safe),photos=all.filter(inBucket);
   if(!photos.length)return '';
   const unread=photos.filter(f=>f.unread).length;
-  return '<section style="margin:14px 0;padding:16px;background:#fff;border:1px solid #e5e7eb;border-radius:16px;color:#18181b"><h2 style="font-size:17px;margin:0 0 10px">Your photos'+(unread?' <span style="background:#c40d20;color:white;border-radius:12px;padding:2px 7px;font-size:12px">'+unread+' new</span>':'')+'</h2><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">'+photos.slice(0,6).map(photoTile).join('')+'</div>'+'<a href="?cabinet=1" style="display:block;text-align:center;margin-top:12px;border:1px solid #b91c1c;color:#b91c1c;border-radius:10px;padding:11px;text-decoration:none;font-weight:600">'+(photos.length===1?'View photo':'View all '+photos.length+' photos')+'</a></section>';
+  // Opening marks everything as seen, so only allow it when no other new file would be hidden.
+  const markSeen=unread>0&&!all.some(f=>f.unread&&!inBucket(f));
+  return '<details class="wallet-details" data-order="photo-bucket"'+(markSeen?' data-mark-seen':'')+' style="margin:14px 0;padding:0;background:#fff;border:1px solid #e5e7eb;border-radius:16px;color:#18181b;overflow:hidden"><summary style="display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 16px;cursor:pointer;list-style:none;border:0;color:#18181b">'
+    +'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#b91c1c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><circle cx="9" cy="11.5" r="1.3"/><path d="m6 17 4-3 2.5 1.8L16 12l3 3"/></svg>'
+    +'<span style="flex:1;min-width:0;text-align:left"><strong style="display:block;font-size:17px;line-height:1.3">Photo bucket</strong><span style="display:block;font-size:13px;font-weight:400;color:#62626b">'+photos.length+(photos.length===1?' photo':' photos')+'</span></span>'
+    +(unread?'<span class="photo-bucket-new" style="background:#c40d20;color:#fff;border-radius:12px;padding:2px 8px;font-size:12px;font-weight:600">'+unread+' new</span>':'')
+    +'<span class="wallet-chevron" aria-hidden="true"></span></summary><div style="padding:0 16px 16px"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px">'+photos.slice(0,BUCKET_PREVIEW).map(photoTile).join('')+'</div>'
+    +(photos.length>BUCKET_PREVIEW?'<a href="?cabinet=1" style="display:block;text-align:center;margin-top:12px;border:1px solid #b91c1c;color:#b91c1c;border-radius:10px;padding:11px;text-decoration:none;font-weight:600">View all '+photos.length+' photos</a>':'')+'</div></details>';
 }
 export function renderCabinetSummary(files:PortalCabinetFile[]|null){
   if(!files)return '';
