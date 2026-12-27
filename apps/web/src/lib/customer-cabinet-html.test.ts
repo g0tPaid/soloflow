@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {renderCabinetPage,renderCabinetSummary,renderPhotoBucket,type PortalCabinetFile} from './customer-cabinet-html';
+import {renderCabinetPage,renderCabinetSummary,renderPhotoBucket,renderPhotoBucketButton,type PortalCabinetFile} from './customer-cabinet-html';
 const f:PortalCabinetFile={id:'abcdefghijklmnopqrstuvwxy',name:'<script>alert(1)</script>.pdf',folder:'<img onerror=alert(1)>',contentType:'application/pdf',sizeBytes:'1024',source:'STAFF',createdAt:'2026-12-20',unread:true};
 describe('cabinet portal',()=>{
   it('escapes all file and folder names and uses the same private route',()=>{
@@ -13,7 +13,7 @@ describe('cabinet portal',()=>{
   it('puts staff photos in a closed bucket, and only staff images',()=>{
     const photo={...f,name:'a.jpg',folder:'Photo bucket',contentType:'image/jpeg'};
     const files=[photo,{...photo,id:'b'.repeat(25),source:'CUSTOMER'}],bucket=renderPhotoBucket([photo]);
-    expect(bucket).toMatch(/^<details class="wallet-details" data-order="photo-bucket" data-mark-seen/);
+    expect(bucket).toMatch(/^<details id="photo-bucket" class="wallet-details" data-order="photo-bucket" data-mark-seen/);
     expect(bucket).not.toMatch(/<details[^>]* open/);
     expect(bucket).toContain('1 photo<');
     expect(bucket).toContain('1 new');
@@ -28,6 +28,14 @@ describe('cabinet portal',()=>{
     const photo={...f,name:'a.jpg',folder:'Photo bucket',contentType:'image/jpeg'};
     expect(renderPhotoBucket([photo,f])).not.toContain('data-mark-seen');
     expect(renderPhotoBucket([{...photo,unread:false}])).not.toContain('data-mark-seen');
+  });
+  it('offers a shortcut to the bucket only when it exists',()=>{
+    const photo={...f,name:'a.jpg',folder:'Photo bucket',contentType:'image/jpeg'};
+    expect(renderPhotoBucketButton([photo])).toContain('href="#photo-bucket"');
+    expect(renderPhotoBucketButton([photo])).toContain('1 new');
+    expect(renderPhotoBucketButton([{...photo,unread:false}])).not.toContain(' new');
+    expect(renderPhotoBucketButton([f])).toBe('');
+    expect(renderPhotoBucketButton(null)).toBe('');
   });
   it('links to the full page only when there are more than 30 photos',()=>{
     const many=Array.from({length:31},(_,i)=>({...f,id:String(i).padStart(25,'c'),name:'a.jpg',folder:'Photo bucket',contentType:'image/jpeg'}));

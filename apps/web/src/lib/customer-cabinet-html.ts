@@ -7,6 +7,12 @@ export const PHOTO_BUCKET_FOLDER='Photo bucket';
 const inBucket=(f:PortalCabinetFile)=>f.folder===PHOTO_BUCKET_FOLDER&&f.source==='STAFF'&&image(f);
 const photoTile=(f:PortalCabinetFile,index:number)=>'<a href="?cabinetFile='+esc(f.id)+'&amp;preview=1" style="display:block"><img loading="lazy" alt="Photo '+(index+1)+'" src="?cabinetFile='+esc(f.id)+'&amp;preview=1" style="display:block;width:100%;height:auto;max-height:none;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#f3f4f6"></a>';
 const BUCKET_PREVIEW=30;
+/** Shortcut to the bucket at the end of the page; empty when there are no photos to open. */
+export function renderPhotoBucketButton(files:PortalCabinetFile[]|null){
+  const photos=(files??[]).filter(f=>safe(f)&&inBucket(f)),unread=photos.filter(f=>f.unread).length;
+  if(!photos.length)return '';
+  return '<a class="portal-rfq-button" href="#photo-bucket" data-open-photo-bucket style="text-decoration:none"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM6 17l4-4 2.5 2.3L16 12l3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>Photo bucket'+(unread?'<span class="photo-bucket-new" style="background:#c40d20;color:#fff;border-radius:10px;padding:2px 6px;font-size:10px">'+unread+' new</span>':'')+'</a>';
+}
 /** Closed bucket on the private link; the page script keeps it open across refreshes by data-order. */
 export function renderPhotoBucket(files:PortalCabinetFile[]|null){
   const all=(files??[]).filter(safe),photos=all.filter(inBucket);
@@ -14,7 +20,7 @@ export function renderPhotoBucket(files:PortalCabinetFile[]|null){
   const unread=photos.filter(f=>f.unread).length;
   // Opening marks everything as seen, so only allow it when no other new file would be hidden.
   const markSeen=unread>0&&!all.some(f=>f.unread&&!inBucket(f));
-  return '<details class="wallet-details" data-order="photo-bucket"'+(markSeen?' data-mark-seen':'')+' style="margin:14px 0;padding:0;background:#fff;border:1px solid #e5e7eb;border-radius:16px;color:#18181b;overflow:hidden"><summary style="display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 16px;cursor:pointer;list-style:none;border:0;color:#18181b">'
+  return '<details id="photo-bucket" class="wallet-details" data-order="photo-bucket"'+(markSeen?' data-mark-seen':'')+' style="margin:14px 0;padding:0;background:#fff;border:1px solid #e5e7eb;border-radius:16px;color:#18181b;overflow:hidden;scroll-margin-top:16px"><summary style="display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 16px;cursor:pointer;list-style:none;border:0;color:#18181b">'
     +'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#b91c1c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><circle cx="9" cy="11.5" r="1.3"/><path d="m6 17 4-3 2.5 1.8L16 12l3 3"/></svg>'
     +'<span style="flex:1;min-width:0;text-align:left"><strong style="display:block;font-size:17px;line-height:1.3">Photo bucket</strong><span style="display:block;font-size:13px;font-weight:400;color:#62626b">'+photos.length+(photos.length===1?' photo':' photos')+'</span></span>'
     +(unread?'<span class="photo-bucket-new" style="background:#c40d20;color:#fff;border-radius:12px;padding:2px 8px;font-size:12px;font-weight:600">'+unread+' new</span>':'')
