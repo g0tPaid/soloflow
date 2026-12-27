@@ -6,6 +6,7 @@ import { processQcReplies } from './invoices/qc-notification';
 import { newPortalLink, shortCodeForHash } from './customers/dropship-portal-token';
 import { readAdsReference, type AdsReference } from './admin/ads-reference';
 import { findAdsClickCampaign } from './admin/google-ads-reporting';
+import { adsClickDigest, reconcileAdsClicks } from './admin/ads-reconcile';
 
 // Shared or unknown calling codes are left blank for staff confirmation.
 const callingCodes = new Map('971:AE 966:SA 974:QA 968:OM 973:BH 965:KW 86:CN 91:IN 92:PK 880:BD 94:LK 977:NP 44:GB 33:FR 49:DE 39:IT 34:ES 351:PT 31:NL 32:BE 43:AT 41:CH 45:DK 46:SE 47:NO 358:FI 48:PL 420:CZ 421:SK 36:HU 40:RO 359:BG 30:GR 353:IE 354:IS 352:LU 370:LT 371:LV 372:EE 380:UA 375:BY 90:TR 20:EG 27:ZA 234:NG 254:KE 233:GH 212:MA 213:DZ 216:TN 218:LY 251:ET 255:TZ 256:UG 260:ZM 263:ZW 237:CM 225:CI 221:SN 249:SD 211:SS 962:JO 961:LB 964:IQ 98:IR 972:IL 970:PS 967:YE 963:SY 93:AF 60:MY 65:SG 62:ID 63:PH 66:TH 84:VN 855:KH 856:LA 95:MM 673:BN 81:JP 82:KR 852:HK 853:MO 886:TW 976:MN 61:AU 64:NZ 679:FJ 675:PG 52:MX 55:BR 54:AR 56:CL 57:CO 51:PE 58:VE 593:EC 591:BO 595:PY 598:UY 502:GT 503:SV 504:HN 505:NI 506:CR 507:PA 53:CU 509:HT 994:AZ 995:GE 374:AM 998:UZ 996:KG 992:TJ 993:TM 960:MV 975:BT 264:NA 267:BW 230:MU 248:SC 250:RW 257:BI 258:MZ 244:AO 243:CD 242:CG 241:GA 236:CF 235:TD 227:NE 226:BF 223:ML 224:GN 220:GM 232:SL 231:LR 229:BJ 228:TG 222:MR 252:SO 253:DJ 291:ER 261:MG 265:MW 266:LS 268:SZ 355:AL 387:BA 381:RS 382:ME 389:MK 385:HR 386:SI 373:MD 356:MT 357:CY 376:AD 377:MC 378:SM 423:LI 383:XK'.split(' ').map(pair => pair.split(':') as [string, string]));
@@ -15,7 +16,9 @@ export function countryForWhatsApp(number: string): string | undefined {
     if (country) return country;
   }
 }
-type Inbound = { number?: string; userId?: string; username?: string; name: string; adsReference?: AdsReference };
+type Inbound = { number?: string; userId?: string; username?: string; name: string; adsReference?: AdsReference; metaReferral?: MetaReferral };
+// Meta attaches this only to the first message sent after tapping its ad or post.
+type MetaReferral = { type: 'ad' | 'post'; id: string; headline: string };
 const phoneIdPattern = /^[1-9]\d{6,14}$/;
 const userIdPattern = /^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/;
 export function inboundContacts(payload: any, now = Date.now()): Inbound[] {
@@ -46,7 +49,11 @@ export function inboundContacts(payload: any, now = Date.now()): Inbound[] {
         const key = userId || number!;
         if (contacts.has(key)) continue;
         const adsReference = message.type === 'text' ? readAdsReference(message.text?.body) : null;
-        contacts.set(key, { ...(number ? { number } : {}), ...(userId ? { userId } : {}), ...(username ? { username } : {}), name, ...(adsReference ? { adsReference } : {}) });
+        const referral = message.referral;
+        const metaReferral: MetaReferral | undefined = (referral?.source_type === 'ad' || referral?.source_type === 'post') &&
+          typeof referral.source_id === 'string' && /^[0-9_]{1,60}$/.test(referral.source_id)
+          ? { type: referral.source_type, id: referral.source_id, headline: clean(referral.headline) } : undefined;
+        contacts.set(key, { ...(number ? { number } : {}), ...(userId ? { userId } : {}), ...(username ? { username } : {}), name, ...(adsReference ? { adsReference } : {}), ...(metaReferral ? { metaReferral } : {}) });
       }
     }
   }
@@ -89,16 +96,20 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
     const { tokenHash, linkNonce } = newPortalLink();
     let clickDigest: string | undefined;
     if (contact.adsReference && process.env.ADS_ATTRIBUTION_KEY && organizationId === process.env.GOOGLE_ADS_ORGANIZATION_ID) {
-      const digest = createHmac('sha256', process.env.ADS_ATTRIBUTION_KEY).update('ads-click-v1:' + contact.adsReference.g).digest('hex');
+      const digest = adsClickDigest(contact.adsReference.g, process.env.ADS_ATTRIBUTION_KEY);
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId + ':ads:' + digest}, 0))::text AS locked`;
       const used = await tx.$queryRaw<{id: string}[]>`SELECT id FROM audit_logs WHERE "organizationId" = ${organizationId} AND action = 'ads.attribution.captured' AND metadata->>'clickDigest' = ${digest} LIMIT 1`;
       if (!used.length) clickDigest = digest;
     }
+    const leadSource = contact.metaReferral ? {
+      leadSource: contact.metaReferral.type === 'ad' ? 'META_ADS' : 'SOCIAL_POST', leadSourceBy: 'AUTO',
+      ...(contact.metaReferral.type === 'ad' ? { leadAd: { id: contact.metaReferral.id, headline: contact.metaReferral.headline } } : {}),
+    } : clickDigest ? { leadSource: 'GOOGLE_ADS', leadSourceBy: 'AUTO' } : {};
     const customer = await tx.customer.create({ data: {
       organizationId, name: contact.name, phone: contact.number ? '+' + contact.number : null,
       currency: organization.settings?.currency || 'USD', isDropshipper: false,
       address: country ? { country } : {},
-      customFields: { customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW', countryInferredFromPhone: Boolean(country), ...(contact.userId ? { whatsappIdentity: { businessAccountId: '2104063216771250', userId: contact.userId, ...(contact.username ? { username: contact.username } : {}) } } : {}) },
+      customFields: { customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW', ...leadSource, countryInferredFromPhone: Boolean(country), ...(contact.userId ? { whatsappIdentity: { businessAccountId: '2104063216771250', userId: contact.userId, ...(contact.username ? { username: contact.username } : {}) } } : {}) },
       dropshipPortal: { create: { tokenHash, linkNonce } },
     } });
     if (clickDigest) await tx.auditLog.create({data:{organizationId, action:'ads.attribution.captured', entityType:'customer', entityId:customer.id, metadata:{clickDigest, capturedAt:new Date(contact.adsReference!.t * 1000).toISOString()}}});
@@ -112,6 +123,8 @@ export async function onboardContact(prisma: PrismaService, organizationId: stri
       const verified = await findAdsClickCampaign(contact.adsReference!.g, contact.adsReference!.t);
       const data = { state: verified ? 'VERIFIED' : 'UNMATCHED', clickDigest, capturedAt: new Date(contact.adsReference!.t * 1000).toISOString(), ...verified };
       await prisma.auditLog.create({data:{organizationId, action:'ads.attribution.result', entityType:'customer', entityId:reply.customerId, metadata:data}});
+      // Google lists clicks hours later, so use this moment to retry earlier leads.
+      await reconcileAdsClicks(prisma, organizationId);
     })().catch(() => console.warn('Ads attribution verification unavailable'));
   }
   return reply;

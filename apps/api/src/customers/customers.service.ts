@@ -180,7 +180,7 @@ export class CustomersService {
   }
 
   async create(organizationId: string, dto: CreateCustomerDto) {
-    const { dropshipperNumber, dropshipperPrefix, customerTier, sendWhatsAppWelcome, ...fields } = dto;
+    const { dropshipperNumber, dropshipperPrefix, customerTier, leadSource, sendWhatsAppWelcome, ...fields } = dto;
     const phone = (dto.phone ?? '').replace(/[\s()-]/g, '');
     if (sendWhatsAppWelcome && !/^\+[1-9]\d{6,14}$/.test(phone)) {
       throw new BadRequestException('Enter the customer phone with an international + country code to send WhatsApp.');
@@ -191,7 +191,7 @@ export class CustomersService {
       const customer = await this.prisma.customer.create({
         data: {
           ...fields,
-          customFields: { customerTier: customerTier ?? 'SILVER' },
+          customFields: { customerTier: customerTier ?? 'SILVER', ...(leadSource ? { leadSource, leadSourceBy: 'STAFF' } : {}) },
           organizationId,
           address: dto.address || {},
           isDropshipper: dto.isDropshipper === true,
@@ -274,7 +274,7 @@ export class CustomersService {
 
   async update(organizationId: string, id: string, dto: UpdateCustomerDto, userId?: string) {
     await this.findOne(organizationId, id);
-    const { dropshipperNumber, dropshipperPrefix, customerTier, sendWhatsAppWelcome: _sendWhatsAppWelcome, whatsappMembershipConsent, ...fields } = dto;
+    const { dropshipperNumber, dropshipperPrefix, customerTier, leadSource, sendWhatsAppWelcome: _sendWhatsAppWelcome, whatsappMembershipConsent, ...fields } = dto;
     if (whatsappMembershipConsent !== undefined) {
       if (!userId) throw new ForbiddenException('Only organization admins can manage membership WhatsApp notifications.');
       await authorizeMembershipWhatsApp(this.prisma, organizationId, userId);
@@ -297,11 +297,16 @@ export class CustomersService {
         if (customerTier !== undefined) {
           customFields.customerTier = customerTier ?? 'SILVER';
         }
+        if (leadSource !== undefined) {
+          // Keep an explicit null so a cleared source is not filled in again automatically.
+          customFields.leadSource = leadSource;
+          customFields.leadSourceBy = 'STAFF';
+        }
         const customer = await tx.customer.update({
           where: { id },
           data: {
             ...fields,
-            ...(customerTier !== undefined ? { customFields: customFields as Prisma.InputJsonObject } : {}),
+            ...(customerTier !== undefined || leadSource !== undefined ? { customFields: customFields as Prisma.InputJsonObject } : {}),
             isDropshipper,
             dropshipperNumber: isDropshipper ? number : undefined,
             dropshipperPrefix: isDropshipper && dropshipperPrefix !== undefined

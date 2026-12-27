@@ -70,6 +70,26 @@ describe('WhatsApp inbound onboarding', () => {
     return { prisma, tx };
   }
 
+  it('records the Facebook or Instagram ad a new customer tapped', async () => {
+    const referral = { source_type: 'ad', source_id: '120253088041710639', headline: ' Products for\nYour Online Store ', ctwa_clid: 'private' };
+    const [contact] = inboundContacts(event({ referral }), now);
+    expect(contact.metaReferral).toEqual({ type: 'ad', id: '120253088041710639', headline: 'Products for Your Online Store' });
+    const { prisma, tx } = database(false, true);
+    const result = await onboardContact(prisma, 'org', contact);
+    expect(result).toEqual({ to: number, name: 'New Buyer', customerId: 'new', url: expect.stringMatching(/^https:/) });
+    expect(tx.customer.create.mock.calls[0][0].data.customFields).toMatchObject({ customerTier: 'SILVER', source: 'WHATSAPP', leadStatus: 'NEW',
+      leadSource: 'META_ADS', leadSourceBy: 'AUTO', leadAd: { id: '120253088041710639', headline: 'Products for Your Online Store' } });
+  });
+
+  it('ignores malformed ad details and leaves other customers unmarked', async () => {
+    for (const referral of [undefined, 'x', { source_type: 'ad' }, { source_type: 'ad', source_id: '<script>' }, { source_type: 'other', source_id: '1' }]) {
+      expect(inboundContacts(event({ referral }), now)).toEqual([{ number, name: 'New Buyer' }]);
+    }
+    const { prisma, tx } = database(false, true);
+    await onboardContact(prisma, 'org', { number, name: 'New Buyer' });
+    expect(tx.customer.create.mock.calls[0][0].data.customFields).not.toHaveProperty('leadSource');
+  });
+
   it('creates an ordinary Silver lead and secure private link only for a new customer', async () => {
     const { prisma, tx } = database(false, true);
     const result = await onboardContact(prisma, 'org', { number, name: 'New Buyer' });

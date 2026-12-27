@@ -1,5 +1,5 @@
 import { Matches, IsBoolean, IsString, IsEmail, IsOptional, IsObject, IsIn, IsNumber, Min, Max } from 'class-validator';
-import { CUSTOMER_TIERS, type CustomerTier, CURRENCIES } from '@flowbooks/shared';
+import { CUSTOMER_TIERS, type CustomerTier, CURRENCIES, LEAD_SOURCES, type LeadSource } from '@flowbooks/shared';
 import { ApiProperty } from '@nestjs/swagger';
 import { PartialType } from '@nestjs/swagger';
 
@@ -12,6 +12,11 @@ export class CreateCustomerDto {
   @IsOptional()
   @IsIn([...CUSTOMER_TIERS])
   customerTier?: CustomerTier | null;
+
+  @ApiProperty({ required: false, nullable: true, enum: [...LEAD_SOURCES] })
+  @IsOptional()
+  @IsIn([...LEAD_SOURCES])
+  leadSource?: LeadSource | null;
 
   @IsOptional()
   @IsBoolean()
