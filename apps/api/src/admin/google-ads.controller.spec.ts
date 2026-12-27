@@ -19,4 +19,11 @@ describe('Google Ads tenant authorization', () => {
     membership.findUnique.mockResolvedValue({ role: 'ADMIN', user: { suspendedAt: new Date() } });
     await expect(controller.report('sourcing', { user: { sub: 'user' } })).rejects.toThrow();
   });
+  it('protects the lead source report the same way', async () => {
+    await expect(controller.leadSources('other', { user: { sub: 'user' } })).rejects.toThrow();
+    membership.findUnique.mockResolvedValue({ role: 'MEMBER', user: { suspendedAt: null } });
+    await expect(controller.leadSources('sourcing', { user: { sub: 'user' } })).rejects.toThrow();
+    membership.findUnique.mockResolvedValue({ role: 'OWNER', user: { suspendedAt: null } });
+    await expect(controller.leadSources('sourcing', { user: { sub: 'user' } }, '5000')).rejects.toThrow('Choose 7');
+  });
 });

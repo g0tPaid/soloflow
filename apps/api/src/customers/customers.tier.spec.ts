@@ -35,6 +35,15 @@ describe('customer tier persistence', () => {
     await service.update('org', 'customer', { name: 'Renamed' });
     expect(tx.customer.update.mock.calls[0][0].data).not.toHaveProperty('customFields');
   });
+  it('saves or clears the lead source without touching the tier or notifying anyone', async () => {
+    await service.update('org', 'customer', { leadSource: 'REFERRAL' });
+    expect(tx.customer.update.mock.calls[0][0].data).toMatchObject({ customFields: { customerTier: 'BRONZE', existing: 'keep', leadSource: 'REFERRAL', leadSourceBy: 'STAFF' } });
+    expect(tx.customer.update.mock.calls[0][0].data).not.toHaveProperty('leadSource');
+    await service.update('org', 'customer', { leadSource: null });
+    expect(tx.customer.update.mock.calls[1][0].data.customFields).toMatchObject({ leadSource: null, customerTier: 'BRONZE' });
+    expect(sendMembershipWhatsApp).not.toHaveBeenCalled();
+    expect(notifyTelegramTierUpgrade).not.toHaveBeenCalled();
+  });
   it('notifies after a genuine upward change, not a downgrade or unrelated edit', async () => {
     await service.update('org', 'customer', { customerTier: 'GOLD' });
     expect(notifyTelegramTierUpgrade).toHaveBeenCalledWith(prisma,'org','customer','BRONZE','GOLD',expect.any(String));

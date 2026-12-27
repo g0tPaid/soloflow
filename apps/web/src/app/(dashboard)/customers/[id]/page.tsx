@@ -10,6 +10,7 @@ import { useOrganizationId } from '@/hooks/use-organization';
 import { CustomerWallet } from '@/components/customers/customer-wallet';
 import { PhotoBucket } from '@/components/customers/photo-bucket';
 import { CustomerMeetings } from '@/components/customers/customer-meetings';
+import { LeadSourcePicker } from '@/components/customers/lead-source-picker';
 import { CustomerView } from '@/components/customers/customer-view';
 
 export default function CustomerViewPage() {
@@ -138,6 +139,7 @@ export default function CustomerViewPage() {
 
   return (
     <div className="space-y-4">
+    <LeadSourcePicker key={'source-' + id} customer={customerQuery.data} token={token} organizationId={organizationId} />
     {(organization?.role === 'OWNER' || organization?.role === 'ADMIN') && <CustomerMeetings token={token} org={organizationId} id={id} />}
     {(organization?.role === 'OWNER' || organization?.role === 'ADMIN') && <CustomerWallet token={token} org={organizationId} />}
     {(organization?.role === 'OWNER' || organization?.role === 'ADMIN') && <PhotoBucket key={id} customerId={id} customerName={customerQuery.data.name} token={token} organizationId={organizationId} />}

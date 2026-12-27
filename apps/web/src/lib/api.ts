@@ -12,6 +12,7 @@ import type {
   FulfillmentStatus,
   FulfillmentHistoryAction,
   CustomerTier,
+  LeadSource,
 } from '@flowbooks/shared';
 import { toApiLineItems } from '@/lib/line-items';
 import { LOCAL_MODE } from '@/lib/local-mode';
@@ -983,6 +984,7 @@ export const api = {
       data: Partial<{
         name: string;
         customerTier?: CustomerTier | null;
+        leadSource?: LeadSource | null;
         isDropshipper?: boolean;
         dropshipperNumber?: string;
         dropshipperPrefix?: string;

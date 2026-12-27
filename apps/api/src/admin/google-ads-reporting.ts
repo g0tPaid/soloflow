@@ -3,7 +3,7 @@ import { sign } from 'node:crypto';
 
 type AccountKey = { client_email: string; private_key: string };
 type AdsMetrics = { impressions?: string; clicks?: string; costMicros?: string; conversions?: number; conversionsValue?: number };
-type AdsRow = { campaign?: { id?: string; name?: string; status?: string }; customer?: { currencyCode?: string; timeZone?: string }; metrics?: AdsMetrics; searchTermView?: { searchTerm?: string } };
+type AdsRow = { clickView?: { gclid?: string }; campaign?: { id?: string; name?: string; status?: string }; customer?: { currencyCode?: string; timeZone?: string }; metrics?: AdsMetrics; searchTermView?: { searchTerm?: string } };
 type StreamPage = { results?: AdsRow[] };
 
 const scope = 'https://www.googleapis.com/auth/adwords';
@@ -80,6 +80,21 @@ export async function googleAdsReport(days: unknown = '30') {
   })();
   pending.set(period, work);
   return work;
+}
+
+export type AdsClick = { gclid: string; campaignId: string; campaignName: string };
+
+/** Every ad click on one account day, or null when Google could not answer. */
+export async function listAdsClicks(date: string): Promise<AdsClick[] | null> {
+  const customer = process.env.GOOGLE_ADS_CUSTOMER_ID?.replace(/-/g, '') ?? '';
+  const json = process.env.GOOGLE_ADS_SERVICE_ACCOUNT_JSON;
+  if (!json || !/^\d{10}$/.test(customer) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  try {
+    const token = await accessToken(JSON.parse(json) as AccountKey);
+    const rows = await search(customer, token, "SELECT click_view.gclid, campaign.id, campaign.name FROM click_view WHERE segments.date = '" + date + "'");
+    return rows.flatMap(row => row.clickView?.gclid && row.campaign?.id
+      ? [{ gclid: row.clickView.gclid, campaignId: row.campaign.id, campaignName: row.campaign.name ?? '' }] : []);
+  } catch { return null; }
 }
 
 /** Resolve a single verified click against Google Ads; never send CRM identifiers. */

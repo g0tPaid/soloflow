@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { useOrganizationId } from '@/hooks/use-organization';
+import { LeadSourcesReport } from '@/components/advertising/lead-sources-report';
 
 type Metrics = { impressions: number; clicks: number; spend: number; conversions: number; conversionValue: number };
 type Campaign = Metrics & { id: string; name: string; status: string };
@@ -34,7 +35,7 @@ export default function AdvertisingPage() {
 
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-semibold">Google Ads</h1><p className="text-sm text-muted-foreground">Sourcing Center � Read-only advertising performance</p></div>
+      <div><h1 className="text-2xl font-semibold">Google Ads</h1><p className="text-sm text-muted-foreground">Sourcing Center · Read-only advertising performance</p></div>
       <div className="flex items-center gap-2">
         <select className="rounded-md border bg-background px-3 py-2 text-sm" aria-label="Report period" value={days} onChange={e => setDays(e.target.value)}>
           <option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option>
@@ -43,6 +44,7 @@ export default function AdvertisingPage() {
       </div>
     </div>
     <a href="/business-profile" className="inline-block text-sm underline">Google Business Profile</a>
+    {session?.accessToken && <LeadSourcesReport token={session.accessToken} organizationId={organizationId} days={days} />}
     {reporting.isLoading && <p>Loading Google Ads report.</p>}
     {reporting.error && <p className="rounded-lg border p-4 text-sm text-destructive">{reporting.error.message}</p>}
     {data?.configured === false && <p className="rounded-lg border p-4">Google Ads credentials are not configured on the API.</p>}
@@ -90,7 +92,7 @@ export default function AdvertisingPage() {
           {!data.attribution.campaigns.length && <p className="text-sm text-muted-foreground">No verified new customers in the selected period yet. Attribution starts when a new customer sends a WhatsApp message with an ad reference.</p>}
         </> : <p className="text-sm text-muted-foreground">Customer attribution is temporarily unavailable.</p>}
       </div>
-      <p className="text-sm text-muted-foreground">Reporting only � No campaign, bidding or budget controls.</p>
+      <p className="text-sm text-muted-foreground">Reporting only · No campaign, bidding or budget controls.</p>
     </>}
   </div>;
 }
