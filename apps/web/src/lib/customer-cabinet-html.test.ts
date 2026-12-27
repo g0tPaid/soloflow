@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {renderCabinetPage,renderCabinetSummary,renderPhotoSummary,type PortalCabinetFile} from './customer-cabinet-html';
+import {renderCabinetPage,renderCabinetSummary,renderPhotoBucket,type PortalCabinetFile} from './customer-cabinet-html';
 const f:PortalCabinetFile={id:'abcdefghijklmnopqrstuvwxy',name:'<script>alert(1)</script>.pdf',folder:'<img onerror=alert(1)>',contentType:'application/pdf',sizeBytes:'1024',source:'STAFF',createdAt:'2026-12-20',unread:true};
 describe('cabinet portal',()=>{
   it('escapes all file and folder names and uses the same private route',()=>{
@@ -10,16 +10,29 @@ describe('cabinet portal',()=>{
     expect(html).toContain('nonce="nonce"');
   });
   it('does not render untrusted IDs',()=>expect(renderCabinetSummary([{...f,id:'" onclick="bad'}])).not.toContain('onclick'));
-  it('shows photo bucket pictures separately, and only staff images',()=>{
+  it('puts staff photos in a closed bucket, and only staff images',()=>{
     const photo={...f,name:'a.jpg',folder:'Photo bucket',contentType:'image/jpeg'};
-    const files=[photo,{...photo,id:'b'.repeat(25),source:'CUSTOMER'}],photos=renderPhotoSummary(files);
-    expect(photos).toContain('Your photos');
-    expect(photos).toContain('?cabinetFile='+photo.id+'&amp;preview=1');
-    expect(photos).not.toContain('b'.repeat(25));
+    const files=[photo,{...photo,id:'b'.repeat(25),source:'CUSTOMER'}],bucket=renderPhotoBucket([photo]);
+    expect(bucket).toMatch(/^<details class="wallet-details" data-order="photo-bucket" data-mark-seen/);
+    expect(bucket).not.toMatch(/<details[^>]* open/);
+    expect(bucket).toContain('1 photo<');
+    expect(bucket).toContain('1 new');
+    expect(bucket).toContain('?cabinetFile='+photo.id+'&amp;preview=1');
+    expect(renderPhotoBucket(files)).not.toContain('b'.repeat(25));
     expect(renderCabinetSummary(files)).toContain('1 shared file ');
     expect(renderCabinetPage([photo],'n')).not.toContain('No shared files yet');
-    expect(renderPhotoSummary([f])).toBe('');
-    expect(renderPhotoSummary(null)).toBe('');
+    expect(renderPhotoBucket([f])).toBe('');
+    expect(renderPhotoBucket(null)).toBe('');
+  });
+  it('does not mark photos as seen while another new file would lose its badge',()=>{
+    const photo={...f,name:'a.jpg',folder:'Photo bucket',contentType:'image/jpeg'};
+    expect(renderPhotoBucket([photo,f])).not.toContain('data-mark-seen');
+    expect(renderPhotoBucket([{...photo,unread:false}])).not.toContain('data-mark-seen');
+  });
+  it('links to the full page only when there are more than 30 photos',()=>{
+    const many=Array.from({length:31},(_,i)=>({...f,id:String(i).padStart(25,'c'),name:'a.jpg',folder:'Photo bucket',contentType:'image/jpeg'}));
+    expect(renderPhotoBucket(many)).toContain('View all 31 photos');
+    expect(renderPhotoBucket(many.slice(1))).not.toContain('View all');
   });
   it('provides upload access even when empty',()=>expect(renderCabinetSummary([])).toContain('?cabinet=1'));
 });
