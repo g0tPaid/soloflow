@@ -8,6 +8,7 @@ import { getOfflineStore } from '@/lib/offline/store';
 import { api } from '@/lib/api';
 import { useOrganizationId } from '@/hooks/use-organization';
 import { CustomerWallet } from '@/components/customers/customer-wallet';
+import { PhotoBucket } from '@/components/customers/photo-bucket';
 import { CustomerMeetings } from '@/components/customers/customer-meetings';
 import { CustomerView } from '@/components/customers/customer-view';
 
@@ -139,6 +140,7 @@ export default function CustomerViewPage() {
     <div className="space-y-4">
     {(organization?.role === 'OWNER' || organization?.role === 'ADMIN') && <CustomerMeetings token={token} org={organizationId} id={id} />}
     {(organization?.role === 'OWNER' || organization?.role === 'ADMIN') && <CustomerWallet token={token} org={organizationId} />}
+    {(organization?.role === 'OWNER' || organization?.role === 'ADMIN') && <PhotoBucket key={id} customerId={id} customerName={customerQuery.data.name} token={token} organizationId={organizationId} />}
     <CustomerView
       customer={customerQuery.data}
       onSendWelcome={organization?.role === 'ADMIN' || organization?.role === 'OWNER' ? () => welcomeMutation.mutate() : undefined}
