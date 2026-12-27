@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { raw, type Request, type Response } from 'express';
 import type { INestApplication } from '@nestjs/common';
 import { PrismaService } from './prisma/prisma.service';
+import { perfumeReplies } from './perfume-reply';
 import { processQcReplies } from './invoices/qc-notification';
 import { newPortalLink, shortCodeForHash } from './customers/dropship-portal-token';
 import { readAdsReference, type AdsReference } from './admin/ads-reference';
@@ -223,7 +224,10 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
     if (a.length !== b.length || !timingSafeEqual(a, b)) { res.sendStatus(403); return; }
     try {
       const event = JSON.parse(req.body.toString('utf8'));
-      const paymentReplies = await mashreqPaymentReplies(prisma, event);
+      // The gateway sends every entry of paymentReplies as a plain text message.
+      const perfume = perfumeReplies(event);
+      const perfumeSenders = new Set(perfume.map(reply => reply.to));
+      const paymentReplies = [...await mashreqPaymentReplies(prisma, event), ...perfume];
       if (process.env.WHATSAPP_AUTO_ONBOARDING !== 'true') { res.json({ replies: [], paymentReplies }); return; }
       const contacts = inboundContacts(event);
       console.log('WhatsApp onboarding eligible contacts: ' + contacts.length);
@@ -250,7 +254,8 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
       const replies = [];
       for (const contact of contacts) {
         const result = await onboardContact(prisma, organizationId, contact);
-        if (result) replies.push(result);
+        // Perfume leads are saved like any other, but get the Arabic page link instead of the English welcome.
+        if (result && !perfumeSenders.has(result.to)) replies.push(result);
       }
       console.log('WhatsApp onboarding welcome replies prepared: ' + replies.length);
       res.json({ replies, paymentReplies });
