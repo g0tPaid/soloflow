@@ -226,7 +226,6 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
       const event = JSON.parse(req.body.toString('utf8'));
       // The gateway sends every entry of paymentReplies as a plain text message.
       const perfume = perfumeReplies(event);
-      const perfumeSenders = new Set(perfume.map(reply => reply.to));
       const paymentReplies = [...await mashreqPaymentReplies(prisma, event), ...perfume];
       if (process.env.WHATSAPP_AUTO_ONBOARDING !== 'true') { res.json({ replies: [], paymentReplies }); return; }
       const contacts = inboundContacts(event);
@@ -254,8 +253,8 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
       const replies = [];
       for (const contact of contacts) {
         const result = await onboardContact(prisma, organizationId, contact);
-        // Perfume leads are saved like any other, but get the Arabic page link instead of the English welcome.
-        if (result && !perfumeSenders.has(result.to)) replies.push(result);
+        // The Arabic perfume link is independent of the one-time customer welcome.
+        if (result) replies.push(result);
       }
       console.log('WhatsApp onboarding welcome replies prepared: ' + replies.length);
       res.json({ replies, paymentReplies });
