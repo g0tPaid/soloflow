@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { act } from 'react';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvoiceForm } from '@/components/invoices/invoice-form';
 import { QuoteForm } from '@/components/quotes/quote-form';
@@ -12,6 +13,14 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/invoices/new',
 }));
+
+vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { accessToken: 'test-token' } }) }));
+vi.mock('@/hooks/use-organization', () => ({ useOrganizationId: () => ({ organizationId: 'org_a' }) }));
+
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 const customer = { id: 'cus_1', name: 'Ada' } as Customer;
 const identity = { userId: 'user_a', organizationId: 'org_a' };
@@ -128,6 +137,28 @@ describe('invoice and quote draft recovery', () => {
     );
     expect(await screen.findByLabelText('Notes')).toHaveValue('');
     expect(screen.queryByText(/Recovered unsaved invoice changes/)).not.toBeInTheDocument();
+  });
+
+  it.each(['SENT', 'PARTIAL', 'PAID'] as const)('edits only the invoice date on a %s invoice', async (status) => {
+    const onSubmit = vi.fn(async () => undefined);
+    render(
+      <InvoiceForm
+        mode="edit"
+        invoice={{
+          id: 'inv_date', number: 'INV-DATE', status, currency: 'USD', customerId: 'cus_1',
+          issueDate: '2026-12-01T10:00:00.000Z', notes: '',
+          items: [{ name: 'Lamp', description: 'Lamp', quantity: 1, unitPrice: 10, taxRate: 0 }],
+        } as unknown as Invoice}
+        customers={[customer]}
+        products={[]}
+        onSubmit={onSubmit}
+      />,
+    );
+    const field = await screen.findByLabelText('Invoice date');
+    expect(field).toHaveValue('2026-12-01');
+    fireEvent.change(field, { target: { value: '2026-12-15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ issueDate: '2026-12-15' }));
   });
 
   it('creates and selects a customer without discarding the invoice or submitting it', async () => {
