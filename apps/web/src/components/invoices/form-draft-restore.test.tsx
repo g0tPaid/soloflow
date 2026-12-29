@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { act } from 'react';
+import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvoiceForm } from '@/components/invoices/invoice-form';
 import { QuoteForm } from '@/components/quotes/quote-form';
@@ -12,6 +13,14 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/invoices/new',
 }));
+
+vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { accessToken: 'test-token' } }) }));
+vi.mock('@/hooks/use-organization', () => ({ useOrganizationId: () => ({ organizationId: 'org_a' }) }));
+
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 const customer = { id: 'cus_1', name: 'Ada' } as Customer;
 const identity = { userId: 'user_a', organizationId: 'org_a' };
