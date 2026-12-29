@@ -316,6 +316,7 @@ function InvoiceFormEditor(
       shipmentContact: seed?.shipmentContact ?? invoice?.shipmentContact ?? emptyShipmentContact,
       shipmentWeightKg: seed?.shipmentWeightKg ?? null,
       status: (seed?.status || invoice?.status || 'DRAFT') as UpdateInvoiceInput['status'],
+      issueDate: seed?.issueDate || toDateInput(invoice?.issueDate),
       dueDate: seed ? seed.dueDate || null : toDateInput(invoice?.dueDate) || null,
       notes: seed?.notes ?? invoice?.notes ?? '',
       discount: seed?.discount ?? Number(invoice?.discount ?? 0),
@@ -349,7 +350,7 @@ function InvoiceFormEditor(
         shipmentContact: editValues.dropshippingPartner ? editValues.shipmentContact ?? null : null,
         shipmentWeightKg: editValues.shipmentWeightKg ?? null,
         number: editValues.number ?? '',
-        issueDate: toDateInput(invoice?.issueDate),
+        issueDate: editValues.issueDate ?? '',
         dueDate: editValues.dueDate ?? '',
         notes: editValues.notes ?? '',
         discount: editValues.discount,
@@ -459,7 +460,20 @@ function InvoiceFormEditor(
 
   async function handleEditSubmit(data: UpdateInvoiceInput) {
     if (props.mode !== 'edit') return;
-    if (!items.length || !items.some((item) => item.name.trim() || item.description.trim())) {
+    const submittedDraft = draftContentRef.current;
+    const original = buildInvoiceBaseline(props, '', false);
+    const issueDateChanged = data.issueDate !== undefined && data.issueDate !== original.issueDate;
+    const dateOnly = issueDateChanged && formDraftFingerprint({
+      ...submittedDraft,
+      issueDate: original.issueDate,
+      currencyTouched: original.currencyTouched,
+    }) === formDraftFingerprint({
+      ...original,
+      shipmentContact: original.dropshippingPartner
+        ? original.shipmentContact ?? emptyShipmentContact
+        : null,
+    });
+    if (!dateOnly && (!items.length || !items.some((item) => item.name.trim() || item.description.trim()))) {
       setError('Add at least one line item with a name');
       return;
     }
@@ -473,9 +487,9 @@ function InvoiceFormEditor(
         taxRate: Number.isFinite(item.taxRate) ? item.taxRate : 0,
       }));
 
-      const submittedDraft = draftContentRef.current;
-      await props.onSubmit({
+      await props.onSubmit(dateOnly ? { issueDate: data.issueDate } : {
         ...data,
+        issueDate: issueDateChanged ? data.issueDate : undefined,
         currency: invoiceCurrency,
         dueDate: data.dueDate || null,
         notes: data.notes || null,
@@ -544,7 +558,7 @@ function InvoiceFormEditor(
           <CardHeader>
             <CardTitle>Invoice details</CardTitle>
             <CardDescription>
-              Number, status, currency, due date, discount, and notes
+              Number, status, currency, invoice date, due date, discount, and notes
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -568,6 +582,13 @@ function InvoiceFormEditor(
                 For half payments use Record payment above. Marking Paid here records the remaining balance.
                 Changing the status does not delete payments. Remove a payment from the list above.
               </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-issueDate">Invoice date</Label>
+              <Input id="edit-issueDate" type="date" required {...editForm.register('issueDate')} />
+              {editForm.formState.errors.issueDate && (
+                <p className="text-sm text-destructive">{editForm.formState.errors.issueDate.message}</p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="dueDate">Due date</Label>

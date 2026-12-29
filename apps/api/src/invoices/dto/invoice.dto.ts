@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsOptional, IsBoolean, IsArray, ValidateNested, Min, IsDateString, IsNotEmpty, IsIn, MinLength, MaxLength, Matches, ArrayMaxSize, ArrayMinSize } from 'class-validator';
+import { ValidateIf, IsString, IsNumber, IsOptional, IsBoolean, IsArray, ValidateNested, Min, IsDateString, IsNotEmpty, IsIn, MinLength, MaxLength, Matches, ArrayMaxSize, ArrayMinSize } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { FULFILLMENT_STATUS_VALUES } from '@flowbooks/shared';
@@ -243,6 +243,12 @@ export class UpdateInvoiceDto {
   @MinLength(3)
   @MaxLength(3)
   currency?: string;
+
+  @ApiProperty({ required: false })
+  @ValidateIf((_object, value) => value !== undefined)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  issueDate?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()

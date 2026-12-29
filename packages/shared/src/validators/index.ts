@@ -308,6 +308,10 @@ export const updateInvoiceSchema = z
     ...dropshipInvoiceFields,
     number: z.string().min(1, 'Invoice number is required').max(50).optional(),
     status: z.enum(['DRAFT', 'SENT', 'VIEWED', 'PARTIAL', 'PAID', 'OVERDUE', 'CANCELLED', 'VOID']).optional(),
+    issueDate: dateStringSchema.refine((value) => {
+      const date = new Date(value);
+      return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    }, 'Enter a valid invoice date').optional(),
     dueDate: optionalDateField.optional(),
     currency: z.string().length(3).optional(),
     notes: z.string().optional().nullable(),

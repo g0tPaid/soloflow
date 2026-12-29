@@ -809,6 +809,22 @@ export class InvoicesService {
     }
     const existing = await this.findOne(organizationId, id);
 
+    // An issue-date correction is independent of payments, totals, and fulfillment.
+    const issueDate = dto.issueDate === undefined ? undefined : new Date(dto.issueDate);
+    if (issueDate !== undefined && (
+      typeof dto.issueDate !== 'string' || !Number.isFinite(issueDate.getTime()) ||
+      issueDate.toISOString().slice(0, 10) !== dto.issueDate
+    )) {
+      throw new BadRequestException('Enter a valid invoice date in YYYY-MM-DD format.');
+    }
+    if (issueDate !== undefined && Object.entries(dto).every(([key, value]) => key === 'issueDate' || value === undefined)) {
+      return this.prisma.invoice.update({
+        where: { id },
+        data: { issueDate },
+        include: invoiceDetailInclude,
+      });
+    }
+
     const discount = dto.discount !== undefined ? dto.discount : Number(existing.discount);
 
     const shipping = dto.shipping !== undefined ? dto.shipping : Number(existing.shipping);
@@ -898,6 +914,8 @@ export class InvoicesService {
     if (dto.shipmentWeightKg !== undefined) updateData.shipmentWeightKg = dto.shipmentWeightKg;
 
     if (dto.currency) updateData.currency = dto.currency.trim().toUpperCase();
+
+    if (issueDate !== undefined) updateData.issueDate = issueDate;
 
     if (dto.dueDate !== undefined) updateData.dueDate = dto.dueDate ? new Date(dto.dueDate) : null;
 

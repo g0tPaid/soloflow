@@ -43,6 +43,17 @@ describe('validators', () => {
     });
   });
 
+  describe('updateInvoiceSchema invoice date', () => {
+    it.each(['SENT', 'PARTIAL', 'PAID'] as const)('keeps the selected date for %s invoices', (status) => {
+      const result = updateInvoiceSchema.parse({ status, issueDate: '2026-12-15' });
+      expect(result.issueDate).toBe('2026-12-15');
+    });
+
+    it.each(['', '2026-02-30', 'invalid', null])('rejects an invalid date: %s', (issueDate) => {
+      expect(updateInvoiceSchema.safeParse({ issueDate }).success).toBe(false);
+    });
+  });
+
   describe('updateInvoiceSchema fulfillment', () => {
     it('accepts a fulfillment stage with both tracking numbers', () => {
       const result = updateInvoiceSchema.safeParse({
