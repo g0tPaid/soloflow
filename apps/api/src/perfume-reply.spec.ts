@@ -14,13 +14,21 @@ describe('Perfume ad reply', () => {
   const text = (body: string) => event({ text: { body } });
 
   it('answers the ready-made message with the Arabic page', () => {
-    for (const body of ['السلام عليكم، أريد زجاجات عطور', 'اريد زجاجات عطور', ' السلام عليكم أريد  زجاجات عطور. ']) {
+    for (const body of ['السلام عليكم، أريد زجاجات عطور', 'اريد زجاجات عطور', ' السلام عليكم أريد  زجاجات عطور. ', '\u200fالسلام عليكم، أريد زجاجات عطور\u200e', 'السلام عليكم، أريد زجاجات العطور']) {
       const replies = perfumeReplies(text(body), now);
       expect(replies).toHaveLength(1);
       expect(replies[0]).toMatchObject({ id: 'wamid.one', to: '971501234567' });
       expect(replies[0].text).toContain(perfumePageUrl);
       expect(replies[0].text.length).toBeLessThanOrEqual(1000);
     }
+  });
+
+  it('replies to a business-scoped user ID even without a phone or profile', () => {
+    const body = 'السلام عليكم، أريد زجاجات عطور';
+    const replies = perfumeReplies(event({ from: undefined, from_user_id: 'AE.12345', text: { body } }), now);
+    expect(replies).toEqual([expect.objectContaining({ id: 'wamid.one', to: 'AE.12345' })]);
+    expect(replies[0].text).toContain(perfumePageUrl);
+    expect(perfumeReplies(event({ from: undefined, from_user_id: 'invalid', text: { body } }), now)).toEqual([]);
   });
 
   it('answers a tap on the perfume ad even when the buyer changed the message', () => {
@@ -46,7 +54,7 @@ describe('Perfume ad reply', () => {
     expect(perfumeReplies(twice, now)).toHaveLength(1);
   });
 
-  it('saves a perfume lead without the English welcome, and leaves other welcomes alone', async () => {
+  it('prepares both the one-time welcome and Arabic perfume reply, even without a profile', async () => {
     const previous = { ...process.env };
     process.env.WHATSAPP_WELCOME_API_KEY = 'test-key';
     process.env.WHATSAPP_AUTO_ONBOARDING = 'true';
@@ -65,7 +73,7 @@ describe('Perfume ad reply', () => {
     const deliver = async (body: string) => {
       const payload: any = text(body);
       const value = payload.entry[0].changes[0].value;
-      value.contacts = [{ wa_id: '971501234567', profile: { name: 'Buyer' } }];
+      // A signed first-contact ad delivery can omit contacts entirely.
       value.messages[0].timestamp = String(Math.floor(Date.now() / 1000));
       const buffer = Buffer.from(JSON.stringify(payload));
       const signature = 'sha256=' + createHmac('sha256', 'test-key').update('soloflow-onboarding-v1:').update(buffer).digest('hex');
@@ -76,7 +84,7 @@ describe('Perfume ad reply', () => {
     try {
       const perfume = await deliver('السلام عليكم، أريد زجاجات عطور');
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(perfume.replies).toEqual([]);
+      expect(perfume.replies).toEqual([welcome]);
       expect(perfume.paymentReplies).toHaveLength(1);
       const other = await deliver('hello');
       expect(other.replies).toEqual([welcome]);

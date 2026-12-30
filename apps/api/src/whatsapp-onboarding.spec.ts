@@ -36,6 +36,31 @@ describe('WhatsApp inbound onboarding', () => {
     expect(inboundContacts(incoming, now)).toEqual([]);
   });
 
+  it('onboards a signed ad message even when Meta omits the contact profile', () => {
+    const incoming: any = event({ referral: { source_type: 'ad', source_id: '123', headline: 'زجاجات عطور' } });
+    const value = incoming.entry[0].changes[0].value;
+    delete value.contacts;
+    expect(inboundContacts(incoming, now)).toEqual([{
+      number, name: 'WhatsApp customer', metaReferral: { type: 'ad', id: '123', headline: 'زجاجات عطور' },
+    }]);
+    value.contacts = [];
+    value.messages[0].from_user_id = 'AE.12345';
+    expect(inboundContacts(incoming, now)[0]).toMatchObject({ number, userId: 'AE.12345' });
+    delete value.messages[0].from;
+    expect(inboundContacts(incoming, now)[0]).toMatchObject({ userId: 'AE.12345', name: 'WhatsApp customer' });
+    expect(inboundContacts(incoming, now)[0]).not.toHaveProperty('number');
+  });
+
+  it('does not attach an unrelated profile or reject a valid phone for an unusable optional ID', () => {
+    const incoming: any = event({ from_user_id: 'invalid' });
+    const value = incoming.entry[0].changes[0].value;
+    expect(inboundContacts(incoming, now)).toEqual([{ number, name: 'New Buyer' }]);
+    value.contacts = [{ user_id: 'AE.OTHER', profile: { name: 'Unrelated' } }];
+    expect(inboundContacts(incoming, now)).toEqual([{ number, name: 'WhatsApp customer' }]);
+    value.contacts = [{ wa_id: '971509999999', profile: { name: 'Unrelated' } }];
+    expect(inboundContacts(incoming, now)).toEqual([]);
+  });
+
   it('creates a portal for a new BSUID with no phone and preserves the scoped identity', async () => {
     const { prisma, tx } = database(false, true);
     const result = await onboardContact(prisma, 'org', { userId: 'US.A12345', username: 'buyer', name: 'Buyer' });

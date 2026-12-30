@@ -3,6 +3,7 @@ import { raw, type Request, type Response } from 'express';
 import type { INestApplication } from '@nestjs/common';
 import { PrismaService } from './prisma/prisma.service';
 import { perfumeReplies } from './perfume-reply';
+import { phoneIdPattern, userIdPattern, readWhatsAppMessageIdentity } from './whatsapp-inbound-identity';
 import { processQcReplies } from './invoices/qc-notification';
 import { newPortalLink, shortCodeForHash } from './customers/dropship-portal-token';
 import { readAdsReference, type AdsReference } from './admin/ads-reference';
@@ -20,8 +21,6 @@ export function countryForWhatsApp(number: string): string | undefined {
 type Inbound = { number?: string; userId?: string; username?: string; name: string; adsReference?: AdsReference; metaReferral?: MetaReferral };
 // Meta attaches this only to the first message sent after tapping its ad or post.
 type MetaReferral = { type: 'ad' | 'post'; id: string; headline: string };
-const phoneIdPattern = /^[1-9]\d{6,14}$/;
-const userIdPattern = /^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/;
 export function inboundContacts(payload: any, now = Date.now()): Inbound[] {
   if (payload?.object !== 'whatsapp_business_account' || !Array.isArray(payload.entry)) return [];
   const contacts = new Map<string, Inbound>();
@@ -30,23 +29,31 @@ export function inboundContacts(payload: any, now = Date.now()): Inbound[] {
     for (const change of entry.changes) {
       const value = change?.value;
       if (change?.field !== 'messages' || value?.metadata?.phone_number_id !== '664437216763700' ||
-          !Array.isArray(value.messages) || !Array.isArray(value.contacts)) continue;
+          !Array.isArray(value.messages)) continue;
+      const profiles = Array.isArray(value.contacts) ? value.contacts : [];
       for (const message of value.messages) {
-        const number = typeof message?.from === 'string' && phoneIdPattern.test(message.from) ? message.from : undefined;
-        const rawId = message?.from_user_id ?? (typeof message?.from === 'string' && userIdPattern.test(message.from) ? message.from : undefined);
-        if (rawId !== undefined && (typeof rawId !== 'string' || !userIdPattern.test(rawId))) continue;
+        const { number, userId: rawId } = readWhatsAppMessageIdentity(message);
         const age = now / 1000 - Number(message?.timestamp);
         if ((!number && !rawId) || typeof message?.id !== 'string' || !message.id || message.id.length > 250 ||
             !Number.isFinite(age) || age < -300 || age > 23 * 3600 ||
             !['text','image','video','audio','document','sticker','location','contacts','interactive','button'].includes(message.type)) continue;
-        const contact = value.contacts.find((item: any) => item &&
+        // A first ad message can arrive without a profile or with only one
+        // identifier. Use the signed message's own sender to create a new lead.
+        // Never borrow an unmatched profile or associate conflicting identities.
+        const contact = profiles.find((item: any) => item &&
           ((rawId && item.user_id === rawId) || (number && item.wa_id === number)) &&
           (!rawId || !item.user_id || item.user_id === rawId) && (!number || !item.wa_id || item.wa_id === number));
-        if (!contact) continue;
-        const userId = rawId || (typeof contact.user_id === 'string' && userIdPattern.test(contact.user_id) ? contact.user_id : undefined);
+        if (!contact && profiles.some((item: any) => item &&
+          ((number && typeof item.wa_id === 'string' && phoneIdPattern.test(item.wa_id)) ||
+           (rawId && typeof item.user_id === 'string' && userIdPattern.test(item.user_id))))) {
+          console.warn('WhatsApp onboarding skipped: contact identity mismatch');
+          continue;
+        }
+        if (!contact) console.log('WhatsApp onboarding using signed sender without matching profile');
+        const userId = rawId || (typeof contact?.user_id === 'string' && userIdPattern.test(contact.user_id) ? contact.user_id : undefined);
         const clean = (v: unknown) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) : '';
-        const name = clean(contact.profile?.name) || clean(contact.username ?? contact.profile?.username) || 'WhatsApp customer';
-        const username = clean(contact.username ?? contact.profile?.username);
+        const name = clean(contact?.profile?.name) || clean(contact?.username ?? contact?.profile?.username) || 'WhatsApp customer';
+        const username = clean(contact?.username ?? contact?.profile?.username);
         const key = userId || number!;
         if (contacts.has(key)) continue;
         const adsReference = message.type === 'text' ? readAdsReference(message.text?.body) : null;
@@ -226,6 +233,7 @@ export function registerWhatsAppOnboarding(app: INestApplication) {
       const event = JSON.parse(req.body.toString('utf8'));
       // The gateway sends every entry of paymentReplies as a plain text message.
       const perfume = perfumeReplies(event);
+      console.log('WhatsApp perfume replies prepared: ' + perfume.length);
       const paymentReplies = [...await mashreqPaymentReplies(prisma, event), ...perfume];
       if (process.env.WHATSAPP_AUTO_ONBOARDING !== 'true') { res.json({ replies: [], paymentReplies }); return; }
       const contacts = inboundContacts(event);
