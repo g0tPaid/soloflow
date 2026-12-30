@@ -161,6 +161,43 @@ describe('invoice and quote draft recovery', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ issueDate: '2026-12-15' }));
   });
 
+  it('filters invoice customers by name, email or phone without clearing a selected customer', async () => {
+    const onSubmit = vi.fn(async () => ({ id: 'inv_new' }));
+    const customers: Customer[] = [
+      customer,
+      { id: 'cus_2', name: 'New Buyer', email: 'buyer@example.com', phone: '+971 50 123 4567', currency: 'AED', isDropshipper: true },
+      { id: 'cus_3', name: 'Other Buyer', email: 'other@example.com' },
+    ];
+    render(<InvoiceForm mode="create" customers={customers} products={[]} defaultCurrency="USD"
+      suggestedNumber="INV-00001" onSubmit={onSubmit} initialCustomerId="cus_1" />);
+
+    const search = await screen.findByRole('searchbox', { name: 'Search customers' });
+    const menu = screen.getByLabelText('Customer *');
+    fireEvent.change(search, { target: { value: '  NEW buyer  ' } });
+    expect(within(menu).getByRole('option', { name: 'New Buyer' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('option', { name: 'Other Buyer' })).not.toBeInTheDocument();
+    expect(menu).toHaveValue('cus_1');
+
+    fireEvent.change(search, { target: { value: 'buyer@example.com' } });
+    expect(within(menu).getByRole('option', { name: 'New Buyer' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('option', { name: 'Other Buyer' })).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: '501234567' } });
+    expect(within(menu).getByRole('option', { name: 'New Buyer' })).toBeInTheDocument();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(menu).toHaveValue('cus_2');
+    expect(search).toHaveValue('');
+    expect(screen.getByLabelText('Currency')).toHaveValue('AED');
+    expect(screen.getByLabelText('This is a dropshipper invoice')).toBeChecked();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(search, { target: { value: 'not found' } });
+    expect(screen.getByText('No matching customers. Try another search.')).toBeInTheDocument();
+    expect(menu).toHaveValue('cus_2');
+    fireEvent.change(search, { target: { value: '' } });
+    expect(within(menu).getByRole('option', { name: 'Other Buyer' })).toBeInTheDocument();
+  });
+
   it('creates and selects a customer without discarding the invoice or submitting it', async () => {
     const onSubmit = vi.fn(async () => ({ id: 'inv_new' }));
     const onCreateCustomer = vi.fn(async () => ({ id: 'cus_new', name: 'New Buyer', currency: 'EUR' } as Customer));

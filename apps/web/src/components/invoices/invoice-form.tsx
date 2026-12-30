@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { Search } from 'lucide-react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   createInvoiceSchema,
@@ -268,6 +269,7 @@ function InvoiceFormEditor(
   const [customerError, setCustomerError] = useState('');
   const customerDialogRef = useRef<HTMLDialogElement>(null);
   const [inlineCustomers, setInlineCustomers] = useState<Customer[]>([]);
+  const [customerSearch, setCustomerSearch] = useState('');
   const selectableCustomers = [...props.customers, ...inlineCustomers.filter((entry) => !props.customers.some((customer) => customer.id === entry.id))];
   useEffect(() => {
     const dialog = customerDialogRef.current;
@@ -338,6 +340,21 @@ function InvoiceFormEditor(
 
   const suggestedNumber = props.mode === 'create' ? props.suggestedNumber : undefined;
   const createValues = createForm.watch();
+  const customerSearchTerms = customerSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matchingCustomers = selectableCustomers.filter((customer) => {
+    const searchable = [customer.name, customer.email, customer.phone, customer.alternatePhone, customer.dropshipperNumber]
+      .filter(Boolean).join(' ').toLowerCase();
+    const phoneDigits = [customer.phone, customer.alternatePhone].map((phone) => (phone ?? '').replace(/\D/g, ''));
+    return customerSearchTerms.every((term) =>
+      searchable.includes(term) || (/^\+?[\d().-]+$/.test(term) && /\d/.test(term) &&
+        phoneDigits.some((phone) => phone.includes(term.replace(/\D/g, '')))),
+    );
+  });
+  // Keep the saved selection available even when the search matches a different customer.
+  const matchingCustomerIds = new Set(matchingCustomers.map((customer) => customer.id));
+  const visibleCustomers = selectableCustomers.filter((customer) =>
+    customer.id === createValues.customerId || matchingCustomerIds.has(customer.id),
+  );
   const editValues = editForm.watch();
   const draftContent = isEdit
     ? formDraftContent({
@@ -677,6 +694,7 @@ function InvoiceFormEditor(
   }
 
   function selectCustomer(customer: Customer | undefined, id: string) {
+    setCustomerSearch('');
     createForm.setValue('customerId', id, { shouldDirty: true, shouldValidate: true });
     createForm.setValue('dropshippingPartner', isDropshipperInvoicePath(invoicePath) || customer?.isDropshipper === true);
     for (const field of ['partnerOrderNumber', 'endRecipientName', 'endRecipientAddress', 'shipmentCarrier'] as const) {
@@ -762,6 +780,31 @@ function InvoiceFormEditor(
           </div>
           <div className="space-y-2">
             <Label htmlFor="customerId">Customer *</Label>
+            <div className="relative">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="customerSearch"
+                type="search"
+                aria-label="Search customers"
+                aria-controls="customerId"
+                placeholder="Search customers..."
+                autoComplete="off"
+                spellCheck={false}
+                className="h-10 pl-9 text-base sm:text-sm"
+                value={customerSearch}
+                onChange={(event) => setCustomerSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    if (customerSearchTerms.length && matchingCustomers.length === 1) {
+                      const customer = matchingCustomers[0];
+                      if (customer.id !== createValues.customerId) selectCustomer(customer, customer.id);
+                      else setCustomerSearch('');
+                    }
+                  }
+                }}
+              />
+            </div>
             <select
               id="customerId"
               className={selectClassName}
@@ -783,12 +826,15 @@ function InvoiceFormEditor(
               !selectableCustomers.some((customer) => customer.id === createForm.watch('customerId')) ? (
                 <option value={createForm.watch('customerId')}>Saved customer</option>
               ) : null}
-              {selectableCustomers.map((customer) => (
+              {visibleCustomers.map((customer) => (
                 <option key={customer.id} value={customer.id}>
                   {customer.name}
                 </option>
               ))}
             </select>
+            {customerSearchTerms.length > 0 && matchingCustomers.length === 0 && (
+              <p role="status" className="text-xs text-muted-foreground">No matching customers. Try another search.</p>
+            )}
             {createForm.formState.errors.customerId && (
               <p className="text-sm text-destructive">
                 {createForm.formState.errors.customerId.message}
