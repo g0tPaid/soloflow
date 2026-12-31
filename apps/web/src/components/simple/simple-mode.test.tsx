@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LineItemsEditor } from '@/components/invoices/line-items-editor';
 import { InvoiceForm } from '@/components/invoices/invoice-form';
 import { QuoteForm } from '@/components/quotes/quote-form';
+import { SIMPLE_SECTIONS } from '@/components/simple/simple-shell';
 import { SimpleModeProvider } from '@/components/simple/simple-mode';
 import { invoicePathForRoute } from '@/lib/invoice-version';
 import type { Customer } from '@/lib/api';
@@ -38,11 +41,32 @@ describe('simple invoicing mode', () => {
     const form = <InvoiceForm mode="create" customers={[customer]} products={[]} onSubmit={async () => ({ id: 'x' })} />;
     const full = render(form);
     expect(screen.getByText('Shipping details')).toBeInTheDocument();
+    expect(screen.getByText('Shipping')).toBeInTheDocument();
     expect(screen.getByText('This is a dropshipper invoice')).toBeInTheDocument();
     full.unmount();
     render(<SimpleModeProvider>{form}</SimpleModeProvider>);
     expect(screen.queryByText('Shipping details')).not.toBeInTheDocument();
+    expect(screen.queryByText('Shipping')).not.toBeInTheDocument();
     expect(screen.queryByText('This is a dropshipper invoice')).not.toBeInTheDocument();
+  });
+
+  it('still shows a shipping charge that is already on the invoice', () => {
+    const items = [{ name: 'Repair', description: '', quantity: 1, unitPrice: 10, taxRate: 0 }];
+    render(
+      <SimpleModeProvider>
+        <LineItemsEditor items={items} onChange={vi.fn()} currency="AED" shipping={25} onShippingChange={vi.fn()} />
+      </SimpleModeProvider>,
+    );
+    expect(screen.getByText('Shipping')).toBeInTheDocument();
+  });
+
+  it('offers only invoices, quotes, receipts, expenses and customers', () => {
+    expect(SIMPLE_SECTIONS.map(({ label }) => label)).toEqual(['Invoices', 'Quotes', 'Receipts', 'Expenses', 'Customers']);
+  });
+
+  it('opens /simple from its own home-screen icon', () => {
+    const manifest = JSON.parse(readFileSync('public/simple.webmanifest', 'utf8'));
+    expect(manifest).toMatchObject({ id: '/simple', start_url: '/simple', scope: '/' });
   });
 
   it('creates an invoice with the preselected VAT and opens it in /simple', async () => {

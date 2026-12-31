@@ -125,7 +125,7 @@ export default function SimpleInvoicePage({ params }: { params: Promise<{ id: st
                 <Button type="button" size="lg" variant="outline" className="h-12 w-full gap-2 text-base" disabled={busy} onClick={() => void run(() => api.invoices.markAsSent(token!, organizationId, invoice.id))}>
                   <Send className="h-5 w-5" />Mark as sent
                 </Button>
-                <p className="mt-1 text-sm text-muted-foreground">Drafts are not counted in the VAT report.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Tap this once the customer has the invoice.</p>
               </div>
             ) : null}
             {!closed && invoiceBalanceDue(invoice) > 0.005 ? (

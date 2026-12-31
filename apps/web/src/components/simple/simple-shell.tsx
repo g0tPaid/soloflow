@@ -2,22 +2,21 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BadgeCheck, BarChart3, FileSpreadsheet, FileText, Home, Users, Wallet } from 'lucide-react';
+import { BadgeCheck, FileSpreadsheet, FileText, Home, Users, Wallet } from 'lucide-react';
 import { ConnectivityIndicator } from '@/components/offline/connectivity-indicator';
 import { cn } from '@/lib/utils';
 
+// The VAT report keeps its address (/simple/vat) but is left off the menu on purpose.
 export const SIMPLE_SECTIONS = [
   { href: '/simple/invoices', label: 'Invoices', hint: 'Create, send and record payments', icon: FileText },
-  { href: '/simple/receipts', label: 'Receipts', hint: 'Send a receipt for money received', icon: BadgeCheck },
   { href: '/simple/quotes', label: 'Quotes', hint: 'Send a price, then turn it into an invoice', icon: FileSpreadsheet },
+  { href: '/simple/receipts', label: 'Receipts', hint: 'Send a receipt for money received', icon: BadgeCheck },
   { href: '/simple/expenses', label: 'Expenses', hint: 'Add bills you paid, and your vendors', icon: Wallet },
   { href: '/simple/customers', label: 'Customers', hint: 'Add customers and change their details', icon: Users },
-  { href: '/simple/vat', label: 'VAT report', hint: 'UAE VAT totals for your return', icon: BarChart3 },
 ] as const;
 
-// Only five fit on a phone; receipts and customers are opened from Home.
-const TAB_PATHS: string[] = ['/simple/invoices', '/simple/quotes', '/simple/expenses', '/simple/vat'];
-const TABS = [{ href: '/simple', label: 'Home', icon: Home }, ...SIMPLE_SECTIONS.filter(({ href }) => TAB_PATHS.includes(href))];
+// Only five fit on a phone; customers are opened from Home.
+const TABS = [{ href: '/simple', label: 'Home', icon: Home }, ...SIMPLE_SECTIONS.filter(({ href }) => href !== '/simple/customers')];
 
 export function SimpleShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
