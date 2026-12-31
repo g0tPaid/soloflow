@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 import { DownloadInvoicePdfButton } from '@/components/invoices/download-invoice-pdf-button';
 import { PendingSyncBadge } from '@/components/invoices/pending-sync-badge';
 import { InvoiceStatusBadge } from '@/components/invoices/invoice-status-badge';
+import { useSimpleMode } from '@/components/simple/simple-mode';
 import { useSyncStatus } from '@/components/offline/sync-provider';
 import { Card, CardContent } from '@/components/ui/card';
 import type { Invoice } from '@/lib/api';
@@ -25,6 +26,7 @@ export function PendingInvoiceDetail({
   organizationId?: string;
 }) {
   const invoicePath = invoicePathForRoute(usePathname());
+  const simple = useSimpleMode();
   const dropshippingPartner = isDropshippingPartnerInvoice(invoice);
   const { requestSync, syncing } = useSyncStatus();
 
@@ -76,7 +78,7 @@ export function PendingInvoiceDetail({
               ? syncError || 'Sync failed. You can retry now.'
               : 'This invoice will sync automatically when you are back online. SoloFlow assigns the real invoice number then, so it will not clash with invoices created on another device.'}
           </p>
-          <p className="text-muted-foreground">Editing, payments, and fulfillment are available after it syncs.</p>
+          <p className="text-muted-foreground">{simple ? 'Editing and payments' : 'Editing, payments, and fulfillment'} are available after it syncs.</p>
         </CardContent>
       </Card>
 

@@ -58,6 +58,6 @@ export default auth((req) => {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|uploads|api/v1|api/pdf/file|manifest.webmanifest|sw.js|sw-core.js|offline.html|icons/).*)',
+    '/((?!_next/static|_next/image|favicon.ico|uploads|api/v1|api/pdf/file|manifest.webmanifest|simple.webmanifest|sw.js|sw-core.js|offline.html|icons/).*)',
   ],
 };

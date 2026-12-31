@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ImageUploadField } from '@/components/shared/image-upload-field';
+import { useSimpleMode } from '@/components/simple/simple-mode';
 import { resolveImageSrc } from '@/lib/organization-branding';
 import { formatCurrency } from '@/lib/utils';
 import {
@@ -517,9 +518,14 @@ function InvoiceTotalsSummary({
   onTaxRateChange?: (value: number) => void;
 }) {
   const vatOn = taxRate > 0;
+  const simple = useSimpleMode();
+  // The simple app has no shipping, but a charge added in the full app must stay visible in its total.
+  const [hadShipping] = useState(shipping > 0);
+  const showShipping = !simple || hadShipping;
 
   return (
     <div className="space-y-2 rounded-lg bg-muted/40 p-4 text-sm">
+      {showShipping ? (
       <div className="flex items-center justify-between gap-3">
         <span className="text-muted-foreground">Shipping</span>
         {onShippingChange ? (
@@ -535,6 +541,7 @@ function InvoiceTotalsSummary({
           <span>{formatCurrency(shipping, currency)}</span>
         )}
       </div>
+      ) : null}
 
       {onTaxRateChange ? (
         <div className="space-y-2 border-t border-border/60 pt-3">
