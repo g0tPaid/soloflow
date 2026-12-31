@@ -11,6 +11,7 @@ import { chineseMissions, overseasMissionsDirectory } from '@/lib/chinese-missio
 const countries = [...new Set(chineseMissions.map(mission => mission.country))].sort();
 const inputClass = 'block w-full rounded-lg border bg-background px-3 py-2 text-sm';
 const companyName = 'Seven Color Trading Co Ltd';
+const officeAddress = '福建省厦门市湖里区昌宾路79号路边店面安杰七彩';
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
 }).format(new Date(value + 'T00:00:00Z'));
@@ -42,7 +43,7 @@ async function loadLetterhead() {
   const chineseName = module2LegalIdentity.chineseName;
   const [response] = await Promise.all([
     fetch('/icons/invitation-letter-logo.jpg'),
-    document.fonts.load('40px "Noto Sans SC"', chineseName),
+    document.fonts.load('40px "Noto Sans SC"', chineseName + officeAddress),
   ]);
   if (!response.ok) throw new Error('Could not load the Sourcing Center logo.');
   const bitmap = await createImageBitmap(await response.blob());
@@ -63,16 +64,23 @@ async function loadLetterhead() {
   } finally {
     bitmap.close();
   }
-  // The PDF's built-in Helvetica cannot render Chinese. Render the name at print resolution.
-  const name = document.createElement('canvas');
-  name.width = chineseName.length * 40 + 8;
-  name.height = 56;
-  const label = name.getContext('2d');
-  if (!label) throw new Error('Could not prepare the Chinese company name.');
-  label.font = '40px "Noto Sans SC", sans-serif';
-  label.fillStyle = '#343b45';
-  label.fillText(chineseName, 3, 43);
-  return { logo: logo.toDataURL('image/png'), name: name.toDataURL('image/png'), nameWidth: name.width / 10 };
+  return { logo: logo.toDataURL('image/png'), name: drawChinese(chineseName), address: drawChinese(officeAddress) };
+}
+
+/** The PDF's built-in Helvetica cannot render Chinese, so draw the text as an image at print resolution. */
+function drawChinese(text: string) {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not prepare the Chinese letterhead text.');
+  const font = '80px "Noto Sans SC", sans-serif';
+  context.font = font;
+  canvas.width = Math.ceil(context.measureText(text).width) + 12;
+  canvas.height = 112;
+  // Resizing the canvas resets its settings.
+  context.font = font;
+  context.fillStyle = '#343b45';
+  context.fillText(text, 6, 86);
+  return { data: canvas.toDataURL('image/png'), ratio: canvas.width / canvas.height };
 }
 
 export default function InvitationLettersPage() {
@@ -106,7 +114,7 @@ export default function InvitationLettersPage() {
     setBusy(true);
     try {
       const { jsPDF } = await import('jspdf');
-      const pdf = new jsPDF({ format: 'a4', unit: 'mm' });
+      const pdf = new jsPDF({ format: 'a4', unit: 'mm', compress: true });
       const photo = data.get('photo');
       const [sealImage, personImage, letterhead] = await Promise.all([
         withSeal ? getInvitationSeal(organization?.id ?? '', data.get('seal')).then(loadImage) : undefined,
@@ -144,10 +152,11 @@ export default function InvitationLettersPage() {
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(14);
       pdf.text(companyName, companyX, 21);
-      pdf.addImage(letterhead.name, 'PNG', companyX, 24, letterhead.nameWidth, 5.6);
+      pdf.addImage(letterhead.name.data, 'PNG', companyX, 23, letterhead.name.ratio * 5.6, 5.6);
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(9);
-      pdf.text('Unified Social Credit Code: ' + sourcingCompanyUscc, companyX, 36);
+      pdf.text('Unified Social Credit Code: ' + sourcingCompanyUscc, companyX, 33.5);
+      pdf.addImage(letterhead.address.data, 'PNG', companyX, 36, letterhead.address.ratio * 4.6, 4.6);
       pdf.setDrawColor(216, 27, 41);
       pdf.setLineWidth(0.65);
       pdf.line(left, 45, left + width, 45);
