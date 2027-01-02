@@ -4,6 +4,7 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
 import { configureTelegramWebhook, handleTelegramUpdate, validTelegramSecret } from './telegram-notifications';
+import { miniAppDashboard } from './telegram-mini-app';
 import { AppModule } from './app.module';
 import { registerWhatsAppWebhook } from './whatsapp-webhook';
 import { registerWhatsAppOnboarding } from './whatsapp-onboarding';
@@ -20,6 +21,15 @@ async function bootstrap() {
     res.setHeader('Cache-Control','private, no-store');
     if(req.method!=='POST'||!validTelegramSecret(req.get('x-telegram-bot-api-secret-token'))){res.sendStatus(403);return;}
     try{await handleTelegramUpdate(app.get(PrismaService),req.body);res.sendStatus(200);}catch{res.sendStatus(503);}
+  });
+  app.use('/api/v1/telegram/mini-app', json({limit:'16kb'}), async (req:Request,res:Response)=>{
+    res.setHeader('Cache-Control','private, no-store');
+    res.setHeader('Referrer-Policy','no-referrer');
+    if(req.method!=='POST'){res.sendStatus(405);return;}
+    try {
+      const result=await miniAppDashboard(app.get(PrismaService),req.body?.initData);
+      res.status(result.status).json(result.body);
+    } catch { res.status(503).json({state:'unavailable'}); }
   });
   app.use(json({ limit: '25mb' }));
   app.use(urlencoded({ extended: true, limit: '25mb' }));
